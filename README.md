@@ -243,6 +243,7 @@ aufs Tablet, Startskript. Komprimierte FSELFs gehen über `fself2elf`, verschieb
 
 | Spiel | Ergebnis |
 |---|---|
+| Rayman Origins (PCSB00079) | läuft, im Level ≈ 36 fps (GPU-gebunden, viele halbtransparente Ebenen) |
 | osu!octave (OSU000001) | läuft: Bild, Ton, Touch, 18–30 fps (GPU-gebunden) |
 | Pingo (GRZB00003) | läuft auf Anhieb, 19–29 fps (CPU-gebunden) |
 | Left Seat (SKYH00001) | stürzt in libgxm ab: braucht `sceSharedFb*`, fehlt in Nativ (libpgf + sa0-Schriften laufen schon) |
@@ -284,6 +285,13 @@ Befunde bei NFS (2026-11-29), Rennen ≈ 140–190 ms GPU-Zeit pro Bild:
 - Vertex-Fetch im `native`-Modus mit GPU-eigenen Umwandlungen (F16→F32 exakt, normierte Ganzzahlen per Division)
   statt bitgenauer Ganzzahl-Routinen aus der Metal-Zeit: Varying-Teil der Vertex-Shader Median 668 → 427 Befehle
   (Summe −33 %), Vertex-Compute-Zeit −9 %.
+- **sRGB-Umrechnung als Shader-Variante:** Die Gamma-Umrechnung nach Texturabfragen hing an einem Laufzeit-Flag. Mesa
+  klopfte die Verzweigung flach und rechnete die sechs `pow` für **jedes** Pixel. Jetzt markiert die Runtime vor dem
+  Shaderbau die Einheiten, die Gamma überhaupt brauchen können (obere Hälfte von `snap_mask`), und nur diese bekommen
+  den Code (`RECOMP_GPU_SRGB_RUNTIME=1`: altes Verhalten). **Rayman: 19,5 → 35,7 fps, GPU 51 → 27 ms pro Bild** in
+  derselben Szene, Bild unverändert.
+- Messen vom festen Spielstand: `scripts/nfs-measure.sh <name> 'export …'` (Basis `start-native.sh.base` je Spiel,
+  `TITLE`, `SAVE`, `MARK`, `WAIT`; Ergebnisse unter `library/measure/`).
 - Ohne Wirkung: `PANVK_DEBUG=linear` aus, SSAO/weiche Schatten aus, Zeichnen ohne Indexpuffer, die elf teuersten
   Fragment-Programme abgeschaltet. Die Schattenkarte ganz wegzulassen ist schlechter, weil die Runtime ihre
   Tiefentextur dann jedes Bild auf der CPU dekodiert.

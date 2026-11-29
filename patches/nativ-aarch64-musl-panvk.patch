@@ -191,7 +191,7 @@ index 0b73988..d0c3147 100644
  		if (A1) {
  			uint32_t n = port_len[i] * port_ch[i];
 diff --git i/runtime/gfx/gfx_gpu.c w/runtime/gfx/gfx_gpu.c
-index 6d364ff..c3d8fd2 100644
+index 6d364ff..56d1553 100644
 --- i/runtime/gfx/gfx_gpu.c
 +++ w/runtime/gfx/gfx_gpu.c
 @@ -1,3 +1,4 @@
@@ -442,7 +442,16 @@ index 6d364ff..c3d8fd2 100644
  	for (int i = 0; i < nreadbacks && n < max; i++) { Readback *r = &readbacks[i]; if (readback_due(r) && !SDL_QueryGPUFence(gpu(), r->fence)) { r->pinned = 1; fences[n++] = r->fence; } }
  	return n;
  }
-@@ -4677,6 +4804,10 @@
+@@ -4384,6 +4511,8 @@
+ 	}
+ 	if (tex && tex->data && unit >= 0 && unit < 16) {   /* sRGB: a gamma texture over plain data decodes in the shader; a non-gamma one over an sRGB target re-encodes what the GPU decoded */
+ 		int tg = GFX_TEX_GAMMA(tex->format) && !tex_wide(tex->format), st = (src_target && src_target->kind == TK_U8S) || (te && te->view_src && te->vlinear);
++		{ static int nodec = -1; if (nodec < 0) nodec = getenv("RECOMP_GPU_NO_SRGB_DEC") != 0;   /* (diagnosis: what the shader's gamma decode costs -- colours off) */
++		  if (nodec) tg = 0; }
+ 		if (tg && !st) *srgb_dec |= 1u << unit;
+ 		if (!tg && st) *srgb_enc |= 1u << unit;
+ 	}
+@@ -4677,6 +4806,10 @@
   * attachments at the render scale (2 a frame, its lighting scene's shadow mask and SSAO views).
   * Returns 0 only with RECOMP_GPU_VIEW_HOIST=0 and no pending draw: view_render then submits its own. */
  static int view_hoist(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_GPU_VIEW_HOIST"); v = !(e && *e == '0'); } return v; }
@@ -453,7 +462,7 @@ index 6d364ff..c3d8fd2 100644
  static int batch_add_view(SDL_GPUTexture *dst, SDL_GPUTexture *src, int from_depth, const ViewU *u) {
  	int self = scene_entry && (src == scene_entry->color || (scene_target.depth && src == scene_entry->depth));   /* (scene_entry, not batch.color/depth: those are set by the first recorded draw) */
  	int hoist = view_hoist() && !self && !batch_uses(dst);
-@@ -4688,6 +4819,7 @@
+@@ -4688,6 +4821,7 @@
  		e->pos = 0; e->hoisted = 1; n_views_hoisted++;
  	} else n_views_inorder++;
  	n_batch_views++;
@@ -461,7 +470,7 @@ index 6d364ff..c3d8fd2 100644
  	return 1;
  }
  static int fence_stats_on(void); static void fence_mark(int present);   /* RECOMP_GPU_FENCE_STATS (defined before apply_render_scale, below) */
-@@ -4808,6 +4940,10 @@
+@@ -4808,6 +4942,10 @@
  		int end = e < batch.nev ? batch.ev[e].pos : batch.n;
  		if (end > pos) {   /* the scene's draws [pos, end) in one render pass */
  			SDL_GPUColorTargetInfo cti = { .texture = batch.color, .load_op = batch.debug_clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD, .clear_color = (SDL_FColor){0, 1, 0, 1}, .store_op = SDL_GPU_STOREOP_STORE };
@@ -472,7 +481,7 @@ index 6d364ff..c3d8fd2 100644
  			/* depth/stencil: cleared to the surface's background values by the scene's first pass
  			 * unless force-loaded, loaded otherwise; always stored -- later passes and later scenes
  			 * sharing the surface load it (force_store's guest-memory round trip isn't done: the
-@@ -4900,6 +5036,8 @@
+@@ -4900,6 +5038,8 @@
  	if (fence_stats_on()) {   /* RECOMP_GPU_FENCE_STATS: a mark after every scene submit (see fence_mark); tagged with what this command buffer held */
  		int nv = 0, nf = 0, nh = 0; for (int i = 0; i < batch.nev; i++) { if (batch.ev[i].view) { nv++; nh += batch.ev[i].hoisted; } else nf++; }
  		snprintf(fm_tag, sizeof fm_tag, "tgt %#x fmt %#x %ux%u rt %ux%u ms%ux%u ds %#x fmt %#x ld%d st%d: %d draws %u passes %d views %d fetchcopies (%s)%s", scene_target.data, scene_target.format, scene_target.width, scene_target.height, scene_target.rt_width, scene_target.rt_height, scene_target.ms_x, scene_target.ms_y, scene_target.ds_data, scene_target.ds_format, scene_target.ds_force_load, scene_target.ds_force_store, batch.n, n_batch_pass - pass0, nv, nf, why, nh ? " hoisted" : "");
@@ -481,7 +490,25 @@ index 6d364ff..c3d8fd2 100644
  		fence_mark(0);
  	}
  	batch.n = batch.nev = 0; batch.nq = 0; batch.mv = 0; batch.mv_clear = 0; batch_gen++;
-@@ -5990,7 +6128,37 @@
+@@ -5523,7 +5663,7 @@
+ 	if (r->state) return;
+ 	const RecipeProg *b = rc_prog(r->hash, 0), *pr = r->is_frag && r->hash2 ? rc_prog(r->hash2, 0) : 0;
+ 	if (!b || !b->addr || (r->is_frag && r->hash2 && (!pr || !pr->addr))) return;
+-	if ((r->snap_mask && !any_scaled()) || nshaders >= MAXSHADER * 3 / 4) { r->state = 2; rc.skipped++; return; }   /* (snap variants: a draw at 1x never wants them) */
++	if (((r->snap_mask & 0xffffu) && !any_scaled()) || nshaders >= MAXSHADER * 3 / 4) { r->state = 2; rc.skipped++; return; }   /* (snap variants: a draw at 1x never wants them) */
+ 	uint32_t size;
+ 	if (usse_content_hash(b->addr, &size) != r->hash || (pr && usse_content_hash(pr->addr, &size) != r->hash2)) { rc.stale++; return; }   /* (unregistered since, its memory reused: it may be registered again) */
+ 	const UsseProgram *prog = usse_get(b->addr), *vprog = pr ? usse_get(pr->addr) : 0;
+@@ -5891,7 +6031,7 @@
+ 			break;
+ 		}
+ 		Recipe *r = &rc.r[rc.warm_at++];
+-		if (r->state || (r->snap_mask && !any_scaled())) { r->wstate = 2; rc.w_built++; continue; }   /* (built for this session already; snap variants at 1x) */
++		if (r->state || ((r->snap_mask & 0xffffu) && !any_scaled())) { r->wstate = 2; rc.w_built++; continue; }   /* (built for this session already; snap variants at 1x) */
+ 		ShaderEntry tmp; ShaderJob sj; const int k = warm_translate((int)(r - rc.r), &tmp, &sj);
+ 		if (k == 1) { r->wkey = warm_shader_key(&sj); usse_spirv_free(&sj.m); r->wstate = 1; rc.w_keyed++; }
+ 		else { r->wstate = 2; rc.w_missing += k < 0; }
+@@ -5990,7 +6130,37 @@
  	*total_ms = __atomic_load_n(&build_wait_total, __ATOMIC_RELAXED) / 1e6 + *wait_ms;
  	pthread_mutex_lock(&bq_m); *inflight = bq_inflight - bq_low; pthread_mutex_unlock(&bq_m);   /* (the recipes' prebuilds aren't the game waiting) */
  }
@@ -519,7 +546,30 @@ index 6d364ff..c3d8fd2 100644
  	if (!gpu() || !scene_entry) { if (!gpu() || scene_soft) gfx_soft_draw(d); return; }   /* (no target and no software scene: nothing begun to draw into -- dropped) */
  	disp_note(DISP_DRAWS);
  	if (ao_scene) ao_note_draw(d);   /* the main scene's camera, for its ambient occlusion */
-@@ -6542,6 +6710,7 @@
+@@ -6092,6 +6262,22 @@
+ 	}
+ 	/* an F32F32 surface given more half floats than it has channels: their words stored as they are (usse_spirv.c kind 6) */
+ 	const int fkind = scene_entry->kind == TK_F32 && (scene_entry->format & 0xf1800000u) == 0x11000000u && fl && fl->color_type == 5 /* TY_F16 */ && fl->color_comps > 2 ? 6 : scene_entry->kind;
++	/* the units whose texel may go through the sRGB fixup (usse_spirv.c srgb_fixup): a gamma texture (decoded), or one over an
++	 * sRGB target (re-encoded) -- snap_mask's high half, a variant key, so the other units' samples get no gamma code at all.
++	 * The draw's masks (bind_unit) still pick per draw; as a uniform select alone, the driver flattened the conversions into
++	 * every sample: two thirds of Rayman Origins' sprite program on the Mali-G71 (2026-11-29). RECOMP_GPU_SRGB_RUNTIME=1: off */
++	static int srgb_rt = -1; if (srgb_rt < 0) srgb_rt = getenv("RECOMP_GPU_SRGB_RUNTIME") != 0;
++	if (!srgb_rt) for (int i = 0; i < 16; i++) {
++		const GfxTexture *tx = &d->tex[i]; if (!tx->data) continue;
++		int maybe = GFX_TEX_GAMMA(tx->format) && !tex_wide(tx->format);
++		for (int k = 0; !maybe && k < ntargets; k++) {   /* (an sRGB target or a view of one under the texture: the GPU decodes, the shader may re-encode) */
++			TargetEntry *te = &targets[k]; if (!te->color || te->kind != TK_U8S) continue;
++			GfxTarget tg = target_entry_as_gfx(te); uint32_t bpp = (uint32_t)gfx_target_bpp(&tg);
++			if (tx->data >= te->addr && tx->data < te->addr + bpp * te->width * te->height) maybe = 1;
++		}
++		for (int k = 0; !maybe && k < nviews; k++) if (views[k].vlinear && views[k].addr == tx->data) maybe = 1;
++		if (maybe) snap_mask |= 1u << (16 + i);
++	} else snap_mask |= 0xffff0000u;
+ 	ShaderEntry *fs = get_shader(d->fprog, fp, vp, vl, fl, sa_for_smp, fkind, cube_mask, snap_mask, 0, 0);
+ 	{	/* RECOMP_GXM_PATCHER_LOG=1: each fragment program's first draw, against when the game's shader patcher made it (hooks.c gxm_fp_create) */
+ 		static int on = -1; if (on < 0) on = getenv("RECOMP_GXM_PATCHER_LOG") != 0;
+@@ -6542,6 +6728,7 @@
  	}
  	t_pass += us_now() - trc0;
  	if (check_pre) batch_flush("RECOMP_GFX_CHECK");   /* the check reads this draw's own result */
@@ -527,7 +577,7 @@ index 6d364ff..c3d8fd2 100644
  	t_total += us_now() - td0 - (t_flush - tf0);   /* the flushes inside this draw counted themselves */
  
  	if (check_pre) { gfx_check_draw(d, scene_entry, scene_target.depth != 0, check_pre, check_pre_bytes); free(check_pre); }
-@@ -6760,7 +6929,9 @@
+@@ -6760,7 +6947,9 @@
  	render_scale_init();
  	hud_note_present(base);
  	if (gpu()) { batch_flush("present"); readbacks_complete_at_present(); vis_complete(0); }   /* normally empty: the scene's end flushed; the CPU reads its readbacks from the next frame on */
@@ -537,7 +587,7 @@ index 6d364ff..c3d8fd2 100644
  	if (stats) {
  		fprintf(stderr, "    gpu stats: frame %llu: %u draws on the GPU (%llu indices), %u on the software path this frame, %u skipped (building), %u readbacks, tables %d shaders %d pipelines", (unsigned long long)gpu_frame_no, n_gpu_draws, (unsigned long long)n_gpu_indices, n_fallback, n_async_skips, n_readbacks, nshaders, npipelines); n_readbacks = 0; n_gpu_indices = 0; if (!hitch_log()) n_async_skips = 0;
  		for (int i = 0; i < n_fallback_why; i++) fprintf(stderr, "%s %u %s", i ? "," : ":", fallback_why[i].n, fallback_why[i].why);
-@@ -6827,6 +6998,18 @@
+@@ -6827,6 +7016,18 @@
  		if (srgb_copy < 0) { extern int post_srgb_raw_ready(SDL_GPUDevice *); const char *dv = SDL_GetGPUDeviceDriver(gpu());
  			srgb_copy = getenv("RECOMP_GPU_SRGB_PRESENT_SYNC") ? 0 : (dv && !strcmp(dv, "vulkan")) || post_srgb_raw_ready(gpu()); }
  		const int via_gpu = e->gpu_dirty && !gfx_soft_shot_due() && format == 0 && window_active() && !no_gpu_present && (e->kind != TK_U8S || srgb_copy);
@@ -705,7 +755,7 @@ index 0000000..af7efca
 +	o = vec4(texture(t, u.c.xy + p * u.c.zw).rgb, 1.0);
 +}
 diff --git i/runtime/gfx/usse_spirv.c w/runtime/gfx/usse_spirv.c
-index 0c487e9..1f31711 100644
+index 0c487e9..d56dc60 100644
 --- i/runtime/gfx/usse_spirv.c
 +++ w/runtime/gfx/usse_spirv.c
 @@ -103,6 +103,16 @@
@@ -766,7 +816,44 @@ index 0c487e9..1f31711 100644
  	write_raw_comp(g, o, repeat_off, comp, float_to_lane_spv(&g->s, fval, o->type), supported);
  }
  /* a destination written as packed F16 (two lanes/word): SMP overrides its dst.type to F16 by hand
-@@ -1321,6 +1351,11 @@
+@@ -906,7 +936,8 @@
+ 		           (op->s1.bank == op->s2.bank && op->s1.num == op->s2.num && off1 == off2 &&
+ 		            op->s1.swiz[0] == 0 && op->s1.swiz[1] == 1 && op->s1.swiz[2] == 2 && op->s1.swiz[3] == 3 &&
+ 		            (op->mask == 1 || op->mask == 3 || op->mask == 7 || op->mask == 15)));
+-		uint32_t res[4] = {0, 0, 0, 0};
++		uint32_t res[4] = {0, 0, 0, 0}, fres[4] = {0, 0, 0, 0};   /* fres: a float for an F16 destination written as a 16-bit float (t_half) */
++		const int fdst = op->dst.type == TY_F16 && f16_types() && f16_mode() == 2 && !op->sub;
+ 		for (int c = 0; c < 4; c++) if (op->mask & (1 << c)) {
+ 			int sel = op->s1.swiz[c] & 3;
+ 			const UOperand *src = (!src_f32 || wide || sel < 2) ? &op->s1 : &op->s2;
+@@ -938,11 +969,15 @@
+ 			else if (!src_float && !dst_float) out = rawv;
+ 			else {
+ 				uint32_t fv = lane_to_float_spv(s, rawv, op->s1.type);
+-				out = dst_float ? float_to_lane_spv(s, fv, op->dst.type) : f_to_s(s, fv);
++				if (fdst) fres[c] = fv;
++				out = dst_float ? (fdst ? 0 : float_to_lane_spv(s, fv, op->dst.type)) : f_to_s(s, fv);
+ 			}
+ 			res[c] = out;
+ 		}
+-		for (int c = 0; c < 4; c++) if (op->mask & (1 << c)) write_raw_comp(g, &op->dst, offd, c, res[c], ok);
++		for (int c = 0; c < 4; c++) if (op->mask & (1 << c)) {
++			if (fres[c]) write_comp_f(g, &op->dst, offd, c, fres[c], ok);   /* (the float into the half lane: no PackHalf2x16 and bitfield insert) */
++			else write_raw_comp(g, &op->dst, offd, c, res[c], ok);
++		}
+ 	}
+ }
+ /* ---- the integer multiply-adds, as usse.c's exec_i8mad/i16mad/i32mad/i32mad2: raw 32-bit operand
+@@ -1129,7 +1164,7 @@
+ 	}
+ 	if (fl) for (int i = 0; i < fl->niters; i++) if (fl->iters[i].is_tex && fl->iters[i].tex_unit >= 0 && fl->iters[i].tex_unit < 16) used |= 1u << fl->iters[i].tex_unit;
+ 	if (cube_mask) *cube_mask &= used;
+-	if (snap_mask) *snap_mask &= used;
++	if (snap_mask) *snap_mask &= used | used << 16;   /* (the high half: the units that may need srgb_fixup, gfx_gpu.c) */
+ 	if (color_kind && *color_kind >= 0) *color_kind = *color_kind == 5 || *color_kind == 6 ? *color_kind : fl && (fl->color_type == TY_U32 || fl->color_type == TY_S32) && (*color_kind == 1 || *color_kind == 2) ? *color_kind : 0;   /* (emit_frag_epilogue: raw words by kind 1, 2, else bytes; kind 5 packs every colour; kind 6: half floats packed in an F32F32 surface's words) */
+ }
+ uint32_t usse_spirv_predict_cube(const UsseProgram *prog, const UsseFragLayout *fl, const uint32_t sa_tex_unit[256]) {
+@@ -1321,6 +1356,11 @@
  		if (w->op == OP_VBW ? w->dst.bank != op->s0.bank || !vbw_writes_word(code, j, op->s0.num) : !writes_word(w, op->s0.bank, op->s0.num)) continue;
  		if (w->op == OP_I32MAD && w->sub2 == 2 && w->s2.bank == BK_SA) return w->s2.num;   /* a full-width addend from SA: the pointer */
  		if (w->op == OP_I32MAD2 && !w->sub2 && w->s2.bank == BK_SA && !(w->s2.negabs & 1)) return w->s2.num;   /* I32MAD2's addend is always whole (Killzone's quarter-res pass: (960y + x) * 32 + SA11) */
@@ -778,7 +865,7 @@ index 0c487e9..1f31711 100644
  		return -1;
  	}
  	return -1;
-@@ -1340,10 +1375,23 @@
+@@ -1340,10 +1380,24 @@
  	INS(&s->func, SpvOpAccessChain, g->ptr_sa_u, id, g->var_sa, c_uint(s, 3), c_uint(s, (uint32_t)comp));
  	return load(s, t_uint(s), id);
  }
@@ -788,6 +875,7 @@ index 0c487e9..1f31711 100644
 + * texture or not. (Need for Speed Most Wanted measured the same on the Mali-G71 with it: its costly draws do sample gamma
 + * textures; 2026-11-29) */
  static uint32_t srgb_fixup(Gen *g, int unit, uint32_t texel) {
++	if (g->is_fragment && !(g->snap_mask >> 16 >> (unit & 15) & 1)) return texel;   /* (a unit no draw of this variant decodes or re-encodes: gfx_gpu.c's snap_mask high half) */
  	Spv *s = &g->s; uint32_t tf = t_float(s), tb = t_bool(s), tu = t_uint(s), bit = c_uint(s, 1u << (unit & 15));
 -	uint32_t dec = result2(s, &s->func, SpvOpINotEqual, tb, result2(s, &s->func, SpvOpBitwiseAnd, tu, srgb_mask_comp(g, 0), bit), c_uint(s, 0));
 -	uint32_t enc = result2(s, &s->func, SpvOpINotEqual, tb, result2(s, &s->func, SpvOpBitwiseAnd, tu, srgb_mask_comp(g, 1), bit), c_uint(s, 0));
@@ -804,7 +892,7 @@ index 0c487e9..1f31711 100644
  	uint32_t ch[4];
  	for (int c = 0; c < 4; c++) ch[c] = composite_extract1(s, tf, texel, (uint32_t)c);
  	for (int c = 0; c < 3; c++) {
-@@ -1356,8 +1404,11 @@
+@@ -1356,8 +1410,11 @@
  		                        fop2(s, SpvOpFSub, fop2(s, SpvOpFMul, c_float(s, 1.055f), glsl2(s, GLSLPow, x, c_float(s, 1.0f / 2.4f))), c_float(s, 0.055f)));
  		ch[c] = result3(s, &s->func, SpvOpSelect, tf, dec, lin, result3(s, &s->func, SpvOpSelect, tf, enc, srgb, ch[c]));
  	}
@@ -818,7 +906,15 @@ index 0c487e9..1f31711 100644
  }
  /* a sample of `slot` at `coord` with the level of detail the hardware would use: the bound texture's LOD bias
   * (UsseDrawUniforms.lod_bias, member 6 -- per draw like the sRGB masks, so read at run time) on top of the SMP's lod
-@@ -1959,6 +2010,9 @@
+@@ -1840,6 +1897,7 @@
+ 	int norm = o.type == TY_U8 || o.type == TY_S8 || o.type == TY_U16 || o.type == TY_S16;
+ 	for (int c = 0; c < 4; c++) {
+ 		if (c >= n) { comp[c] = c_float(s, c == 3 ? 1.0f : 0.0f); continue; }
++		if (o.type == TY_F16 && f16_types() && f16_mode() == 2 && !(o.negabs & 3)) { comp[c] = read_comp_f(g, &o, 0, c, ok); continue; }   /* (the half lane as a 16-bit float: see t_half) */
+ 		uint32_t raw = read_raw_comp(g, &o, 0, c, ok);
+ 		comp[c] = norm ? lane_to_float_norm_spv(s, raw, o.type) : lane_to_float_spv(s, raw, o.type);
+ 	}
+@@ -1959,6 +2017,9 @@
  static uint32_t vf_norm_u(Gen *g, uint32_t x, int k) {
  	Spv *s = &g->s; uint32_t tu = t_uint(s), tb = t_bool(s);
  	uint32_t N = (1u << k) - 1;
@@ -828,7 +924,7 @@ index 0c487e9..1f31711 100644
  	uint32_t msb = nid(s); INS(&s->func, SpvOpExtInst, tu, msb, s->glsl_ext, 75 /*FindUMsb*/, x);
  	uint32_t is0 = result2(s, &s->func, SpvOpIEqual, tb, x, c_uint(s, 0));
  	msb = result3(s, &s->func, SpvOpSelect, tu, is0, c_uint(s, 0), msb);   /* (FindUMsb(0) is -1: keep every shift below in range) */
-@@ -1993,6 +2047,9 @@
+@@ -1993,6 +2054,9 @@
   * and NaN: sign | 0x7f800000 | man << 13, as half_to_float. */
  static uint32_t vf_half_to_float(Gen *g, uint32_t h) {
  	Spv *s = &g->s; uint32_t tu = t_uint(s), tb = t_bool(s);
@@ -838,7 +934,7 @@ index 0c487e9..1f31711 100644
  	uint32_t sign = uop2(s, SpvOpShiftLeftLogical, uop2(s, SpvOpBitwiseAnd, h, c_uint(s, 0x8000)), c_uint(s, 16));
  	uint32_t exp10 = result3(s, &s->func, SpvOpBitFieldUExtract, tu, h, c_uint(s, 10), c_uint(s, 5));
  	uint32_t man = uop2(s, SpvOpBitwiseAnd, h, c_uint(s, 0x3ff));
-@@ -2109,7 +2166,8 @@
+@@ -2109,7 +2173,8 @@
  		else for (int k = 0; k < a->dcomps; k += 2) {   /* F16 lanes, or'd into the word like the packer's |= (the array starts zeroed) */
  			uint32_t h[2];
  			for (int j = 0; j < 2 && k + j < a->dcomps; j++) {
