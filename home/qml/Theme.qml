@@ -3,14 +3,19 @@ import QtQuick
 
 // Gestaltungsgrundlagen: Farben, Abstände, Schriftgrößen, Animationszeiten (Raster 1920x1200).
 QtObject {
-    // Farben: tiefes Blau-Schwarz, kühler Akzent
-    readonly property color bgTop: "#0b1630"
-    readonly property color bgBottom: "#02050d"
-    readonly property color accent: "#3d8bff"
-    readonly property color accentSoft: "#7fb2ff"
-    readonly property color text: "#f2f5fb"
-    readonly property color textMuted: "#93a0b8"
-    readonly property color tile: "#141c2e"
+    // Farben: eine Blau-Palette (kühl, wie bei der PlayStation), keine Spielfarben
+    readonly property color bgTop: "#06163d"        // Marineblau oben
+    readonly property color bgBottom: "#01040f"     // fast Schwarz unten
+    readonly property color glowDeep: "#0b3a8c"     // Lichtfläche links: gedecktes Blau
+    readonly property color glowBright: "#1f6fff"   // Lichtfläche rechts: helles Blau
+    readonly property color accent: "#1f6fff"       // Knopf, Hervorhebung
+    readonly property color accentSoft: "#6fa8ff"   // Rand der gewählten Kachel
+    readonly property color text: "#f2f6ff"
+    readonly property color textMuted: "#8ea3c7"
+    readonly property color tileTop: "#16305f"      // Kachel: Glas-Verlauf in Blau
+    readonly property color tileBottom: "#0a1a3a"
+    readonly property color tileBorder: "#2a4a85"
+    readonly property color tile: tileBottom
 
     // Abstände (Pixel bei 1920x1200)
     readonly property int margin: 72

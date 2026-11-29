@@ -21,7 +21,7 @@ Item {
 
         Text {   // Phase 1: Messwert, kommt später weg
             text: Math.round(bar.fps) + " fps"
-            color: bar.fps >= 55 ? "#6be38f" : bar.fps >= 40 ? "#ffd166" : "#ff6b6b"
+            color: Theme.textMuted   // (Qt zeichnet nur bei Bewegung neu: im Ruhezustand ist der Wert niedrig, das ist kein Ruckeln)
             font { family: Theme.font; pixelSize: Theme.fontSmall }
         }
         Text {

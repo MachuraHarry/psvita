@@ -21,7 +21,7 @@ Item {
         radius: Theme.radius
         blur: tile.focused ? 48 : 24
         spread: 0
-        color: Qt.rgba(0, 0, 0, tile.focused ? 0.6 : 0.35)
+        color: Qt.rgba(0.07, 0.35, 1.0, tile.focused ? 0.45 : 0.2)   // blauer Schein statt schwarzem Schatten
         Behavior on offset.y { NumberAnimation { duration: Theme.normal } }
     }
 
@@ -30,11 +30,11 @@ Item {
         anchors.fill: parent
         radius: Theme.radius
         gradient: Gradient {
-            GradientStop { position: 0; color: Qt.lighter(tile.tint, 1.35) }
-            GradientStop { position: 1; color: tile.tint }
+            GradientStop { position: 0; color: tile.focused ? Qt.lighter(Theme.tileTop, 1.25) : Theme.tileTop }
+            GradientStop { position: 1; color: Theme.tileBottom }
         }
-        border.width: tile.focused ? 4 : 0
-        border.color: Theme.accentSoft
+        border.width: tile.focused ? 4 : 1
+        border.color: tile.focused ? Theme.accentSoft : Theme.tileBorder
         Behavior on border.width { NumberAnimation { duration: Theme.fast } }
 
         Text {

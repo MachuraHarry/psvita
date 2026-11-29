@@ -31,8 +31,8 @@ Window {
         fragmentShader: "qrc:/shaders/background.frag.qsb"
         property color colTop: Theme.bgTop
         property color colBottom: Theme.bgBottom
-        property color glow1: tiles.currentItem ? Qt.rgba(tiles.currentItem.tint.r, tiles.currentItem.tint.g, tiles.currentItem.tint.b, 0.55) : Theme.accent
-        property color glow2: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.30)
+        property color glow1: Qt.rgba(Theme.glowDeep.r, Theme.glowDeep.g, Theme.glowDeep.b, 0.85)
+        property color glow2: Qt.rgba(Theme.glowBright.r, Theme.glowBright.g, Theme.glowBright.b, 0.32)
         property real time: 0
         property real aspect: width / Math.max(1, height)
         Behavior on glow1 { ColorAnimation { duration: Theme.slow } }
@@ -49,13 +49,13 @@ Window {
     // Platzhalter-Bibliothek (Phase 2: echtes Modell aus ~/vita/games)
     ListModel {
         id: demo
-        ListElement { name: "osu!octave"; hue: "#c2185b" }
-        ListElement { name: "Pingo"; hue: "#e65100" }
-        ListElement { name: "Left Seat"; hue: "#1565c0" }
-        ListElement { name: "Platz 4"; hue: "#2e7d32" }
-        ListElement { name: "Platz 5"; hue: "#6a1b9a" }
-        ListElement { name: "Platz 6"; hue: "#00838f" }
-        ListElement { name: "Platz 7"; hue: "#4e342e" }
+        ListElement { name: "osu!octave" }
+        ListElement { name: "Pingo" }
+        ListElement { name: "Left Seat" }
+        ListElement { name: "Platz 4" }
+        ListElement { name: "Platz 5" }
+        ListElement { name: "Platz 6" }
+        ListElement { name: "Platz 7" }
     }
 
     ListView {
@@ -79,9 +79,7 @@ Window {
         delegate: GameTile {
             required property int index
             required property string name
-            required property color hue
             title: name
-            tint: hue
             focused: ListView.isCurrentItem
             anchors.verticalCenter: parent ? parent.verticalCenter : undefined
             onActivated: tiles.currentIndex = index
