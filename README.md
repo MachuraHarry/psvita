@@ -17,7 +17,7 @@ Die Arbeitsteilung: **Der Laptop übersetzt und baut, das Tablet spielt.**
 | 1 Vulkan auf der G71 | ✅ SDL3-GPU-Dreieck mit 60 fps über PanVK 25.2.7 (mit SDL-Patch und Flags) |
 | 2 Nativ auf dem Laptop | 🔶 Firmware 3.74 importiert, Homebrew osu!octave übersetzt |
 | 3 Port aarch64 + musl | 🔶 Runtime kompiliert und linkt, osu!octave-Build fürs Tablet läuft |
-| 4–7 | offen (Menü/Launcher fürs Tablet geplant, siehe unten) |
+| 4–7 | 🔶 Dashboard/Launcher läuft auf dem Tablet (Kacheln, Touch/Stick, Start + Rückkehr), Rest offen |
 | **Direkter Weg** (ohne Übersetzen) | 🔶 Vita-Code läuft nativ im 32-Bit-Modus an (`native32/`). **Mesa PanVK 26.3.1 als 32-Bit-Treiber: Vulkan 1.3 auf der G71, SDL3-Dreieck mit 60 fps** |
 
 Details und Messwerte: [`notes/phase3-x86-audit.md`](notes/phase3-x86-audit.md).
@@ -261,7 +261,8 @@ Beide sind so gehalten, dass sie upstream gehen können (Nativ: aarch64/musl-Sup
 
 | Pfad | Inhalt | im Git |
 |---|---|---|
-| `scripts/` | `vita-build.sh`, `setup-aarch64-toolchain.sh` | ja |
+| `scripts/` | `vita-build.sh`, `setup-aarch64-toolchain.sh`, `menu-deploy.sh` | ja |
+| `dashboard/` | Vollbild-Launcher, Touch-Wächter, Sitzungs-Wrapper, `.desktop`, Schrift (OFL) | ja |
 | `patches/` | Patches für Nativ und SDL | ja |
 | `tests/gpuprobe/` | Vulkan/SDL3-GPU-Tests fürs Tablet | ja |
 | `notes/` | Audit, Messwerte, Stand | ja |
@@ -278,9 +279,44 @@ Beide sind so gehalten, dass sie upstream gehen können (Nativ: aarch64/musl-Sup
   für Bifrost v6) ist noch zu testen.
 - **RAM:** 2-GB-Modell (1891 MB) + 2,8 GB zram. Für die großen 3D-Titel wird das eng.
 
-## Geplant: Menü fürs Tablet
+## Dashboard (Launcher) fürs Tablet
 
-- **Tablet:** Vollbild-Menü (SDL3 + ImGui) mit Spielkacheln, Touch und Controller. Startet Spiele aus
-  `~/vita/games/<TITEL-ID>/`, zeigt „muss nachgebaut werden“ an, mit `.desktop`-Eintrag.
-- **Laptop:** `vita-deploy` bringt neue Spiele aufs Tablet, holt Fundstellen (`missed_functions.txt`) zurück, baut nach
-  und sichert Spielstände.
+Vollbild-Menü (SDL3 + ImGui, 32 Bit über `~/vita/rt32/run32`) mit Spielkacheln. Es liest
+`~/vita/games/<TITEL-ID>/fs/app0/sce_sys/param.sfo` (Titel, Version) und `icon0.png` (Cover). Badges zeigen, ob
+`start-native.sh` (direkt), `start.sh` (rekompiliert) oder beides vorhanden ist; eine nicht leere
+`missed_functions.txt` markiert „nachbauen nötig“.
+
+- **Querformat:** `session.sh` dreht den Bildschirm per `xrandr --rotate left` auf 1920×1200 und dreht den
+  Touchscreen per libinput (`Rotation Angle 90`, sonst CTM) mit – Menü und Spiele laufen immer landscape und
+  Tippen trifft die richtige Stelle.
+- **Touch:** Karte antippen = auswählen, nochmal antippen = starten. Während des Spiels liegt oben rechts eine
+  rote Schaltfläche: antippen beendet das Spiel und öffnet das Menü erneut (alternativ F12/Esc). Dazu verhindert
+  `dashboard/settings.ini` (`input_mode=pad`, `mouse_look=0`) die relative Mausfalle der Nativ-Runtime.
+- **Pfeile/Stick:** Auswahl ändern; **A/Enter:** Start; **M/Start:** Modus wechseln; **B/Esc:** Beenden.
+
+```sh
+dashboard/build.sh               # armv7-Binaries bauen (Dashboard + Touch-Wächter)
+scripts/menu-deploy.sh           # bauen und nach ~/vita/menu kopieren
+scripts/menu-deploy.sh --run     # zusätzlich die Sitzung auf dem Tablet starten
+```
+
+Auf dem Tablet steuert `~/vita/menu/session.sh` die Sitzung: Menü → Anfrage `~/vita/menu/.launch` → `start-native.sh`
+oder `start.sh` im Spielordner (mit `vita-guard` als Touch-Exit) → nach Spielende zurück ins Menü. Der
+`.desktop`-Eintrag heißt „PS Vita Dashboard“. Logs: `~/vita/menu/menu.log` und `~/vita/menu/last-game.log`. Die
+Schrift `dashboard/assets/NotoSans-Regular.ttf` steht unter SIL OFL 1.1 (Lizenz liegt daneben); kein Sony-Asset.
+
+Noch nicht enthalten: ein Overlay/HUD **im Spiel** – dieses Repo liefert zunächst nur den Launcher.
+
+## Später: `vita-deploy` auf dem Laptop
+
+Neue Spiele aufs Tablet bringen, Fundstellen (`missed_functions.txt`) zurückholen, nachbauen und Spielstände sichern.
+
+### Drehung und Touch (auto-rotate)
+
+`scripts/tablet/auto-rotate.sh` (auf dem Tablet `~/.local/bin/auto-rotate.sh`, Autostart `~/.config/autostart/auto-rotate.desktop`)
+dreht Display und Touchscreen nach dem Lagesensor (lis2ds12); nach einem Neustart steht das Display sonst wieder im
+Hochformat und Tippen trifft daneben. Modus in `~/.config/nativ-rotation`: `landscape` (Standard, nur die beiden
+Querformat-Lagen), `auto` (alle vier) oder fest `left`/`right`/`normal`/`inverted`. `auto-rotate.sh --status` zeigt
+Sensor und Lage, `--once` wendet sie einmal an.
+
+    scp scripts/tablet/auto-rotate.sh user@tablet:.local/bin/

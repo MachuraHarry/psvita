@@ -11,7 +11,7 @@ X=$P/toolchain/ativ-linux-armv7
 O=$P/native32/out; OBJ=$O/obj; mkdir -p "$OBJ/imgui"
 INC=(); for d in core gfx audio media input net ui platform debug; do INC+=(-I"$RT/$d"); done
 INC+=(-I"$N/recompiler" -I"$N" -I"$X/SDL3/include")
-CFLAGS=(-O2 -marm -ffp-contract=off -w -DRECOMP_NATIVE -DRECOMP_CURL "${INC[@]}")   # (RECOMP_CURL: echtes HTTP/HTTPS für Spiele, net/http.c)
+CFLAGS=(-O2 -marm -ffp-contract=off -w -DRECOMP_NATIVE -DRECOMP_CURL -DRECOMP_AVCODEC -I"$X/ffmpeg/include" "${INC[@]}")   # (RECOMP_AVCODEC: H.264-Videos und AAC/MP3 über FFmpeg)   # (RECOMP_CURL: echtes HTTP/HTTPS für Spiele, net/http.c)
 J=$(nproc)
 
 host="main hle libc io sysmem apputil trophy fios psarc gxp_index kernel gpu video audiodec audioin display gesture gxm_sony
@@ -38,5 +38,5 @@ echo "== C++ (${#cxx[@]} Dateien)"
 printf '%s\n' "${cxx[@]}" | xargs -P"$J" -I{} sh -c 'o="$0/imgui/$(basename "{}" .cpp).o"; [ "$o" -nt "{}" ] || "$1"/bin/c++ -c -O2 -marm -std=c++17 -w -DRECOMP_NATIVE -I'"$IM"' -I'"$IM"'/backends -I"$0/imgui" '"${INC[*]}"' "{}" -o "$o" || { echo "FEHLER {}"; exit 255; }' "$OBJ" "$X" || { echo "Abbruch: C++-Fehler"; exit 1; }
 
 echo "== Linken"
-"$X/bin/c++" -O2 -marm "$OBJ"/*.o "$OBJ"/imgui/*.o -L"$X/SDL3/lib" -lSDL3 -lcurl -lz -lm -lpthread -ldl -Wl,--build-id=sha1 -o "$O/vita32"
+"$X/bin/c++" -O2 -marm "$OBJ"/*.o "$OBJ"/imgui/*.o -L"$X/SDL3/lib" "$X/ffmpeg/lib/libavcodec.a" "$X/ffmpeg/lib/libavutil.a" -lSDL3 -lcurl -lz -lm -lpthread -ldl -Wl,--build-id=sha1 -o "$O/vita32"
 file "$O/vita32" | cut -d, -f1-3
