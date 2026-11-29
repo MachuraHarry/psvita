@@ -18,11 +18,12 @@ QtObject {
     readonly property color tile: tileBottom
 
     // Abstände (Pixel bei 1920x1200)
-    readonly property int margin: 72
-    readonly property int gap: 28
-    readonly property int tileSize: 196
-    readonly property int tileSizeFocus: 252
-    readonly property int radius: 18
+    readonly property int margin: 92       // obere Leiste
+    readonly property int rowIndent: 168    // Kachelreihe und Inhalt (PS5: eingerückt gegenüber den Reitern)
+    readonly property int gap: 10
+    readonly property int tileSize: 116
+    readonly property int tileSizeFocus: 178
+    readonly property int radius: 14
 
     // Schrift
     readonly property string font: "Noto Sans"

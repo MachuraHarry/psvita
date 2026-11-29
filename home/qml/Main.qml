@@ -61,9 +61,9 @@ Window {
     ListView {
         id: tiles
         visible: probe.indexOf("notiles") < 0
-        anchors { left: parent.left; right: parent.right; top: topBar.bottom; topMargin: 24 }
-        height: Theme.tileSizeFocus + 30
-        leftMargin: Theme.margin; rightMargin: Theme.margin
+        anchors { left: parent.left; right: parent.right; top: topBar.bottom; topMargin: 0 }
+        height: Theme.tileSizeFocus + 56
+        leftMargin: Theme.rowIndent; rightMargin: Theme.margin
         orientation: ListView.Horizontal
         spacing: Theme.gap
         model: demo
@@ -71,8 +71,8 @@ Window {
         clip: false
         snapMode: ListView.SnapToItem
         highlightRangeMode: ListView.StrictlyEnforceRange
-        preferredHighlightBegin: Theme.margin
-        preferredHighlightEnd: Theme.margin + 1   // (die gewählte Kachel steht immer ganz links)
+        preferredHighlightBegin: Theme.rowIndent
+        preferredHighlightEnd: Theme.rowIndent + 1   // (die gewählte Kachel steht immer ganz links)
         highlightMoveDuration: Theme.normal
         flickDeceleration: 2600
         maximumFlickVelocity: 6000
@@ -81,53 +81,55 @@ Window {
             required property string name
             title: name
             focused: ListView.isCurrentItem
-            anchors.verticalCenter: parent ? parent.verticalCenter : undefined
             onActivated: tiles.currentIndex = index
         }
         Keys.onLeftPressed: decrementCurrentIndex()
         Keys.onRightPressed: incrementCurrentIndex()
     }
 
-    // Infobereich unten links: Titel, Zusatzzeile, Spielen-Knopf (weiß) und Optionen-Knopf (rund)
+    // Mitte links: großer Titel (bei der PS5 das Logo des Spiels), darunter Spielen- und Optionen-Knopf
     Column {
         id: info
-        anchors { left: parent.left; leftMargin: Theme.margin; bottom: parent.bottom; bottomMargin: 150 }
-        spacing: 26
+        anchors { left: parent.left; leftMargin: Theme.rowIndent; top: tiles.bottom; topMargin: 150 }
+        spacing: 22
         Text {
             id: title
             text: tiles.currentItem ? tiles.currentItem.title : ""
             color: Theme.text
-            font { family: Theme.font; pixelSize: 76; weight: Font.Medium }
+            font { family: Theme.font; pixelSize: 96; weight: Font.Bold }
             onTextChanged: titleIn.restart()
             ParallelAnimation {
                 id: titleIn
                 NumberAnimation { target: title; property: "opacity"; from: 0; to: 1; duration: Theme.normal; easing.type: Easing.OutCubic }
-                NumberAnimation { target: title; property: "x"; from: 24; to: 0; duration: Theme.normal; easing.type: Easing.OutCubic }
+                NumberAnimation { target: title; property: "x"; from: 30; to: 0; duration: Theme.normal; easing.type: Easing.OutCubic }
             }
         }
-        Text {
-            text: "Direkt  ·  zuletzt gespielt: heute"
-            color: Theme.textMuted
-            font { family: Theme.font; pixelSize: Theme.fontBody; weight: Font.Light }
-        }
         Row {
-            spacing: 22
-            topPadding: 14
+            spacing: 20
+            topPadding: 18
             Rectangle {   // "Spielen" (Phase 4 startet hier das Spiel)
-                width: 380; height: 88; radius: 16
+                width: 360; height: 84; radius: 14
                 color: playTap.pressed ? "#d8e2f5" : "white"
                 scale: playTap.pressed ? 0.97 : 1.0
                 Behavior on scale { NumberAnimation { duration: Theme.fast } }
-                Text { anchors.centerIn: parent; text: "Spielen"; color: "#0a1430"; font { family: Theme.font; pixelSize: 32; weight: Font.DemiBold } }
+                Text { anchors.centerIn: parent; text: "Spielen"; color: "#0a1430"; font { family: Theme.font; pixelSize: 30; weight: Font.DemiBold } }
                 TapHandler { id: playTap }
             }
-            Rectangle {   // Optionen
-                width: 88; height: 88; radius: 44
-                color: Qt.rgba(1, 1, 1, optTap.pressed ? 0.28 : 0.14)
-                border.width: 2; border.color: Qt.rgba(1, 1, 1, 0.35)
-                Text { anchors.centerIn: parent; anchors.verticalCenterOffset: -8; text: "···"; color: Theme.text; font { family: Theme.font; pixelSize: 40; weight: Font.Bold } }
-                TapHandler { id: optTap }
-            }
+            MoreButton { }
+        }
+    }
+
+    // Untere Reihe: breite Karten (PS5: "Must see" / Aktivitäten)
+    Column {
+        anchors { left: parent.left; leftMargin: Theme.rowIndent; bottom: parent.bottom; bottomMargin: 70 }
+        spacing: 16
+        Text { text: "Für dich"; color: Theme.text; font { family: Theme.font; pixelSize: 26 } }
+        Row {
+            spacing: 18
+            ShelfCard { title: "Zuletzt gespielt"; subtitle: tiles.currentItem ? tiles.currentItem.title : "" }
+            ShelfCard { title: "Spielstände"; subtitle: "sichern und laden" }
+            ShelfCard { title: "Spiel hinzufügen"; subtitle: "vom Laptop übertragen" }
+            ShelfCard { title: "Einstellungen"; subtitle: "Ton, WLAN, Controller" }
         }
     }
 
