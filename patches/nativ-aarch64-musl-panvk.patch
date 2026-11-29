@@ -1,3 +1,18 @@
+diff --git i/pipeline/packs.py w/pipeline/packs.py
+index 26566b7..9ddf13a 100644
+--- i/pipeline/packs.py
++++ w/pipeline/packs.py
+@@ -363,8 +363,8 @@ def selftest() -> None:
+ # comes in through libgxm_es4's own imports, libfios2 through libc's. The online modules (np_matching2, libssl,
+ # np_common, librudp) are a curated pack's choice: a generated pack leaves the game offline.
+ RECOMPILED = {"SceLibc": "libc", "SceLibm": "libc", "SceLibstdcxx": "libc", "SceGxm": "libgxm_es4", "SceGpuEs4User": "libgpu_es4",
+-              "SceFios2": "libfios2", "SceMp4": "libscemp4", "SceAvPlayer": "libsceavplayer"}
+-MODULE_ORDER = ("libc", "libgxm_es4", "libgpu_es4", "libfios2", "libscemp4", "libsceavplayer")   # (the curated packs' order)
++              "ScePgf": "libpgf", "SceFios2": "libfios2", "SceMp4": "libscemp4", "SceAvPlayer": "libsceavplayer"}
++MODULE_ORDER = ("libc", "libgxm_es4", "libgpu_es4", "libpgf", "libfios2", "libscemp4", "libsceavplayer")   # (the curated packs' order)
+ 
+ 
+ def main_program(app0: str) -> str:
 diff --git i/pipeline/vitarecomp.py w/pipeline/vitarecomp.py
 index 8251161..1dbcdb5 100644
 --- i/pipeline/vitarecomp.py
@@ -49,6 +64,29 @@ index 38ca1d6..de6a034 100644
  #endif
  #include "third_party/libatrac9/libatrac9.h"   /* MIT, vendored unmodified */
  
+diff --git i/runtime/core/apputil.c w/runtime/core/apputil.c
+index 2d855c3..0b1ead6 100644
+--- i/runtime/core/apputil.c
++++ w/runtime/core/apputil.c
+@@ -60,6 +60,10 @@ static void h_drm_open(Cpu *c) {   /* every add-on licensed; RECOMP_NP_LOG names
+ 	RET(0);
+ }
+ static void h_is_game(Cpu *c) { RET(1); }
++/* sceAppMgrGetBudgetInfo: the shell fills a budget block; a game's call fails. vita2d treats a
++ * success as "system app" and draws through the shared framebuffer. A stub that returned 0 sent
++ * PKGj down that path, with an empty info block (the shared-FB calls are not implemented). */
++static void h_budget_info(Cpu *c) { (void)c; RET(0x80801002u); }
+ 
+ /* ---- save data (SceAppUtil): savedata0: is <RECOMP_FS>/savedata0/. A slot exists once created or
+  * saved: a file .slot<N> there holding its SceAppUtilSaveDataSlotParam, 0x34c bytes -- status +0,
+@@ -854,6 +858,7 @@ const HleEntry hle_apputil[] = {
+ 	{"SceCommonDialog_D1858A78", h_eula_dlg_result}, {"SceCommonDialog_BEBAEF25", h_eula_dlg_term}, {"SceCommonDialog_B55CF0E3", h_eula_dlg_term},
+ 	{"sceCommonDialogUpdate", h_zero},
+ 	{"sceAppMgrIsGameProgram", h_is_game},   /* 1: a game -- libfios2 picks its default file mode by it */
++	{"sceAppMgrGetBudgetInfo", h_budget_info},
+ 	{"sceAppUtilSaveDataSlotGetParam", h_save_slot_param}, {"sceAppUtilSaveDataSlotSearch", h_save_slot_search}, {"sceAppUtilSaveDataSlotCreate", h_save_slot_create}, {"sceAppUtilSaveDataSlotDelete", h_save_slot_delete}, {"sceAppUtilSaveDataSlotSetParam", h_save_slot_set_param},
+ 	{"sceAppUtilSaveDataDataSave", h_save_data_save},
+ 	{"sceAppUtilSaveDataDataRemove", h_save_data_remove},
 diff --git i/runtime/core/kernel.c w/runtime/core/kernel.c
 index 3c64695..bf8c97a 100644
 --- i/runtime/core/kernel.c

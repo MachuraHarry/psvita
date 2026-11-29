@@ -133,7 +133,7 @@ cp "$S/lib/ld-musl-armhf.so.1" "$R/lib/"
 llvm-strip --strip-debug -o "$R/lib/libvulkan_panfrost.so" "$MS/build-armv7/src/panfrost/vulkan/libvulkan_panfrost.so"
 cp -L "$X/SDL3/lib/libSDL3.so.0" "$R/lib/"
 for l in libvulkan.so.1 libX11.so.6 libXext.so.6 libXrandr.so.2 libXrender.so.1 libXcursor.so.1 libXi.so.6 libXfixes.so.3 \
-         libXss.so.1 libXtst.so.6 libxkbcommon.so.0 libdbus-1.so.3 libasound.so.2 libpulse.so.0 libpipewire-0.3.so.0; do
+         libXss.so.1 libXtst.so.6 libxkbcommon.so.0 libdbus-1.so.3 libasound.so.2 libpulse.so.0 libpipewire-0.3.so.0 libcurl.so.4; do
   [[ -f $S/usr/lib/$l ]] && cp -L "$S/usr/lib/$l" "$R/lib/"
 done
 todo=$(ls "$R"/lib/*.so*)
