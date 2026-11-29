@@ -7,12 +7,14 @@
 # startet über die NATIV-Sitzung (Dashboard beendet sich, Spiel startet), wartet auf die Szene und WAIT Sekunden,
 # und sammelt GPU-Zeit (Fence-Statistik), Mali-Zähler (/tmp/mperf), Fenstertitel und einen Screenshot nach
 # $OUT/<name>.{txt,png}. start-native.sh.base ist das Startskript ohne Messzeilen (einmal anlegen).
-# Umgebung: TITLE (PCSB00183), SAVE (nach-prolog), WAIT (30), MARK (Logzeile der geladenen Szene), OUT.
+# Umgebung: TITLE (PCSB00183), SAVE (nach-prolog), WAIT (180), MARK (frühe Logzeile der geladenen Szene), OUT.
+# NFS: WAIT ab MARK mindestens 180 s -- nach 25 s läuft noch die leichte Prolog-/Menüszene (~30 fps, ~5 ms GPU);
+# erst das eigentliche Rennen (~5-7 fps, ~180 ms GPU, 9 Szenen, 300-900 Draws) ist vergleichbar. Rayman: 60-120 s.
 set -euo pipefail
 P=$(cd "$(dirname "$0")/.." && pwd)
 . "$P/scripts/tablet-target.sh"; TAB=$(tablet_target "$P")
 name=${1:?Name}; line=${2:-}
-T=${TITLE:-PCSB00183}; SAVE=${SAVE:-nach-prolog}; WAIT=${WAIT:-30}; MARK=${MARK:-reads target}
+T=${TITLE:-PCSB00183}; SAVE=${SAVE:-nach-prolog}; WAIT=${WAIT:-180}; MARK=${MARK:-reads target}
 OUT=${OUT:-$P/library/measure/$T}; mkdir -p "$OUT"
 G="vita/games/$T"
 ssh -o BatchMode=yes "$TAB" "T=$T G=$G SAVE=$SAVE LINE='${line//\'/\'\\\'\'}' sh -s" <<'EOF'

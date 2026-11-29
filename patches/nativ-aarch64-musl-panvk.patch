@@ -1,6 +1,6 @@
-diff --git i/pipeline/packs.py w/pipeline/packs.py
+diff --git c/pipeline/packs.py w/pipeline/packs.py
 index 26566b7..9ddf13a 100644
---- i/pipeline/packs.py
+--- c/pipeline/packs.py
 +++ w/pipeline/packs.py
 @@ -363,8 +363,8 @@ def selftest() -> None:
  # comes in through libgxm_es4's own imports, libfios2 through libc's. The online modules (np_matching2, libssl,
@@ -13,9 +13,9 @@ index 26566b7..9ddf13a 100644
  
  
  def main_program(app0: str) -> str:
-diff --git i/pipeline/vitarecomp.py w/pipeline/vitarecomp.py
+diff --git c/pipeline/vitarecomp.py w/pipeline/vitarecomp.py
 index 8251161..1dbcdb5 100644
---- i/pipeline/vitarecomp.py
+--- c/pipeline/vitarecomp.py
 +++ w/pipeline/vitarecomp.py
 @@ -129,7 +129,7 @@ PY = _python()
  DUMP = library_dir(ROOT)   # (the player's library: datadir.py)
@@ -26,9 +26,9 @@ index 8251161..1dbcdb5 100644
  
  
  def say(*a):
-diff --git i/recompiler/rt.h w/recompiler/rt.h
+diff --git c/recompiler/rt.h w/recompiler/rt.h
 index bed2cc7..025732d 100644
---- i/recompiler/rt.h
+--- c/recompiler/rt.h
 +++ w/recompiler/rt.h
 @@ -383,12 +383,20 @@ static inline double DND(double x) { if (x != x) { uint64_t b = 0x7ff80000000000
  static inline uint64_t RSHL_U(uint64_t v, int sh, int bits) {
@@ -51,9 +51,9 @@ index bed2cc7..025732d 100644
  }
  /* count leading sign bits (VCLS): the bits after the sign bit equal to it, in a bits-wide element */
  static inline uint32_t CLS(int64_t v, int bits) { uint64_t y = (uint64_t)(v < 0 ? ~v : v) & (bits == 64 ? ~0ull : (1ull << bits) - 1); int n = 0; while (n < bits && !(y >> (bits - 1 - n) & 1)) n++; return (uint32_t)(n - 1); }
-diff --git i/runtime/audio/ngs.c w/runtime/audio/ngs.c
+diff --git c/runtime/audio/ngs.c w/runtime/audio/ngs.c
 index 38ca1d6..fa2bdda 100644
---- i/runtime/audio/ngs.c
+--- c/runtime/audio/ngs.c
 +++ w/runtime/audio/ngs.c
 @@ -22,7 +22,7 @@
  #include "ngs_rules.h"
@@ -81,9 +81,32 @@ index 38ca1d6..fa2bdda 100644
  	dump_setup(); updates++;
  	static float tmp[2 * 4096];
  	uint32_t gn = granularity > 4096 ? 4096 : granularity;
-diff --git i/runtime/core/kernel.c w/runtime/core/kernel.c
+diff --git c/runtime/core/apputil.c w/runtime/core/apputil.c
+index 2d855c3..0b1ead6 100644
+--- c/runtime/core/apputil.c
++++ w/runtime/core/apputil.c
+@@ -60,6 +60,10 @@ static void h_drm_open(Cpu *c) {   /* every add-on licensed; RECOMP_NP_LOG names
+ 	RET(0);
+ }
+ static void h_is_game(Cpu *c) { RET(1); }
++/* sceAppMgrGetBudgetInfo: the shell fills a budget block; a game's call fails. vita2d treats a
++ * success as "system app" and draws through the shared framebuffer. A stub that returned 0 sent
++ * PKGj down that path, with an empty info block (the shared-FB calls are not implemented). */
++static void h_budget_info(Cpu *c) { (void)c; RET(0x80801002u); }
+ 
+ /* ---- save data (SceAppUtil): savedata0: is <RECOMP_FS>/savedata0/. A slot exists once created or
+  * saved: a file .slot<N> there holding its SceAppUtilSaveDataSlotParam, 0x34c bytes -- status +0,
+@@ -854,6 +858,7 @@ const HleEntry hle_apputil[] = {
+ 	{"SceCommonDialog_D1858A78", h_eula_dlg_result}, {"SceCommonDialog_BEBAEF25", h_eula_dlg_term}, {"SceCommonDialog_B55CF0E3", h_eula_dlg_term},
+ 	{"sceCommonDialogUpdate", h_zero},
+ 	{"sceAppMgrIsGameProgram", h_is_game},   /* 1: a game -- libfios2 picks its default file mode by it */
++	{"sceAppMgrGetBudgetInfo", h_budget_info},
+ 	{"sceAppUtilSaveDataSlotGetParam", h_save_slot_param}, {"sceAppUtilSaveDataSlotSearch", h_save_slot_search}, {"sceAppUtilSaveDataSlotCreate", h_save_slot_create}, {"sceAppUtilSaveDataSlotDelete", h_save_slot_delete}, {"sceAppUtilSaveDataSlotSetParam", h_save_slot_set_param},
+ 	{"sceAppUtilSaveDataDataSave", h_save_data_save},
+ 	{"sceAppUtilSaveDataDataRemove", h_save_data_remove},
+diff --git c/runtime/core/kernel.c w/runtime/core/kernel.c
 index 3c64695..1ea1f76 100644
---- i/runtime/core/kernel.c
+--- c/runtime/core/kernel.c
 +++ w/runtime/core/kernel.c
 @@ -1990,6 +1990,12 @@ static void h_tls_addr(Cpu *c) {   /* the guest thread's, not the host thread's:
  	if (!t->tls_keys) { t->tls_keys = guest_alloc(256 * 4, 16); memset(G(t->tls_keys), 0, 256 * 4); }
@@ -127,9 +150,9 @@ index 3c64695..1ea1f76 100644
  	{"SceLibKernel_9F793F84", h_sdk_version}, {"sceKernelGetProcessTitleId", h_title_id}, {"sceKernelIsGameBudget", h_is_game_budget},
  	{"sceKernelGetStdin", h_stdin}, {"sceKernelGetStdout", h_stdout}, {"sceKernelGetStderr", h_stderr},
  	{"sceKernelCreateSema", h_create_sema}, {"sceKernelCreateSema_16XX", h_create_sema},
-diff --git i/runtime/core/main.c w/runtime/core/main.c
+diff --git c/runtime/core/main.c w/runtime/core/main.c
 index 07b1817..01cfed3 100644
---- i/runtime/core/main.c
+--- c/runtime/core/main.c
 +++ w/runtime/core/main.c
 @@ -590,7 +590,7 @@ void recomp_unimplemented(Cpu *c, uint32_t addr) {
   * function's code, finds the instruction -- the first time each place does it, with the frame and the thread. */
@@ -172,9 +195,9 @@ index 07b1817..01cfed3 100644
  	game_entry = strtoul(argv[2], 0, 16);
  	if (!guest_lookup(game_entry & ~1u)) { fprintf(stderr, "%#x is not a recompiled function\n", game_entry); return 1; }
  	window_run(game, 0);   /* window.c: on its own thread with a window, or right here headless */
-diff --git i/runtime/gfx/display.c w/runtime/gfx/display.c
+diff --git c/runtime/gfx/display.c w/runtime/gfx/display.c
 index 0b73988..d0c3147 100644
---- i/runtime/gfx/display.c
+--- c/runtime/gfx/display.c
 +++ w/runtime/gfx/display.c
 @@ -532,6 +532,13 @@ static void h_audio_output(Cpu *c) {   /* (port, buffer) */
  	 * wait for the output to drain). A sound thread that checks for its grain (`cmp r0, #0x200; bne exit`) quit after its first buffer */
@@ -190,9 +213,9 @@ index 0b73988..d0c3147 100644
  	if (port_dev[i]) {
  		if (A1) {
  			uint32_t n = port_len[i] * port_ch[i];
-diff --git i/runtime/gfx/gfx_gpu.c w/runtime/gfx/gfx_gpu.c
-index 6d364ff..56d1553 100644
---- i/runtime/gfx/gfx_gpu.c
+diff --git c/runtime/gfx/gfx_gpu.c w/runtime/gfx/gfx_gpu.c
+index 6d364ff..dadc049 100644
+--- c/runtime/gfx/gfx_gpu.c
 +++ w/runtime/gfx/gfx_gpu.c
 @@ -1,3 +1,4 @@
 +#define _GNU_SOURCE
@@ -207,7 +230,7 @@ index 6d364ff..56d1553 100644
  #include "fsr/fsr.h"
  #include <stdio.h>
  #include <stdlib.h>
-@@ -40,6 +42,72 @@
+@@ -40,6 +42,73 @@
  #include <time.h>
  #include <errno.h>
  #include <unistd.h>
@@ -277,10 +300,11 @@ index 6d364ff..56d1553 100644
 +		gpst_frames = 0; gpst_t0 = now;
 +	}
 +	pthread_mutex_unlock(&gpst_m);
++}
  #include <sys/stat.h>
  #include <fcntl.h>
  #ifndef _WIN32
-@@ -378,9 +446,16 @@
+@@ -378,9 +447,16 @@ void *gfx_gpu_create_device(void) {
  		SDL_SetStringProperty(p, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "vulkan");
  		{ const char *lp = getenv("RECOMP_GPU_LOW_POWER"); if (lp && *lp && *lp != '0') SDL_SetBooleanProperty(p, SDL_PROP_GPU_DEVICE_CREATE_PREFERLOWPOWER_BOOLEAN, true); }   /* (RECOMP_GPU_LOW_POWER=1: SDL picks an integrated GPU where there's one beside a discrete one: a laptop's Radeon, for testing) */
  		SDL_SetPointerProperty(p, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, &vo);
@@ -298,7 +322,18 @@ index 6d364ff..56d1553 100644
  	}
  #endif
  #ifdef __APPLE__
-@@ -480,7 +555,12 @@
+@@ -409,8 +485,8 @@ static SDL_GPUTextureFormat depth_format(void) {
+ static uint32_t index_at(const GfxDraw *d, uint32_t i) { return d->index_format ? RD32(d->indices + 4 * i) : RD16(d->indices + 2 * i); }
+ 
+ /* ---------------------------------------------------------------- shader modules, per translated program */
+-typedef struct { uint32_t addr, hash, hash2; int kind; uint32_t cube_mask, snap_mask; int pa_words; SDL_GPUShader *shader;   /* hash: the program's content; hash2: the vertex program's for a fragment shader (its varyings) */ int ok, pending; int smp_units[16]; int nsmp; int fetch; int ldst_sa[8], nldst;
+-	uint32_t layout_hash; int pcf_unit, pcf, points, fzero, motion; int hnext; int low, prebuilt; uint64_t spv_hash, rid; int warm, wrefs, pred; uint64_t wkey; uint64_t lib_key; int on_disk; } ShaderEntry;   /* lib_key: its MSL cache file's, while that has no library yet (its first pipeline keeps one: mtl_archive.m); on_disk: that file is kept (not a predicted shader's) */   /* warm: a warm-up build's (outside the table: built, then released once wrefs reaches 0), wkey its key in warm.txt; low: queued behind every build a draw waits for (a shader recipe's prebuild; cleared when a draw wants it: bq_promote); prebuilt: made from a recipe, no draw has used it yet; spv_hash: its module's words (RECOMP_SHADER_RECIPES_VERIFY); rid: its recipe's id (0 none) */   /* pending: a build worker is compiling shader (gpu_async); shader and ok are final once it reads 0 */   /* fzero: a FRAGCOLOR program's blend-unit variant, its usse_fragment_fb_blend class (usse_spirv_set_fetch_zero; fetch 3 or 4), 0 none */   /* points: the point-sprite variant (usse_spirv_set_points) */   /* pcf: the filtered-shadow taps the module was built with (shadow_filter), on pcf_unit */   /* layout_hash: a vertex program's fetch plan (vf_plan: the draw's attribute layout the module decodes itself), 0 for the PA-record variant and for fragment programs */   /* ldst_sa: SA words holding the guest pointers the vertex program's LDSTs read through (SpirvModule.ldst_sa) */   /* fetch: SpirvModule.frag_fetch -- 1 samples the framebuffer copy at binding nsmp, 2 reads it as a framebuffer-fetch input */   /* kind: the colour target's, for fragment programs (-1 vertex); cube_mask: which units are cube maps (baked into the module) */
++typedef struct { uint32_t addr, hash, hash2; int kind; uint32_t cube_mask, snap_mask, srgb_dec_mask, srgb_enc_mask; int pa_words; SDL_GPUShader *shader;   /* hash: the program's content; hash2: the vertex program's for a fragment shader (its varyings) */ int ok, pending; int smp_units[16]; int nsmp; int fetch; int ldst_sa[8], nldst;
++	uint32_t layout_hash; int pcf_unit, pcf, points, fzero, motion; int hnext; int low, prebuilt; uint64_t spv_hash, rid; int warm, wrefs, pred; uint64_t wkey; uint64_t lib_key; int on_disk; uint32_t vmask; } ShaderEntry;   /* lib_key: its MSL cache file's, while that has no library yet (its first pipeline keeps one: mtl_archive.m); on_disk: that file is kept (not a predicted shader's) */   /* warm: a warm-up build's (outside the table: built, then released once wrefs reaches 0), wkey its key in warm.txt; low: queued behind every build a draw waits for (a shader recipe's prebuild; cleared when a draw wants it: bq_promote); prebuilt: made from a recipe, no draw has used it yet; spv_hash: its module's words (RECOMP_SHADER_RECIPES_VERIFY); rid: its recipe's id (0 none) */   /* pending: a build worker is compiling shader (gpu_async); shader and ok are final once it reads 0 */   /* fzero: a FRAGCOLOR program's blend-unit variant, its usse_fragment_fb_blend class (usse_spirv_set_fetch_zero; fetch 3 or 4), 0 none */   /* points: the point-sprite variant (usse_spirv_set_points) */   /* pcf: the filtered-shadow taps the module was built with (shadow_filter), on pcf_unit */   /* layout_hash: a vertex program's fetch plan (vf_plan: the draw's attribute layout the module decodes itself), 0 for the PA-record variant and for fragment programs */   /* ldst_sa: SA words holding the guest pointers the vertex program's LDSTs read through (SpirvModule.ldst_sa) */   /* fetch: SpirvModule.frag_fetch -- 1 samples the framebuffer copy at binding nsmp, 2 reads it as a framebuffer-fetch input */   /* kind: the colour target's, for fragment programs (-1 vertex); cube_mask: which units are cube maps (baked into the module) */
+ /* the shader table: never evicted (pipelines point at their shaders); looked up through a hash of the program's content
+  * hash and its vertex program's -- a linear search over a long session's ~1500 variants ran for every draw. 2048 entries
+  * filled in a 10-minute Killzone session with render-scale changes (each scale adds snap variants) */
+@@ -480,7 +556,12 @@ static SDL_GPUShader *make_shader(SpirvModule *m, int is_fragment, int nsmp, int
  #endif
  	} else
  #endif
@@ -312,7 +347,176 @@ index 6d364ff..56d1553 100644
  	SDL_GPUShaderCreateInfo ci = {0};
  	ci.code = code; ci.code_size = code_size; ci.entrypoint = entry; ci.format = fmt;
  	ci.stage = is_fragment ? SDL_GPU_SHADERSTAGE_FRAGMENT : SDL_GPU_SHADERSTAGE_VERTEX;
-@@ -1464,6 +1544,14 @@
+@@ -597,6 +678,7 @@ static int predict_on(void) {   /* (Metal by default, where the shader library i
+ static int g_points_draw;   /* gfx_gpu_draw: this draw is SCE_GXM_PRIMITIVE_POINTS sprites (get_shader picks the point-sprite variants) */
+ static int g_lines_draw;    /* ... SCE_GXM_PRIMITIVE_LINES: the vertex shader's lines variant (usse_spirv_set_points 2), whose records are two words wider */
+ static int g_motion_draw;   /* gfx_gpu_draw: get_shader wants a vertex program's motion variant (usse_spirv_set_motion; the motion pass, RECOMP_MV) */
++static uint32_t g_vmask_draw;   /* gfx_gpu_draw: a vertex shader's canonical outputs -- the paired fragment program's inputs, | 1u << 31 (0: all; fragment programs) */
+ static int g_fzero_draw;    /* gfx_gpu_draw: this draw's fragment program's framebuffer blend goes to the blend unit -- its usse_fragment_fb_blend class (get_shader picks that variant) */
+ static int shadow_filter_want(void) {
+ 	extern int settings_int(const char *, int);
+@@ -817,14 +899,14 @@ static void bq_promote(ShaderEntry *e, struct PipeEntry *p) { pthread_mutex_lock
+  * RECOMP_SHADER_RECIPES set): headless runs and replays are unchanged. RECOMP_SHADER_RECIPES_VERIFY=1: each prebuilt shader
+  * a draw first uses is translated again from the draw's own inputs and the two modules compared; new records are logged.
+  * The files: RECIPES_HEADER, then a line per record (the order doesn't matter; a merge is a sort -u):
+- *   S <id> <v|f> <hash> <hash2> <kind> <cube_mask> <snap_mask> <points> <fzero> <SA unit entries: idx:unit,... | ->
++ *   S <id> <v|f> <hash> <hash2> <kind> <cube_mask> <snap_mask> <srgb_dec> <srgb_enc> <points> <fzero> <SA unit entries: idx:unit,... | ->
+  *     <fetch plan: n,npa,index_reg,instance_reg/stream,offset,stride,reg,fmt,comps,kind,dcomps,rawlen/... | ->
+  *   P <vertex S id> <fragment S id> <get_pipeline's state: pipe_state's NPV fields>
+  * where an S line's id is a hash of the rest of it (checked on load). */
+ static uint64_t hash_bytes(const void *p, size_t n);   /* (textures, below) */
+-#define RECIPES_HEADER "# ativ shader recipes 1"
++#define RECIPES_HEADER "# ativ shader recipes 2"
+ #define NPV 26
+-typedef struct { uint64_t id; int is_frag, kind, points, fzero, nsa, has_vf, state; uint32_t hash, hash2, cube_mask, snap_mask; uint8_t sa_idx[32], sa_unit[32];
++typedef struct { uint64_t id; int is_frag, kind, points, fzero, nsa, has_vf, state; uint32_t hash, hash2, cube_mask, snap_mask, srgb_dec_mask, srgb_enc_mask; uint8_t sa_idx[32], sa_unit[32];
+ 	UsseVfLayout vf; ShaderEntry *e; int pipes;
+ 	uint64_t wkey; int wstate, wneed, wleft, wheld; ShaderEntry *we; } Recipe;   /* state: 0 waiting for its programs, 1 built (e), 2 passed over; pipes: its first PipeLink + 1; w*: the warm-up's (recipes_warm) */
+ typedef struct { int vs, fs, done; int32_t v[NPV]; uint64_t wkey; int wneed, wdone; } PipeRecipe;   /* vs/fs: Recipe indices */
+@@ -876,7 +958,7 @@ static int rc_set_add(uint64_t k) {   /* 1: new (0 too once the set is full: rec
+ }
+ /* an S line's text after its id (rc_shader_text) and its id; 0 if it can't be written */
+ static uint64_t rc_shader_text(char *o, size_t n, const ShaderEntry *e, int is_frag, const uint8_t *idx, const uint8_t *unit, int nsa, const UsseVfLayout *vf) {
+-	int k = snprintf(o, n, "%c %08x %08x %d %08x %08x %d %d ", is_frag ? 'f' : 'v', e->hash, e->hash2, e->kind, e->cube_mask, e->snap_mask, e->points, e->fzero);
++	int k = snprintf(o, n, "%c %08x %08x %d %08x %08x %08x %08x %d %d ", is_frag ? 'f' : 'v', e->hash, e->hash2, e->kind, e->cube_mask, e->snap_mask, e->srgb_dec_mask, e->srgb_enc_mask, e->points, e->fzero);
+ 	if (!nsa) k += snprintf(o + k, n - k, "-");
+ 	for (int i = 0; i < nsa && k < (int)n; i++) k += snprintf(o + k, n - k, "%s%x:%x", i ? "," : "", idx[i], unit[i]);
+ 	if (!vf && k < (int)n) k += snprintf(o + k, n - k, " -");
+@@ -929,10 +1011,10 @@ static void recipe_note_pipe(const GfxDraw *d, const ShaderEntry *vs, const Shad
+ 	}
+ }
+ 
+-static uint32_t shader_bucket(uint32_t hash, uint32_t hash2, uint32_t layout_hash) { return (hash ^ hash2 * 0x9E3779B1u ^ layout_hash * 0x85EBCA6Bu) % SHADER_HASH; }
+-static ShaderEntry *shader_find(uint32_t hash, uint32_t hash2, int kind, uint32_t cube_mask, uint32_t snap_mask, uint32_t layout_hash, int pcf, int points, int fzero) {   /* pcf -1: the shadow filter setting's */
+-	for (int i = shader_head[shader_bucket(hash, hash2, layout_hash)]; i; i = shaders[i - 1].hnext) { ShaderEntry *x = &shaders[i - 1];
+-		if (x->hash == hash && x->hash2 == hash2 && x->kind == kind && x->cube_mask == cube_mask && x->snap_mask == snap_mask && x->layout_hash == layout_hash && x->points == points && x->fzero == fzero && x->motion == g_motion_draw
++static uint32_t shader_bucket(uint32_t hash, uint32_t hash2, uint32_t layout_hash, uint32_t srgb_dec, uint32_t srgb_enc) { return (hash ^ hash2 * 0x9E3779B1u ^ layout_hash * 0x85EBCA6Bu ^ srgb_dec * 0xC2B2AE35u ^ srgb_enc * 0x27D4EB2Fu) % SHADER_HASH; }
++static ShaderEntry *shader_find(uint32_t hash, uint32_t hash2, int kind, uint32_t cube_mask, uint32_t snap_mask, uint32_t srgb_dec, uint32_t srgb_enc, uint32_t layout_hash, int pcf, int points, int fzero) {   /* pcf -1: the shadow filter setting's */
++	for (int i = shader_head[shader_bucket(hash, hash2, layout_hash, srgb_dec, srgb_enc)]; i; i = shaders[i - 1].hnext) { ShaderEntry *x = &shaders[i - 1];
++		if (x->hash == hash && x->hash2 == hash2 && x->kind == kind && x->cube_mask == cube_mask && x->snap_mask == snap_mask && x->srgb_dec_mask == srgb_dec && x->srgb_enc_mask == srgb_enc && x->layout_hash == layout_hash && x->points == points && x->fzero == fzero && x->motion == g_motion_draw && x->vmask == g_vmask_draw
+ 		    && x->pcf == (pcf >= 0 ? pcf : x->pcf_unit >= 0 && shadow_filter_want() ? 16 : 0)) return x; }
+ 	return 0;
+ }
+@@ -943,8 +1025,10 @@ static int shader_translate(ShaderEntry *e, const UsseProgram *prog, const UsseV
+ 	uint64_t tb0 = us_now();
+ 	usse_spirv_set_pcf(e->pcf ? e->pcf_unit : -1, e->pcf); usse_spirv_set_points(e->points); usse_spirv_set_fetch_zero(e->fzero >= USSE_FB_LERP_KEEP ? 2 : e->fzero ? 1 : 0); usse_spirv_set_motion(e->motion);
+ 	{ static long pf = -1; if (pf < 0) { const char *v = getenv("RECOMP_PROBE_FPROG"); pf = v ? (long)strtoul(v, 0, 16) : 0; } usse_spirv_set_probe_off(pf && (uint32_t)pf != e->addr); }   /* RECOMP_PROBE_FPROG=<hex addr>: probe that fragment program only, so the textures and framebuffer it reads stay real */
++	usse_spirv_set_vary_out_mask(e->vmask ? e->vmask & 0x7fffffffu : ~0u);
++	usse_spirv_set_srgb_masks(e->srgb_dec_mask, e->srgb_enc_mask);
+ 	SpirvModule m = usse_spirv_translate(prog, vl, fl, sa_tex_unit, 16, smp_units, &nsmp, e->kind < 0 ? 0 : e->kind, e->cube_mask, e->snap_mask, vf);
+-	usse_spirv_set_pcf(-1, 0); usse_spirv_set_points(0); usse_spirv_set_probe_off(0); usse_spirv_set_fetch_zero(0); usse_spirv_set_motion(0);
++	usse_spirv_set_pcf(-1, 0); usse_spirv_set_points(0); usse_spirv_set_probe_off(0); usse_spirv_set_fetch_zero(0); usse_spirv_set_motion(0); usse_spirv_set_vary_out_mask(~0u); usse_spirv_set_srgb_masks(~0u, ~0u);
+ 	uint64_t tb1 = us_now(); t_shader_xlate += tb1 - tb0;
+ 	if (!m.ok) { fprintf(stderr, "    gpu: %#x: %s\n", e->addr, m.err); usse_spirv_free(&m); return 0; }
+ 	int is_frag = usse_is_fragment(prog);
+@@ -961,14 +1045,14 @@ static void shader_enqueue(const ShaderJob *sj, int low) {   /* (the worker owns
+ 	if (!gpu_async() || !build_enqueue(&bj)) shader_build(&bj.sj);
+ }
+ /* a new entry and its build (queued with gpu_async); low: a shader recipe's prebuild (bq_head[2]) */
+-static ShaderEntry *shader_new(uint32_t addr, const UsseProgram *prog, uint32_t hash, uint32_t hash2, const UsseVertexLayout *vl, const UsseFragLayout *fl, const uint32_t sa_tex_unit[256], int kind, uint32_t cube_mask, uint32_t snap_mask,
++static ShaderEntry *shader_new(uint32_t addr, const UsseProgram *prog, uint32_t hash, uint32_t hash2, const UsseVertexLayout *vl, const UsseFragLayout *fl, const uint32_t sa_tex_unit[256], int kind, uint32_t cube_mask, uint32_t snap_mask, uint32_t srgb_dec, uint32_t srgb_enc,
+                                const UsseVfLayout *vf, uint32_t layout_hash, int pcf_unit, int pcf, int points, int fzero, int low) {
+ 	if (nshaders >= MAXSHADER) { static int said; if (!said++) fprintf(stderr, "    gpu: the shader table is full (%d): new programs go to the software path\n", MAXSHADER); return 0; }
+ 	if (!low) n_shader_builds++;
+ 	if (trace_sync()) fprintf(stderr, "gpu trace: shader built for %#x hash %08x/%08x kind %d (%d so far)%s\n", addr, hash, hash2, kind, nshaders + 1, low ? " (recipe)" : "");
+-	const uint32_t bucket = shader_bucket(hash, hash2, layout_hash);
+-	ShaderEntry *e = &shaders[nshaders++]; memset(e, 0, sizeof *e); e->hnext = shader_head[bucket]; shader_head[bucket] = nshaders; e->addr = addr; e->hash = hash; e->hash2 = hash2; e->kind = kind; e->cube_mask = cube_mask; e->snap_mask = snap_mask; e->layout_hash = layout_hash;
+-	e->pcf_unit = pcf_unit; e->pcf = pcf; e->points = points; e->fzero = fzero; e->motion = g_motion_draw; e->low = e->prebuilt = low;
++	const uint32_t bucket = shader_bucket(hash, hash2, layout_hash, srgb_dec, srgb_enc);
++	ShaderEntry *e = &shaders[nshaders++]; memset(e, 0, sizeof *e); e->hnext = shader_head[bucket]; shader_head[bucket] = nshaders; e->addr = addr; e->hash = hash; e->hash2 = hash2; e->kind = kind; e->cube_mask = cube_mask; e->snap_mask = snap_mask; e->srgb_dec_mask = srgb_dec; e->srgb_enc_mask = srgb_enc; e->layout_hash = layout_hash;
++	e->pcf_unit = pcf_unit; e->pcf = pcf; e->points = points; e->fzero = fzero; e->motion = g_motion_draw; e->low = e->prebuilt = low; e->vmask = g_vmask_draw;
+ 	ShaderJob sj;
+ 	if (shader_translate(e, prog, vl, fl, sa_tex_unit, vf, &sj)) shader_enqueue(&sj, low);
+ 	return e;
+@@ -979,26 +1063,27 @@ static void recipe_used_shader(ShaderEntry *x, uint32_t addr, const UsseProgram
+ 	if (!recipes_verify()) return;
+ 	int smp_units[16], nsmp = 0;
+ 	usse_spirv_set_pcf(x->pcf ? x->pcf_unit : -1, x->pcf); usse_spirv_set_points(x->points); usse_spirv_set_fetch_zero(x->fzero >= USSE_FB_LERP_KEEP ? 2 : x->fzero ? 1 : 0);
++	usse_spirv_set_srgb_masks(x->srgb_dec_mask, x->srgb_enc_mask);
+ 	SpirvModule m = usse_spirv_translate(prog, vl, fl, sa, 16, smp_units, &nsmp, x->kind < 0 ? 0 : x->kind, x->cube_mask, x->snap_mask, vf);
+-	usse_spirv_set_pcf(-1, 0); usse_spirv_set_points(0); usse_spirv_set_fetch_zero(0);
++	usse_spirv_set_pcf(-1, 0); usse_spirv_set_points(0); usse_spirv_set_fetch_zero(0); usse_spirv_set_srgb_masks(~0u, ~0u);
+ 	const uint64_t h = m.ok ? hash_bytes(m.words, 4 * (size_t)m.nwords) : 0; usse_spirv_free(&m);
+ 	rc.verified++; if (h != x->spv_hash) rc.differ++;
+ 	fprintf(stderr, "    gpu: recipes: draw uses prebuilt %s shader %#x (%08x): %s module (%d of %d differ)\n", x->kind < 0 ? "vertex" : "fragment", addr, x->hash, h == x->spv_hash ? "the same" : "A DIFFERENT", rc.differ, rc.verified);
+ }
+ 
+-static ShaderEntry *get_shader(uint32_t addr, const UsseProgram *prog, const UsseProgram *vprog, const UsseVertexLayout *vl, const UsseFragLayout *fl, const uint32_t sa_tex_unit[256], int kind, uint32_t cube_mask, uint32_t snap_mask,
++static ShaderEntry *get_shader(uint32_t addr, const UsseProgram *prog, const UsseProgram *vprog, const UsseVertexLayout *vl, const UsseFragLayout *fl, const uint32_t sa_tex_unit[256], int kind, uint32_t cube_mask, uint32_t snap_mask, uint32_t srgb_dec, uint32_t srgb_enc,
+                                const UsseVfLayout *vf, uint32_t layout_hash) {   /* vf/layout_hash: a vertex program's GPU-side fetch plan (vf_plan), null/0 for the CPU packer's records (and fragment programs) */
+ 	uint32_t hash = usse_program_hash(prog), hash2 = vprog && !canon_vary_on() ? usse_program_hash(vprog) : 0;
+-	usse_spirv_key(prog, fl, sa_tex_unit, &kind, &cube_mask, &snap_mask);   /* (only what changes the module: one shader for the variants that don't) */
++	usse_spirv_key(prog, fl, sa_tex_unit, &kind, &cube_mask, &snap_mask, &srgb_dec, &srgb_enc);   /* (only what changes the module: one shader for the variants that don't) */
+ 	int pcf_unit = kind >= 0 && kind != 5 /* TK_RAW: words, not a colour to average */ ? shadow_unit(addr, hash) : -1, pcf = pcf_unit >= 0 && shadow_filter_want() ? 16 : 0;   /* (fragment programs: kind is the target's) */
+ 	const int pts = g_points_draw ? 1 : g_lines_draw && !usse_is_fragment(prog) ? 2 : 0;   /* (a line's fragment program is the plain one) */
+-	ShaderEntry *x = shader_find(hash, hash2, kind, cube_mask, snap_mask, layout_hash, pcf, pts, g_fzero_draw);
++	ShaderEntry *x = shader_find(hash, hash2, kind, cube_mask, snap_mask, srgb_dec, srgb_enc, layout_hash, pcf, pts, g_fzero_draw);
+ 	if (x) {
+ 		if (x->prebuilt) recipe_used_shader(x, addr, prog, vl, fl, sa_tex_unit, vf);
+ 		if (x->low) { x->low = 0; if (shader_pending(x)) bq_promote(x, 0); }
+ 		return x;
+ 	}
+-	ShaderEntry *e = shader_new(addr, prog, hash, hash2, vl, fl, sa_tex_unit, kind, cube_mask, snap_mask, vf, layout_hash, pcf_unit, pcf, pts, g_fzero_draw, 0);
++	ShaderEntry *e = shader_new(addr, prog, hash, hash2, vl, fl, sa_tex_unit, kind, cube_mask, snap_mask, srgb_dec, srgb_enc, vf, layout_hash, pcf_unit, pcf, pts, g_fzero_draw, 0);
+ 	if (e && !e->motion && (shader_pending(e) || e->ok)) recipe_note_shader(e, usse_is_fragment(prog), sa_tex_unit, vf);   /* (motion variants aren't recorded: the motion pass is a setting) */
+ 	if (e && kind >= 0 && rc.warm_phase == 5 && rc.p_frag && e->wkey && !*rc_slot(e->wkey ^ WTAG_S)) {   /* a fragment shader neither predicted nor built before, after the predicted pass: say how it differs */
+ 		static uint32_t told[256]; static int ntold; int seen = 0;
+@@ -1020,7 +1105,7 @@ static ShaderEntry *get_shader(uint32_t addr, const UsseProgram *prog, const Uss
+ 
+ /* ---------------------------------------------------------------- textures */
+ typedef struct { uint32_t addr, format, width, height; int layout; int stale, bc; uint64_t used, checked_frame; SDL_GPUTexture *tex; SDL_GPUSampler *samp[4][2][3][3];
+-	const void *view_src; uint64_t view_gen; int view_depth; SDL_GPUTextureFormat vfmt; int vfilt, vlinear;   /* a view (see target_view): built from this render target / depth entry at that generation; vfmt: its texture's format (RECOMP_GPU_VIEW_FAST's view_format), vfilt: linear-filtered; vlinear: of an sRGB target -- samples give decoded values, as the target itself does */
++	const void *view_src; uint64_t view_gen; int view_depth; SDL_GPUTextureFormat vfmt; int vfilt, vlinear, srgb;   /* srgb: a gamma texture created in an sRGB format (tex_hw_srgb): the GPU decodes it; a view (see target_view): built from this render target / depth entry at that generation; vfmt: its texture's format (RECOMP_GPU_VIEW_FAST's view_format), vfilt: linear-filtered; vlinear: of an sRGB target -- samples give decoded values, as the target itself does */
+ 	/* change detection (see get_texture): the guest bytes the decode reads, [addr, addr+span); a
+ 	 * content hash per host page of them; the guest write clock when the pages were last checked
+ 	 * (guestwatch.h); hot: rewritten so much every frame that it is hashed once a frame instead of
+@@ -1199,6 +1284,27 @@ static SDL_GPUTextureFormat tex_bc_format(const GfxTexture *t, int cube) {
+ 	}
+ 	return supported[k][cube] == 1 ? f[k] : SDL_GPU_TEXTUREFORMAT_INVALID;
+ }
++/* A gamma texture (GFX_TEX_GAMMA) from guest memory in an sRGB format: the texture unit decodes it, so the shader has no
++ * conversion for that unit (usse_spirv.c srgb_fixup: six pow a sample on the Mali-G71). The GPU filters the decoded
++ * values (the Vita decodes the filtered one: a hair different at edges). Not for wide (float) formats, BC4 (no sRGB
++ * twin) or a render target's view (its own format). RECOMP_GPU_NO_SRGB_TEX=1: the shader decodes, as before. */
++static int tex_hw_srgb(const GfxTexture *t) {
++	static int off = -1; if (off < 0) off = getenv("RECOMP_GPU_NO_SRGB_TEX") != 0;
++	if (off || !GFX_TEX_GAMMA(t->format) || tex_wide(t->format) || (t->format >> 24) == 0x88) return 0;
++	static int ok[2] = {-1, -1};   /* [bc]: the sRGB formats usable for sampling */
++	const int bc = (t->format >> 24) >= 0x85 && (t->format >> 24) <= 0x87;
++	if (ok[bc] < 0) ok[bc] = SDL_GPUTextureSupportsFormat(gpu(), bc ? SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM_SRGB : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER);
++	return ok[bc];
++}
++static SDL_GPUTextureFormat srgb_twin(SDL_GPUTextureFormat f) {
++	switch (f) {
++	case SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM: return SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM_SRGB;
++	case SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM: return SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM_SRGB;
++	case SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM: return SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM_SRGB;
++	case SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM: return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB;
++	default: return f;
++	}
++}
+ static uint32_t n_tex_uploads, n_tex_bc;   /* this frame's texture uploads, and how many of them went up as BC blocks */
+ /* the native BC upload: every level (or cube face) into ONE transfer buffer at its own offset,
+  * mapped once (block-aligned offsets, as Metal's buffer-to-texture copy requires of compressed
+@@ -1299,6 +1405,7 @@ static void upload_texture(TexEntry *e, const GfxTexture *t) {
+ 		 * decision -- unless creating the BC object failed the first time and the entry went RGBA */
+ 		if (e->tex && !e->bc) goto decode;
+ 		if (!e->tex) {
++			if (tex_hw_srgb(t)) { bc = srgb_twin(bc); e->srgb = 1; }
+ 			SDL_GPUTextureCreateInfo tci = { .type = cube ? SDL_GPU_TEXTURETYPE_2D_ARRAY : SDL_GPU_TEXTURETYPE_2D, .format = bc,
+ 				.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER, .width = t->width, .height = t->height, .layer_count_or_depth = (Uint32)layers, .num_levels = (Uint32)levels, .sample_count = SDL_GPU_SAMPLECOUNT_1 };
+ 			e->tex = SDL_CreateGPUTexture(gpu(), &tci);
+@@ -1313,7 +1420,8 @@ static void upload_texture(TexEntry *e, const GfxTexture *t) {
+ 	}
+ decode:
+ 	if (!e->tex) {
+-		SDL_GPUTextureCreateInfo tci = { .type = cube ? SDL_GPU_TEXTURETYPE_2D_ARRAY : SDL_GPU_TEXTURETYPE_2D, .format = wide ? SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
++		e->srgb = !wide && tex_hw_srgb(t);
++		SDL_GPUTextureCreateInfo tci = { .type = cube ? SDL_GPU_TEXTURETYPE_2D_ARRAY : SDL_GPU_TEXTURETYPE_2D, .format = wide ? SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT : e->srgb ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+ 			.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER, .width = t->width, .height = t->height, .layer_count_or_depth = (Uint32)layers, .num_levels = (Uint32)levels, .sample_count = SDL_GPU_SAMPLECOUNT_1 };
+ 		e->tex = SDL_CreateGPUTexture(gpu(), &tci);
+ 		if (!e->tex) { fprintf(stderr, "    gpu: texture %ux%u fmt %#x layout %d: SDL_CreateGPUTexture failed: %s\n", t->width, t->height, t->format, e->layout, SDL_GetError()); return; }
+@@ -1464,6 +1572,14 @@ static TexEntry *get_texture(const GfxTexture *t) {
  	uint64_t th0 = us_now();
  	int layout = (t->u_mode >> 4) & 3, watch = gwatch_on();
  	n_tex_binds++;
@@ -327,7 +531,7 @@ index 6d364ff..56d1553 100644
  	TexEntry *e = 0;   /* one entry per (address, format, size): a layout change re-decodes it in place */
  	const unsigned key = tex_key(t);
  	#define TEX_MATCH(x) ((x)->addr == t->data && (x)->format == t->format && (x)->width == t->width && (x)->height == t->height && (x)->palette == t->palette)
-@@ -1915,6 +2003,9 @@
+@@ -1915,6 +2031,9 @@ static TargetEntry *get_target(const GfxTarget *t) {
  	return get_target_at(t, sx, sy);
  }
  static TargetEntry *get_target_at(const GfxTarget *t, uint8_t sx, uint8_t sy) {
@@ -337,7 +541,7 @@ index 6d364ff..56d1553 100644
  	for (int i = 0; i < ntargets; i++) if (targets[i].addr == t->data && targets[i].width == t->stride && targets[i].height == t->height && targets[i].kind == target_kind_of(t) && targets[i].type == t->type && targets[i].sx == sx && targets[i].sy == sy) {
  		TargetEntry *e = &targets[i];
  		e->used = ++target_clock;
-@@ -2085,9 +2176,17 @@
+@@ -2085,9 +2204,17 @@ static void target_download_texels(TargetEntry *e, float *out, uint8_t *raw) {
  }
  /* an 8-bit target whose guest format is the GPU texture's own byte layout (gfx_target_plain_rgba8): guest memory takes the
   * downloaded bytes as they are -- the float round trip (decode, then encode texel by texel) cost ~3 ms a 960x544 present */
@@ -356,7 +560,7 @@ index 6d364ff..56d1553 100644
  }
  static void target_download_to_buffer(TargetEntry *e, uint8_t *out) {   /* as RGBA8, for RECOMP_GFX_CHECK's comparison */
  	uint32_t npx = e->width * e->height;
-@@ -2100,6 +2199,7 @@
+@@ -2100,6 +2227,7 @@ static void textures_invalidate(uint32_t lo, uint32_t hi);
   * this memory in another format or layout, present and RECOMP_SHOT all see the real bytes) */
  static const char *sync_why = "";   /* for the trace: what asked for this download */
  static void target_download_to_guest(TargetEntry *e) {
@@ -364,7 +568,7 @@ index 6d364ff..56d1553 100644
  	if (trace_sync()) fprintf(stderr, "gpu trace: download target %#x to guest %s (after %u gpu + %u software draws)\n", e->addr, sync_why, n_gpu_draws, n_fallback);
  	uint64_t tdl0 = us_now(); n_tgt_downloads++;
  	uint32_t npx = e->width * e->height;
-@@ -2115,7 +2215,7 @@
+@@ -2115,7 +2243,7 @@ static void target_download_to_guest(TargetEntry *e) {
  		e->gpu_dirty = 0; box_none(e);
  		textures_invalidate(e->addr, e->addr + gbytes);
  		t_tgt_download += us_now() - tdl0;
@@ -373,7 +577,7 @@ index 6d364ff..56d1553 100644
  		return;
  	}
  	float *f = malloc(16u * npx); target_download_floats(e, f);
-@@ -2138,7 +2238,7 @@
+@@ -2138,7 +2266,7 @@ static void target_download_to_guest(TargetEntry *e) {
  	e->gpu_dirty = 0; box_none(e);
  	textures_invalidate(e->addr, e->addr + gbytes);
  	t_tgt_download += us_now() - tdl0;
@@ -382,7 +586,7 @@ index 6d364ff..56d1553 100644
  }
  
  /* ---------------------------------------------------------------- pipelines */
-@@ -2286,6 +2386,10 @@
+@@ -2286,6 +2414,10 @@ static void pipe_create_info(const GfxDraw *d, const ShaderEntry *vs, const Shad
  	}
  	/* SceGxmColorMask (A=1 R=2 G=4 B=8) -> SDL_GPUColorComponentFlags (R=1 G=2 B=4 A=8); forced to
  	 * nothing when the fragment program itself is disabled (depth/stencil still ran, above) */
@@ -393,7 +597,7 @@ index 6d364ff..56d1553 100644
  	if (d->fp_disabled) { bs.enable_color_write_mask = true; bs.color_write_mask = 0; }
  	else if (d->blend.present && (d->blend.mask & 0xf) != 0xf) {
  		bs.enable_color_write_mask = true;
-@@ -2314,6 +2418,8 @@
+@@ -2314,6 +2446,8 @@ static void pipe_create_info(const GfxDraw *d, const ShaderEntry *vs, const Shad
  		const UsseProgram *fp = usse_get(d->fprog); const UsseFragLayout *fl = usse_fragment_layout(fp);
  		null_fs = !(fl && fl->discard_used) && !usse_program_uses_kill(fp) && !usse_program_uses_depthf(fp) && null_fragment_shader() != 0;
  	}
@@ -402,7 +606,7 @@ index 6d364ff..56d1553 100644
  	*null_fs_io = null_fs;
  	SDL_GPUGraphicsPipelineCreateInfo ci = {0};   /* (filled here, copied out at the end) */
  	ci.vertex_shader = vs->shader; ci.fragment_shader = null_fs ? null_fragment_shader() : fs->shader;
-@@ -3458,7 +3564,8 @@
+@@ -3458,7 +3592,8 @@ static void readback_complete(Readback *r) {
  	else SDL_ReleaseGPUFence(gpu(), r->fence);
  	uint32_t npx = r->t.stride * r->t.height;
  	const int raw = ((r->kind == TK_U8 || r->kind == TK_U8S) && r->t.stride == r->t.width && gfx_target_plain_rgba8(&r->t))
@@ -412,7 +616,7 @@ index 6d364ff..56d1553 100644
  	const uint32_t gbytes = (uint32_t)gfx_target_bpp(&r->t) * npx;
  	float *f = raw ? 0 : malloc(16u * npx);
  	/* (no memory for the floats: this copy doesn't land, and the target stays the GPU's -- guest memory keeps its last
-@@ -3524,9 +3631,29 @@
+@@ -3524,9 +3659,29 @@ static int readback_due(const Readback *r) { return readback_wait_all() || r->fr
   * download (a shot, a CPU write over a GPU target) waits for two frames of queued GPU work instead of one -- the
   * headless run's shot frames went 30 -> 54 ms; RECOMP_GPU_READBACK_AGE=1 keeps the queue one frame deep. */
  static uint64_t prewait_us; static uint32_t prewait_n;
@@ -442,16 +646,17 @@ index 6d364ff..56d1553 100644
  	for (int i = 0; i < nreadbacks && n < max; i++) { Readback *r = &readbacks[i]; if (readback_due(r) && !SDL_QueryGPUFence(gpu(), r->fence)) { r->pinned = 1; fences[n++] = r->fence; } }
  	return n;
  }
-@@ -4384,6 +4511,8 @@
+@@ -4384,6 +4539,9 @@ static void bind_unit(const GfxTexture *tex, int unit, SDL_GPUTextureSamplerBind
  	}
  	if (tex && tex->data && unit >= 0 && unit < 16) {   /* sRGB: a gamma texture over plain data decodes in the shader; a non-gamma one over an sRGB target re-encodes what the GPU decoded */
  		int tg = GFX_TEX_GAMMA(tex->format) && !tex_wide(tex->format), st = (src_target && src_target->kind == TK_U8S) || (te && te->view_src && te->vlinear);
 +		{ static int nodec = -1; if (nodec < 0) nodec = getenv("RECOMP_GPU_NO_SRGB_DEC") != 0;   /* (diagnosis: what the shader's gamma decode costs -- colours off) */
 +		  if (nodec) tg = 0; }
++		if (te && !te->view_src && te->srgb) tg = 0;   /* (decoded by the texture unit: tex_hw_srgb) */
  		if (tg && !st) *srgb_dec |= 1u << unit;
  		if (!tg && st) *srgb_enc |= 1u << unit;
  	}
-@@ -4677,6 +4806,10 @@
+@@ -4677,6 +4835,10 @@ int gfx_gpu_transfer_fill(uint32_t base, uint32_t w, uint32_t h, uint32_t stride
   * attachments at the render scale (2 a frame, its lighting scene's shadow mask and SSAO views).
   * Returns 0 only with RECOMP_GPU_VIEW_HOIST=0 and no pending draw: view_render then submits its own. */
  static int view_hoist(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_GPU_VIEW_HOIST"); v = !(e && *e == '0'); } return v; }
@@ -462,7 +667,7 @@ index 6d364ff..56d1553 100644
  static int batch_add_view(SDL_GPUTexture *dst, SDL_GPUTexture *src, int from_depth, const ViewU *u) {
  	int self = scene_entry && (src == scene_entry->color || (scene_target.depth && src == scene_entry->depth));   /* (scene_entry, not batch.color/depth: those are set by the first recorded draw) */
  	int hoist = view_hoist() && !self && !batch_uses(dst);
-@@ -4688,6 +4821,7 @@
+@@ -4688,6 +4850,7 @@ static int batch_add_view(SDL_GPUTexture *dst, SDL_GPUTexture *src, int from_dep
  		e->pos = 0; e->hoisted = 1; n_views_hoisted++;
  	} else n_views_inorder++;
  	n_batch_views++;
@@ -470,7 +675,7 @@ index 6d364ff..56d1553 100644
  	return 1;
  }
  static int fence_stats_on(void); static void fence_mark(int present);   /* RECOMP_GPU_FENCE_STATS (defined before apply_render_scale, below) */
-@@ -4808,6 +4942,10 @@
+@@ -4808,6 +4971,10 @@ static void batch_flush_body(const char *why) {
  		int end = e < batch.nev ? batch.ev[e].pos : batch.n;
  		if (end > pos) {   /* the scene's draws [pos, end) in one render pass */
  			SDL_GPUColorTargetInfo cti = { .texture = batch.color, .load_op = batch.debug_clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD, .clear_color = (SDL_FColor){0, 1, 0, 1}, .store_op = SDL_GPU_STOREOP_STORE };
@@ -481,7 +686,7 @@ index 6d364ff..56d1553 100644
  			/* depth/stencil: cleared to the surface's background values by the scene's first pass
  			 * unless force-loaded, loaded otherwise; always stored -- later passes and later scenes
  			 * sharing the surface load it (force_store's guest-memory round trip isn't done: the
-@@ -4900,6 +5038,8 @@
+@@ -4900,6 +5067,8 @@ static void batch_flush_body(const char *why) {
  	if (fence_stats_on()) {   /* RECOMP_GPU_FENCE_STATS: a mark after every scene submit (see fence_mark); tagged with what this command buffer held */
  		int nv = 0, nf = 0, nh = 0; for (int i = 0; i < batch.nev; i++) { if (batch.ev[i].view) { nv++; nh += batch.ev[i].hoisted; } else nf++; }
  		snprintf(fm_tag, sizeof fm_tag, "tgt %#x fmt %#x %ux%u rt %ux%u ms%ux%u ds %#x fmt %#x ld%d st%d: %d draws %u passes %d views %d fetchcopies (%s)%s", scene_target.data, scene_target.format, scene_target.width, scene_target.height, scene_target.rt_width, scene_target.rt_height, scene_target.ms_x, scene_target.ms_y, scene_target.ds_data, scene_target.ds_format, scene_target.ds_force_load, scene_target.ds_force_store, batch.n, n_batch_pass - pass0, nv, nf, why, nh ? " hoisted" : "");
@@ -490,7 +695,24 @@ index 6d364ff..56d1553 100644
  		fence_mark(0);
  	}
  	batch.n = batch.nev = 0; batch.nq = 0; batch.mv = 0; batch.mv_clear = 0; batch_gen++;
-@@ -5523,7 +5663,7 @@
+@@ -5374,13 +5543,13 @@ static int parse_vf(const char *s, Recipe *r) {
+ 	return 1;
+ }
+ static int parse_shader(char *line, Recipe *r) {   /* "S <id> <text>": 0 if malformed or its id isn't its text's */
+-	unsigned long long id; char c, sa[1024], vf[4096]; int kind, points, fzero; unsigned h, h2, cube, snap;
++	unsigned long long id; char c, sa[1024], vf[4096]; int kind, points, fzero; unsigned h, h2, cube, snap, dec, enc;
+ 	if (strlen(line) < 20 || line[18] != ' ' || sscanf(line + 2, "%16llx", &id) != 1) return 0;
+ 	const char *text = line + 19;
+ 	if (hash_bytes(text, strlen(text)) != id) return 0;
+-	if (sscanf(text, "%c %x %x %d %x %x %d %d %1023s %4095s", &c, &h, &h2, &kind, &cube, &snap, &points, &fzero, sa, vf) != 10 || (c != 'v' && c != 'f')) return 0;
++	if (sscanf(text, "%c %x %x %d %x %x %x %x %d %d %1023s %4095s", &c, &h, &h2, &kind, &cube, &snap, &dec, &enc, &points, &fzero, sa, vf) != 12 || (c != 'v' && c != 'f')) return 0;
+ 	memset(r, 0, sizeof *r);
+-	r->id = id; r->is_frag = c == 'f'; r->hash = h; r->hash2 = c == 'f' && canon_vary_on() ? 0 : h2; r->kind = kind;   /* (a recipe from before canonical varyings: its pairing no longer matters) */ r->cube_mask = cube; r->snap_mask = snap; r->points = points; r->fzero = fzero;
++	r->id = id; r->is_frag = c == 'f'; r->hash = h; r->hash2 = c == 'f' && canon_vary_on() ? 0 : h2; r->kind = kind;   /* (a recipe from before canonical varyings: its pairing no longer matters) */ r->cube_mask = cube; r->snap_mask = snap; r->srgb_dec_mask = dec; r->srgb_enc_mask = enc; r->points = points; r->fzero = fzero;
+ 	return parse_sa(sa, r) && parse_vf(vf, r);
+ }
+ static RecipeProg *rc_prog(uint32_t hash, int add) {   /* the programs the recipes name */
+@@ -5523,18 +5692,18 @@ static void recipe_try(int i) {   /* built once its programs are registered (a f
  	if (r->state) return;
  	const RecipeProg *b = rc_prog(r->hash, 0), *pr = r->is_frag && r->hash2 ? rc_prog(r->hash2, 0) : 0;
  	if (!b || !b->addr || (r->is_frag && r->hash2 && (!pr || !pr->addr))) return;
@@ -499,7 +721,59 @@ index 6d364ff..56d1553 100644
  	uint32_t size;
  	if (usse_content_hash(b->addr, &size) != r->hash || (pr && usse_content_hash(pr->addr, &size) != r->hash2)) { rc.stale++; return; }   /* (unregistered since, its memory reused: it may be registered again) */
  	const UsseProgram *prog = usse_get(b->addr), *vprog = pr ? usse_get(pr->addr) : 0;
-@@ -5891,7 +6031,7 @@
+ 	const UsseVertexLayout *vl = r->is_frag ? (vprog ? usse_vertex_layout(vprog) : 0) : usse_vertex_layout(prog); const UsseFragLayout *fl = r->is_frag ? usse_fragment_layout(prog) : 0;
+ 	uint32_t sa[256]; memset(sa, 0, sizeof sa); for (int k = 0; k < r->nsa; k++) sa[r->sa_idx[k]] = r->sa_unit[k];
+-	usse_spirv_key(prog, fl, sa, &r->kind, &r->cube_mask, &r->snap_mask);   /* (get_shader's key) */
++	usse_spirv_key(prog, fl, sa, &r->kind, &r->cube_mask, &r->snap_mask, &r->srgb_dec_mask, &r->srgb_enc_mask);   /* (get_shader's key) */
+ 	const uint32_t layout_hash = r->has_vf ? hash32(&r->vf, sizeof r->vf) | 1 : 0;   /* (vf_plan's) */
+ 	const int pcf_unit = r->is_frag ? shadow_unit(b->addr, r->hash) : -1, pcf = pcf_unit >= 0 && shadow_filter_want() ? 16 : 0;
+-	ShaderEntry *e = shader_find(r->hash, r->hash2, r->kind, r->cube_mask, r->snap_mask, layout_hash, pcf, r->points, r->fzero);
++	ShaderEntry *e = shader_find(r->hash, r->hash2, r->kind, r->cube_mask, r->snap_mask, r->srgb_dec_mask, r->srgb_enc_mask, layout_hash, pcf, r->points, r->fzero);
+ 	if (e) rc.have++;
+-	else if ((e = shader_new(b->addr, prog, r->hash, r->hash2, vl, fl, sa, r->kind, r->cube_mask, r->snap_mask, r->has_vf ? &r->vf : 0, layout_hash, pcf_unit, pcf, r->points, r->fzero, 1))) rc.built_sh++;
++	else if ((e = shader_new(b->addr, prog, r->hash, r->hash2, vl, fl, sa, r->kind, r->cube_mask, r->snap_mask, r->srgb_dec_mask, r->srgb_enc_mask, r->has_vf ? &r->vf : 0, layout_hash, pcf_unit, pcf, r->points, r->fzero, 1))) rc.built_sh++;
+ 	if (!e || (!shader_pending(e) && !e->ok)) { r->state = 2; rc.skipped++; return; }
+ 	if (!e->rid) e->rid = r->id;
+ 	r->e = e; r->state = 1;
+@@ -5609,12 +5778,12 @@ static int warm_translate(int i, ShaderEntry *e, ShaderJob *sj) {   /* recipe i
+ 	int ok = prog && usse_program_hash(prog) == r->hash && (!b2 || (vprog && usse_program_hash(vprog) == r->hash2));
+ 	if (ok) {
+ 		memset(e, 0, sizeof *e);
+-		e->addr = rc.scratch[0]; e->hash = r->hash; e->hash2 = r->hash2; e->kind = r->kind; e->cube_mask = r->cube_mask; e->snap_mask = r->snap_mask;
++		e->addr = rc.scratch[0]; e->hash = r->hash; e->hash2 = r->hash2; e->kind = r->kind; e->cube_mask = r->cube_mask; e->snap_mask = r->snap_mask; e->srgb_dec_mask = r->srgb_dec_mask; e->srgb_enc_mask = r->srgb_enc_mask;
+ 		e->layout_hash = r->has_vf ? hash32(&r->vf, sizeof r->vf) | 1 : 0; e->points = r->points; e->fzero = r->fzero; e->prebuilt = 1;   /* (prebuilt: no hitch log) */
+ 		e->pcf_unit = r->is_frag ? shadow_unit(rc.scratch[0], r->hash) : -1; e->pcf = e->pcf_unit >= 0 && shadow_filter_want() ? 16 : 0;
+ 		uint32_t sa[256]; memset(sa, 0, sizeof sa); for (int k = 0; k < r->nsa; k++) sa[r->sa_idx[k]] = r->sa_unit[k];
+ 		const UsseFragLayout *fl = r->is_frag ? usse_fragment_layout(prog) : 0;
+-		usse_spirv_key(prog, fl, sa, &e->kind, &e->cube_mask, &e->snap_mask);   /* (get_shader's key) */
++		usse_spirv_key(prog, fl, sa, &e->kind, &e->cube_mask, &e->snap_mask, &e->srgb_dec_mask, &e->srgb_enc_mask);   /* (get_shader's key) */
+ 		ok = shader_translate(e, prog, r->is_frag ? (vprog ? usse_vertex_layout(vprog) : 0) : usse_vertex_layout(prog), fl, sa, r->has_vf ? &r->vf : 0, sj);
+ 	}
+ 	usse_program_free(prog); usse_program_free(vprog);
+@@ -5730,7 +5899,7 @@ static void predict_warm(uint32_t hash) {   /* a program in the game's files: it
+ 	uint32_t sa[256]; for (int i = 0; i < 256; i++) sa[i] = d.sa_unit[i] ? d.sa_unit[i] - 1u : d.sa[i].u;   /* (gfx_gpu_draw's sa_for_smp) */
+ 	const uint32_t cube = usse_spirv_predict_cube(prog, fl, sa);
+ 	for (int k = 0; k < 3; k++) {   /* kind 0; and 1, 2 for a raw-word colour (usse_spirv_key keeps those) */
+-		int kind = k; uint32_t c = cube; usse_spirv_key(prog, fl, sa, &kind, &c, 0);
++		int kind = k; uint32_t c = cube; usse_spirv_key(prog, fl, sa, &kind, &c, 0, 0, 0);   /* predicted: no draw's textures, so no sRGB variant */
+ 		if (kind != k) break;
+ 		ShaderEntry *e = calloc(1, sizeof *e); ShaderJob sj;
+ 		if (!e) break;
+@@ -5766,10 +5935,10 @@ static void predict_registered(uint32_t addr, uint32_t h) {
+ 	const uint32_t cube = usse_spirv_predict_cube(prog, fl, sa);
+ 	const int pcf_unit = shadow_unit(addr, hash), pcf = pcf_unit >= 0 && shadow_filter_want() ? 16 : 0;
+ 	for (int k = 0; k < 3; k++) {
+-		int kind = k; uint32_t c = cube; usse_spirv_key(prog, fl, sa, &kind, &c, 0);
++		int kind = k; uint32_t c = cube; usse_spirv_key(prog, fl, sa, &kind, &c, 0, 0, 0);   /* predicted: no draw's textures, so no sRGB variant */
+ 		if (kind != k) break;
+-		if (shader_find(hash, 0, kind, c, 0, 0, pcf, 0, 0)) { rc.have++; continue; }
+-		if (shader_new(addr, prog, hash, 0, 0, fl, sa, kind, c, 0, 0, 0, pcf_unit, pcf, 0, 0, 1)) rc.built_pred++;
++		if (shader_find(hash, 0, kind, c, 0, 0, 0, 0, pcf, 0, 0)) { rc.have++; continue; }
++		if (shader_new(addr, prog, hash, 0, 0, fl, sa, kind, c, 0, 0, 0, 0, 0, pcf_unit, pcf, 0, 0, 1)) rc.built_pred++;
+ 		if (recipes_verify()) fprintf(stderr, "    gpu: shader recipes: frame %llu: predicted at registration: fragment shader %#x (%08x) kind %d cube %x pcf %d\n", (unsigned long long)gpu_frame_no, addr, hash, kind, c, pcf);
+ 	}
+ }
+@@ -5891,7 +6060,7 @@ static void recipes_warm_slice(uint64_t t0, uint64_t budget) {
  			break;
  		}
  		Recipe *r = &rc.r[rc.warm_at++];
@@ -508,7 +782,7 @@ index 6d364ff..56d1553 100644
  		ShaderEntry tmp; ShaderJob sj; const int k = warm_translate((int)(r - rc.r), &tmp, &sj);
  		if (k == 1) { r->wkey = warm_shader_key(&sj); usse_spirv_free(&sj.m); r->wstate = 1; rc.w_keyed++; }
  		else { r->wstate = 2; rc.w_missing += k < 0; }
-@@ -5990,7 +6130,37 @@
+@@ -5990,7 +6159,37 @@ void gfx_gpu_build_status(double *wait_ms, double *total_ms, int *inflight) {
  	*total_ms = __atomic_load_n(&build_wait_total, __ATOMIC_RELAXED) / 1e6 + *wait_ms;
  	pthread_mutex_lock(&bq_m); *inflight = bq_inflight - bq_low; pthread_mutex_unlock(&bq_m);   /* (the recipes' prebuilds aren't the game waiting) */
  }
@@ -546,30 +820,84 @@ index 6d364ff..56d1553 100644
  	if (!gpu() || !scene_entry) { if (!gpu() || scene_soft) gfx_soft_draw(d); return; }   /* (no target and no software scene: nothing begun to draw into -- dropped) */
  	disp_note(DISP_DRAWS);
  	if (ao_scene) ao_note_draw(d);   /* the main scene's camera, for its ambient occlusion */
-@@ -6092,6 +6262,22 @@
+@@ -6072,8 +6271,16 @@ void gfx_gpu_draw(const GfxDraw *d) {
+ 		}
+ 	}
+ 	VfPlan plan; vf_plan(d, vl, usse_program_pa_words(vp), &plan);   /* the vertex data path (above) picks the vertex shader variant */
+-	ShaderEntry *vs = get_shader(d->vprog, vp, 0, vl, 0, vsa_for_smp, -1, vcube_mask, 0, plan.gpu ? &plan.vf : 0, plan.hash);
+-	if (plan.gpu && (!vs || (!shader_pending(vs) && !vs->ok))) { plan.gpu = 0; vs = get_shader(d->vprog, vp, 0, vl, 0, vsa_for_smp, -1, vcube_mask, 0, 0, 0); }   /* (a layout the fetch prologue refused: the packer's variant, as before) */
++	/* the vertex shader writes only the canonical outputs this draw's fragment program reads (usse_spirv_set_vary_out_mask:
++	 * as usse_spirv.c's fragment `want`). RECOMP_GPU_VARY_ALL=1: all 13, as before */
++	static int vary_all = -1; if (vary_all < 0) vary_all = getenv("RECOMP_GPU_VARY_ALL") != 0;
++	if (canon_vary_on() && !vary_all) {
++		uint32_t fm = 0;
++		if (fl) for (int i = 0; i < fl->niters; i++) { const UsseIter *it = &fl->iters[i]; int k = it->is_tex ? it->tex_coord_src : it->semantic; if (k >= 0 && k < USSE_CANON_VARY) fm |= 1u << k; }
++		g_vmask_draw = fm | 1u << 31;
++	}
++	ShaderEntry *vs = get_shader(d->vprog, vp, 0, vl, 0, vsa_for_smp, -1, vcube_mask, 0, 0, 0, plan.gpu ? &plan.vf : 0, plan.hash);
++	if (plan.gpu && (!vs || (!shader_pending(vs) && !vs->ok))) { plan.gpu = 0; vs = get_shader(d->vprog, vp, 0, vl, 0, vsa_for_smp, -1, vcube_mask, 0, 0, 0, 0, 0); }   /* (a layout the fetch prologue refused: the packer's variant, as before) */
+ 	/* fetch mode 1 (no framebuffer read: Vulkan) and a FRAGCOLOR program whose use of the colour it reads is a
+ 	 * blend the blend unit can do (usse_fragment_fb_blend -- Uncharted's deferred lights add into the HDR target,
+ 	 * its particles alpha-blend into it in the shader): that variant and blend, instead of a copy of the whole
+@@ -6092,7 +6299,30 @@ void gfx_gpu_draw(const GfxDraw *d) {
  	}
  	/* an F32F32 surface given more half floats than it has channels: their words stored as they are (usse_spirv.c kind 6) */
  	const int fkind = scene_entry->kind == TK_F32 && (scene_entry->format & 0xf1800000u) == 0x11000000u && fl && fl->color_type == 5 /* TY_F16 */ && fl->color_comps > 2 ? 6 : scene_entry->kind;
-+	/* the units whose texel may go through the sRGB fixup (usse_spirv.c srgb_fixup): a gamma texture (decoded), or one over an
-+	 * sRGB target (re-encoded) -- snap_mask's high half, a variant key, so the other units' samples get no gamma code at all.
-+	 * The draw's masks (bind_unit) still pick per draw; as a uniform select alone, the driver flattened the conversions into
-+	 * every sample: two thirds of Rayman Origins' sprite program on the Mali-G71 (2026-11-29). RECOMP_GPU_SRGB_RUNTIME=1: off */
+-	ShaderEntry *fs = get_shader(d->fprog, fp, vp, vl, fl, sa_for_smp, fkind, cube_mask, snap_mask, 0, 0);
++	const uint32_t vmask_draw = g_vmask_draw; g_vmask_draw = 0;   /* (fragment programs: no output mask) */
++	/* The directions a shader variant can perform, chosen before bind_unit (which needs the
++	 * shader's sampler list). A conservative SUPERSET of what bind_unit may ask for: any gamma
++	 * texture can decode (hardware sRGB and target views are decided later), and any texture over
++	 * an sRGB target or a linear view of one can re-encode. Both masks are variant keys; the
++	 * module emits only the conversions its variants need, and bind_unit's per-draw masks are
++	 * masked with them below. Before, an OpSelect computed both directions after every sample,
++	 * gamma texture or not (two thirds of Rayman's sprite program on the Mali-G71).
++	 * RECOMP_GPU_SRGB_RUNTIME=1: old runtime masks for every unit, both directions in the module. */
++	uint32_t srgb_dec = 0, srgb_enc = 0;
 +	static int srgb_rt = -1; if (srgb_rt < 0) srgb_rt = getenv("RECOMP_GPU_SRGB_RUNTIME") != 0;
-+	if (!srgb_rt) for (int i = 0; i < 16; i++) {
++	if (srgb_rt) { snap_mask |= 0xffff0000u; srgb_dec = srgb_enc = 0xffffu; }
++	else for (int i = 0; i < 16; i++) {
 +		const GfxTexture *tx = &d->tex[i]; if (!tx->data) continue;
-+		int maybe = GFX_TEX_GAMMA(tx->format) && !tex_wide(tx->format);
-+		for (int k = 0; !maybe && k < ntargets; k++) {   /* (an sRGB target or a view of one under the texture: the GPU decodes, the shader may re-encode) */
-+			TargetEntry *te = &targets[k]; if (!te->color || te->kind != TK_U8S) continue;
++		if (GFX_TEX_GAMMA(tx->format) && !tex_wide(tx->format)) srgb_dec |= 1u << i;
++		for (int k = 0; k < ntargets; k++) {   /* an sRGB target under the texture: a view of it, or the target itself, makes bind_unit re-encode */
++			TargetEntry *te = &targets[k]; if (!te->color || te->kind != TK_U8S || !te->addr) continue;
 +			GfxTarget tg = target_entry_as_gfx(te); uint32_t bpp = (uint32_t)gfx_target_bpp(&tg);
-+			if (tx->data >= te->addr && tx->data < te->addr + bpp * te->width * te->height) maybe = 1;
++			if (tx->data >= te->addr && tx->data < te->addr + bpp * te->width * te->height) { srgb_enc |= 1u << i; break; }
 +		}
-+		for (int k = 0; !maybe && k < nviews; k++) if (views[k].vlinear && views[k].addr == tx->data) maybe = 1;
-+		if (maybe) snap_mask |= 1u << (16 + i);
-+	} else snap_mask |= 0xffff0000u;
- 	ShaderEntry *fs = get_shader(d->fprog, fp, vp, vl, fl, sa_for_smp, fkind, cube_mask, snap_mask, 0, 0);
++		for (int k = 0; k < nviews; k++) if (views[k].vlinear && views[k].addr == tx->data) { srgb_enc |= 1u << i; break; }
++	}
++	snap_mask |= (srgb_dec | srgb_enc) << 16;
++	ShaderEntry *fs = get_shader(d->fprog, fp, vp, vl, fl, sa_for_smp, fkind, cube_mask, snap_mask, srgb_dec, srgb_enc, 0, 0);
  	{	/* RECOMP_GXM_PATCHER_LOG=1: each fragment program's first draw, against when the game's shader patcher made it (hooks.c gxm_fp_create) */
  		static int on = -1; if (on < 0) on = getenv("RECOMP_GXM_PATCHER_LOG") != 0;
-@@ -6542,6 +6728,7 @@
+ 		if (on) { static uint32_t seen[4096]; static int ns; int k = 0; for (; k < ns && seen[k] != d->fprog; k++) {}
+@@ -6373,7 +6603,7 @@ void gfx_gpu_draw(const GfxDraw *d) {
+ 		scene_entry->fetch_copy = SDL_CreateGPUTexture(gpu(), &fci);
+ 	}
+ 	t_setup += us_now() - tr0;
+-	uint32_t srgb_dec = 0, srgb_enc = 0;   /* UsseDrawUniforms.tex_srgb: units the shader decodes / re-encodes (usse_spirv.c srgb_fixup) */
++	srgb_dec = srgb_enc = 0;   /* UsseDrawUniforms.tex_srgb: units the shader decodes / re-encodes (usse_spirv.c srgb_fixup); the key masks above are a superset */
+ 	memset(unit_sx, 0, sizeof unit_sx); memset(unit_sy, 0, sizeof unit_sy);
+ 	uint32_t scaled_units = 0;             /* tex_srgb word 2: units bound to a texture at the render scale (a view, the target itself) -- snap_fetch */
+ 	if (pipe->nsmp || pipe->fetch) {
+@@ -6381,6 +6611,7 @@ void gfx_gpu_draw(const GfxDraw *d) {
+ 			int unit = pipe->smp_units[i];
+ 			bind_unit((unit >= 0 && unit < 16) ? &d->tex[unit] : 0, unit, &tsb[i], &srgb_dec, &srgb_enc, &scaled_units, "fprog", d->fprog, i);
+ 		}
++		srgb_dec &= fs->srgb_dec_mask; srgb_enc &= fs->srgb_enc_mask;   /* bind_unit resolves the exact view; the module only has the directions the key gave it */
+ 		ntsb = pipe->nsmp;
+ 		if (pipe->fetch && scene_entry->fetch_copy) {   /* the framebuffer copy, point-sampled, after the program's own textures */
+ 			static SDL_GPUSampler *fetch_sampler;
+@@ -6494,7 +6725,7 @@ void gfx_gpu_draw(const GfxDraw *d) {
+ 		if (plan.gpu) { b->vu.vfetch[0] = lo; b->vu.vfetch[1] = (uint32_t)plan.nst;   /* (point sprites never fetch on the GPU: vf_plan) */ for (int m = 0; m < plan.nst; m++) { b->vu.stream[plan.st[m].s][0] = vf_stream_w[plan.st[m].s]; b->vu.stream[plan.st[m].s][1] = d->stride[plan.st[m].s]; } }
+ 	}
+ 	if (b->mv) {   /* the motion pass's vertex shader (the program's motion variant) and the draw's SA of the previous frame */
+-		g_motion_draw = 1; ShaderEntry *mvs = g_points_draw || g_lines_draw ? 0 : get_shader(d->vprog, vp, 0, vl, 0, vsa_for_smp, -1, vcube_mask, 0, plan.gpu ? &plan.vf : 0, plan.hash); g_motion_draw = 0;
++		g_motion_draw = 1; g_vmask_draw = vmask_draw; ShaderEntry *mvs = g_points_draw || g_lines_draw ? 0 : get_shader(d->vprog, vp, 0, vl, 0, vsa_for_smp, -1, vcube_mask, 0, 0, 0, plan.gpu ? &plan.vf : 0, plan.hash); g_motion_draw = 0; g_vmask_draw = 0;
+ 		if (mvs) {
+ 			pipe->mv_vse = mvs; b->pvu = b->vu;
+ 			if (mv_psa) memcpy(b->pvu.sa, mv_psa, sizeof b->pvu.sa);
+@@ -6542,6 +6773,7 @@ void gfx_gpu_draw(const GfxDraw *d) {
  	}
  	t_pass += us_now() - trc0;
  	if (check_pre) batch_flush("RECOMP_GFX_CHECK");   /* the check reads this draw's own result */
@@ -577,7 +905,7 @@ index 6d364ff..56d1553 100644
  	t_total += us_now() - td0 - (t_flush - tf0);   /* the flushes inside this draw counted themselves */
  
  	if (check_pre) { gfx_check_draw(d, scene_entry, scene_target.depth != 0, check_pre, check_pre_bytes); free(check_pre); }
-@@ -6760,7 +6947,9 @@
+@@ -6760,7 +6992,9 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
  	render_scale_init();
  	hud_note_present(base);
  	if (gpu()) { batch_flush("present"); readbacks_complete_at_present(); vis_complete(0); }   /* normally empty: the scene's end flushed; the CPU reads its readbacks from the next frame on */
@@ -587,7 +915,7 @@ index 6d364ff..56d1553 100644
  	if (stats) {
  		fprintf(stderr, "    gpu stats: frame %llu: %u draws on the GPU (%llu indices), %u on the software path this frame, %u skipped (building), %u readbacks, tables %d shaders %d pipelines", (unsigned long long)gpu_frame_no, n_gpu_draws, (unsigned long long)n_gpu_indices, n_fallback, n_async_skips, n_readbacks, nshaders, npipelines); n_readbacks = 0; n_gpu_indices = 0; if (!hitch_log()) n_async_skips = 0;
  		for (int i = 0; i < n_fallback_why; i++) fprintf(stderr, "%s %u %s", i ? "," : ":", fallback_why[i].n, fallback_why[i].why);
-@@ -6827,6 +7016,18 @@
+@@ -6827,6 +7061,18 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
  		if (srgb_copy < 0) { extern int post_srgb_raw_ready(SDL_GPUDevice *); const char *dv = SDL_GetGPUDeviceDriver(gpu());
  			srgb_copy = getenv("RECOMP_GPU_SRGB_PRESENT_SYNC") ? 0 : (dv && !strcmp(dv, "vulkan")) || post_srgb_raw_ready(gpu()); }
  		const int via_gpu = e->gpu_dirty && !gfx_soft_shot_due() && format == 0 && window_active() && !no_gpu_present && (e->kind != TK_U8S || srgb_copy);
@@ -606,9 +934,9 @@ index 6d364ff..56d1553 100644
  		hist_record(base, e, TSX(e, width), TSY(e, height), via_gpu);
  		{ const int m = __atomic_exchange_n(&hist_save_mark, 0, __ATOMIC_ACQ_REL); if (m) hist_save(m); }
  		{ static long at = -2; if (at == -2) { const char *v = getenv("RECOMP_FRAME_HISTORY_SAVE_AT"); at = v ? atol(v) : -1; }   /* RECOMP_FRAME_HISTORY_SAVE_AT=frame: F5's save without a window (tests) */
-diff --git i/runtime/gfx/gfx_soft.c w/runtime/gfx/gfx_soft.c
+diff --git c/runtime/gfx/gfx_soft.c w/runtime/gfx/gfx_soft.c
 index 07c85ac..cade563 100644
---- i/runtime/gfx/gfx_soft.c
+--- c/runtime/gfx/gfx_soft.c
 +++ w/runtime/gfx/gfx_soft.c
 @@ -1046,6 +1046,27 @@ void gfx_decode_texture_rgba8(const GfxTexture *t, uint8_t *out) {
  		}
@@ -638,9 +966,55 @@ index 07c85ac..cade563 100644
  	if (!fast) { decode_rgba8_generic(t, out); return; }
  	static int check = -1; if (check < 0) check = getenv("RECOMP_GPU_DECODE_CHECK") != 0;
  	if (check) {
-diff --git i/runtime/gfx/guestwatch.c w/runtime/gfx/guestwatch.c
+diff --git c/runtime/gfx/gpustat.h w/runtime/gfx/gpustat.h
+new file mode 100644
+index 0000000..2e0dff2
+--- /dev/null
++++ w/runtime/gfx/gpustat.h
+@@ -0,0 +1,40 @@
++/* RECOMP_GPU_PASS_STATS=1: every render pass, blit and texture copy counted by where it comes from (file:line), with its
++ * size in 16x16 tiles and whether colour and depth are loaded/stored -- on a tiler (the Mali-G71) each pass loads and
++ * stores its attachments tile by tile, so the tiles a frame touches are a cost of their own (2026-11-29: Need for Speed
++ * Most Wanted's frames processed ~98k tiles, the area of ~100 full-screen passes at 640x368). SDL_GPU can't tell a
++ * texture's size, so creations are registered. Included after SDL's header in the files that record GPU work. */
++#pragma once
++#include <SDL3/SDL_gpu.h>
++#include <stdint.h>
++void gpst_tex_created(SDL_GPUTexture *t, const SDL_GPUTextureCreateInfo *ci);
++void gpst_tex_released(SDL_GPUTexture *t);
++void gpst_pass(const char *file, int line, const SDL_GPUColorTargetInfo *c, uint32_t n, const SDL_GPUDepthStencilTargetInfo *d);
++void gpst_area(const char *file, int line, int kind, uint32_t w, uint32_t h);   /* kind 1 blit, 2 copy */
++void gpst_frame(void);
++int gpst_on(void);
++static inline SDL_GPUTexture *gpst_create_texture(SDL_GPUDevice *dev, const SDL_GPUTextureCreateInfo *ci) {
++	SDL_GPUTexture *t = SDL_CreateGPUTexture(dev, ci);
++	if (t && gpst_on()) gpst_tex_created(t, ci);
++	return t;
++}
++static inline void gpst_release_texture(SDL_GPUDevice *dev, SDL_GPUTexture *t) {
++	if (t && gpst_on()) gpst_tex_released(t);
++	SDL_ReleaseGPUTexture(dev, t);
++}
++static inline SDL_GPURenderPass *gpst_begin_pass(SDL_GPUCommandBuffer *cmd, const SDL_GPUColorTargetInfo *c, Uint32 n, const SDL_GPUDepthStencilTargetInfo *d, const char *file, int line) {
++	if (gpst_on()) gpst_pass(file, line, c, n, d);
++	return SDL_BeginGPURenderPass(cmd, c, n, d);
++}
++static inline void gpst_blit(SDL_GPUCommandBuffer *cmd, const SDL_GPUBlitInfo *b, const char *file, int line) {
++	if (gpst_on()) gpst_area(file, line, 1, b->destination.w, b->destination.h);
++	SDL_BlitGPUTexture(cmd, b);
++}
++static inline void gpst_copy(SDL_GPUCopyPass *cp, const SDL_GPUTextureLocation *s, const SDL_GPUTextureLocation *d, Uint32 w, Uint32 h, Uint32 depth, bool cycle, const char *file, int line) {
++	if (gpst_on()) gpst_area(file, line, 2, w, h);
++	SDL_CopyGPUTextureToTexture(cp, s, d, w, h, depth, cycle);
++}
++#define SDL_CreateGPUTexture(dev, ci) gpst_create_texture(dev, ci)
++#define SDL_ReleaseGPUTexture(dev, t) gpst_release_texture(dev, t)
++#define SDL_BeginGPURenderPass(cmd, c, n, d) gpst_begin_pass(cmd, c, n, d, __FILE__, __LINE__)
++#define SDL_BlitGPUTexture(cmd, b) gpst_blit(cmd, b, __FILE__, __LINE__)
++#define SDL_CopyGPUTextureToTexture(cp, s, d, w, h, dep, cyc) gpst_copy(cp, s, d, w, h, dep, cyc, __FILE__, __LINE__)
+diff --git c/runtime/gfx/guestwatch.c w/runtime/gfx/guestwatch.c
 index 5c762ff..b250f08 100644
---- i/runtime/gfx/guestwatch.c
+--- c/runtime/gfx/guestwatch.c
 +++ w/runtime/gfx/guestwatch.c
 @@ -62,7 +62,7 @@ static void stamp(uint32_t p0, uint32_t p1) {
  
@@ -663,9 +1037,9 @@ index 5c762ff..b250f08 100644
  	size_t ps = plat_page_size();
  	if (ps < 4096 || (ps & (ps - 1)) || ((uintptr_t)recomp_mem & (uintptr_t)(ps - 1))) return;
  	shift = __builtin_ctzll((unsigned long long)ps);
-diff --git i/runtime/gfx/gxm_sony.c w/runtime/gfx/gxm_sony.c
+diff --git c/runtime/gfx/gxm_sony.c w/runtime/gfx/gxm_sony.c
 index ec2c905..592ec18 100644
---- i/runtime/gfx/gxm_sony.c
+--- c/runtime/gfx/gxm_sony.c
 +++ w/runtime/gfx/gxm_sony.c
 @@ -632,7 +632,13 @@ static int finish_check(const char *when) {   /* its four words: logged, the sho
  	return short_of != 0;
@@ -682,9 +1056,9 @@ index ec2c905..592ec18 100644
  	finish_ctx = A0; finish_scenes = nscenes; finish_n++;
  	if (finish_ctx) finish_check("at its call, waits for");
  }
-diff --git i/runtime/gfx/post.c w/runtime/gfx/post.c
+diff --git c/runtime/gfx/post.c w/runtime/gfx/post.c
 index 1f5cae1..8940592 100644
---- i/runtime/gfx/post.c
+--- c/runtime/gfx/post.c
 +++ w/runtime/gfx/post.c
 @@ -244,3 +244,46 @@ int post_present(SDL_GPUDevice *gpu, SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *
  	pass(cmd, swap, SDL_GPU_LOADOP_CLEAR, p_cas, out_tex, dx, dy, (float)ow, (float)oh, sharp);
@@ -733,7 +1107,7 @@ index 1f5cae1..8940592 100644
 +	SDL_EndGPURenderPass(rpass);
 +	return 1;
 +}
-diff --git i/runtime/gfx/shaders/rot.frag w/runtime/gfx/shaders/rot.frag
+diff --git c/runtime/gfx/shaders/rot.frag w/runtime/gfx/shaders/rot.frag
 new file mode 100644
 index 0000000..af7efca
 --- /dev/null
@@ -754,11 +1128,11 @@ index 0000000..af7efca
 +	if (any(lessThan(p, vec2(0.0))) || any(greaterThanEqual(p, vec2(1.0)))) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
 +	o = vec4(texture(t, u.c.xy + p * u.c.zw).rgb, 1.0);
 +}
-diff --git i/runtime/gfx/usse_spirv.c w/runtime/gfx/usse_spirv.c
-index 0c487e9..d56dc60 100644
---- i/runtime/gfx/usse_spirv.c
+diff --git c/runtime/gfx/usse_spirv.c w/runtime/gfx/usse_spirv.c
+index 0c487e9..0d568de 100644
+--- c/runtime/gfx/usse_spirv.c
 +++ w/runtime/gfx/usse_spirv.c
-@@ -103,6 +103,16 @@
+@@ -103,6 +103,16 @@ static uint32_t t_void(Spv *s) { if (!s->t_void) { s->t_void = nid(s); INS(&s->t
  static uint32_t t_bool(Spv *s) { if (!s->t_bool) { s->t_bool = nid(s); INS(&s->types, SpvOpTypeBool, s->t_bool); } return s->t_bool; }
  static uint32_t t_float(Spv *s) { if (!s->t_float) { s->t_float = nid(s); INS(&s->types, SpvOpTypeFloat, s->t_float, 32); } return s->t_float; }
  static uint32_t t_uint(Spv *s) { if (!s->t_uint) { s->t_uint = nid(s); INS(&s->types, SpvOpTypeInt, s->t_uint, 32, 0); } return s->t_uint; }
@@ -775,7 +1149,32 @@ index 0c487e9..d56dc60 100644
  static uint32_t t_int(Spv *s) { if (!s->t_int) { s->t_int = nid(s); INS(&s->types, SpvOpTypeInt, s->t_int, 32, 1); } return s->t_int; }
  static uint32_t t_vec(Spv *s, uint32_t comp, int n) {
  	uint32_t id = cache_find(s, 'V', comp, (uint32_t)n); if (id) return id;
-@@ -297,6 +307,12 @@
+@@ -183,6 +193,7 @@ typedef struct {
+ 	int smp_units[16], nsmp;
+ 	uint32_t cube_mask;                                  /* units that are cube maps (see usse_spirv.h) */
+ 	uint32_t snap_mask;                                  /* units read at their 1x pixel centres (see usse_spirv.h, snap_fetch) */
++	uint32_t srgb_dec_mask, srgb_enc_mask;                /* units whose samples are converted in this module (usse_spirv_set_srgb_masks) */
+ 	int cap_query;                                       /* Capability ImageQuery declared (SMP's gather weights) */
+ 	int is_fragment;
+ 	const UsseVertexLayout *vl; const UsseFragLayout *fl;
+@@ -244,6 +255,16 @@ void usse_spirv_set_f16_lean(int on) { f16_lean = on != 0; }
+  * vertex program. The count of components the vertex program writes for each arrives per draw (usse_spirv_vary_ncomp) */
+ static int canon_vary;
+ void usse_spirv_set_canonical_varyings(int on) { canon_vary = on != 0; }
++/* the canonical outputs a vertex module writes (usse_spirv_set_vary_out_mask; gfx_gpu.c: the paired fragment module's
++ * inputs). All 13 before: on the Mali-G71 (PanVK, Bifrost job manager) every output of every vertex goes to memory and
++ * back -- 13 vec4s, ~210 bytes a vertex, mostly unread -- and Minecraft's world drew at 5-7 fps, its varying memory past
++ * PanVK's 128 MB heap (GPU abort: the game froze; 2026-11-29) */
++static uint32_t vary_out_mask = ~0u;
++void usse_spirv_set_vary_out_mask(uint32_t m) { vary_out_mask = m; }
++/* sRGB conversion directions of the next fragment module (usse_spirv.h). ~0: use snap_mask's high
++ * half for both -- the old runtime select, for callers that have no draw's texture masks. */
++static uint32_t srgb_dec_next = ~0u, srgb_enc_next = ~0u;
++void usse_spirv_set_srgb_masks(uint32_t dec, uint32_t enc) { srgb_dec_next = dec; srgb_enc_next = enc; }
+ static int vary_sem(const UsseVertexLayout *vl, int k, int *ncomp) {   /* semantic k's first O word in a vertex program, -1 if it has none */
+ 	int base = -1, n = 0;
+ 	if (vl) { if (k < 10) { base = vl->o_tex[k]; n = vl->ncomp_tex[k]; } else if (k == 10) { base = vl->o_color0; n = 4; } else if (k == 11) { base = vl->o_color1; n = 4; } else if (k == 12) { base = vl->o_fog; n = 2; } }
+@@ -297,6 +318,12 @@ static uint32_t half_to_float_spv(Spv *s, uint32_t h_u32) {
   * screen. Denormals, flush-to-zero, overflow-to-infinity and NaN's quiet bit are all handled now,
   * via OpSelect instead of real branches (this pass stays single-basic-block throughout). */
  static uint32_t float_to_half_spv(Spv *s, uint32_t f) {
@@ -788,7 +1187,7 @@ index 0c487e9..d56dc60 100644
  	if (f16_mode()) {
  		uint32_t bits = result1(s, &s->func, SpvOpBitcast, t_uint(s), f), src = f;
  		uint32_t e = result3(s, &s->func, SpvOpBitFieldUExtract, t_uint(s), bits, c_uint(s, 23), c_uint(s, 8));
-@@ -556,6 +572,11 @@
+@@ -556,6 +583,11 @@ static uint32_t read_comp_f(Gen *g, const UOperand *o, int repeat_off, int comp,
  		RegPtr p = fpi_word(g, o, repeat_off, ch);
  		if (!p.ok) { *supported = 0; return c_float(s, 0); }
  		v = result1(s, &s->func, SpvOpBitcast, t_float(s), load(s, t_uint(s), p.ptr));
@@ -800,7 +1199,7 @@ index 0c487e9..d56dc60 100644
  	} else {
  		int lane; RegPtr p = lane_ptr(g, o, repeat_off, ch, &lane);
  		if (!p.ok) { *supported = 0; return c_float(s, 0); }
-@@ -567,6 +588,15 @@
+@@ -567,6 +599,15 @@ static uint32_t read_comp_f(Gen *g, const UOperand *o, int repeat_off, int comp,
  }
  /* write one float component in the destination's type -- write_f32 */
  static void write_comp_f(Gen *g, const UOperand *o, int repeat_off, int comp, uint32_t fval, int *supported) {
@@ -816,7 +1215,7 @@ index 0c487e9..d56dc60 100644
  	write_raw_comp(g, o, repeat_off, comp, float_to_lane_spv(&g->s, fval, o->type), supported);
  }
  /* a destination written as packed F16 (two lanes/word): SMP overrides its dst.type to F16 by hand
-@@ -906,7 +936,8 @@
+@@ -906,7 +947,8 @@ static void emit_vpck(Gen *g, const UOp *op, int *ok) {
  		           (op->s1.bank == op->s2.bank && op->s1.num == op->s2.num && off1 == off2 &&
  		            op->s1.swiz[0] == 0 && op->s1.swiz[1] == 1 && op->s1.swiz[2] == 2 && op->s1.swiz[3] == 3 &&
  		            (op->mask == 1 || op->mask == 3 || op->mask == 7 || op->mask == 15)));
@@ -826,7 +1225,7 @@ index 0c487e9..d56dc60 100644
  		for (int c = 0; c < 4; c++) if (op->mask & (1 << c)) {
  			int sel = op->s1.swiz[c] & 3;
  			const UOperand *src = (!src_f32 || wide || sel < 2) ? &op->s1 : &op->s2;
-@@ -938,11 +969,15 @@
+@@ -938,11 +980,15 @@ static void emit_vpck(Gen *g, const UOp *op, int *ok) {
  			else if (!src_float && !dst_float) out = rawv;
  			else {
  				uint32_t fv = lane_to_float_spv(s, rawv, op->s1.type);
@@ -844,16 +1243,30 @@ index 0c487e9..d56dc60 100644
  	}
  }
  /* ---- the integer multiply-adds, as usse.c's exec_i8mad/i16mad/i32mad/i32mad2: raw 32-bit operand
-@@ -1129,7 +1164,7 @@
+@@ -1121,7 +1167,7 @@ static int resolve_smp_unit(const UOp *op, const uint32_t sa_tex_unit[256]) {
+ 	else return -1;
+ 	return (unit >= 0 && unit < 16) ? unit : -1;
+ }
+-void usse_spirv_key(const UsseProgram *prog, const UsseFragLayout *fl, const uint32_t sa_tex_unit[256], int *color_kind, uint32_t *cube_mask, uint32_t *snap_mask) {
++void usse_spirv_key(const UsseProgram *prog, const UsseFragLayout *fl, const uint32_t sa_tex_unit[256], int *color_kind, uint32_t *cube_mask, uint32_t *snap_mask, uint32_t *srgb_dec, uint32_t *srgb_enc) {
+ 	uint32_t used = 0; int n = 0; const UOp *code = usse_program_code(prog, 0, &n);
+ 	for (int i = 0; i < n; i++) if (code[i].op == OP_SMP) {   /* (resolve_smp_unit's, without noting the read) */
+ 		int unit = code[i].s1.bank == BK_IMM ? code[i].s1.num : code[i].s1.bank == BK_SA ? (int)(sa_tex_unit[code[i].s1.num % 256] & 0xFF) : -1;
+@@ -1129,7 +1175,12 @@ void usse_spirv_key(const UsseProgram *prog, const UsseFragLayout *fl, const uin
  	}
  	if (fl) for (int i = 0; i < fl->niters; i++) if (fl->iters[i].is_tex && fl->iters[i].tex_unit >= 0 && fl->iters[i].tex_unit < 16) used |= 1u << fl->iters[i].tex_unit;
  	if (cube_mask) *cube_mask &= used;
 -	if (snap_mask) *snap_mask &= used;
-+	if (snap_mask) *snap_mask &= used | used << 16;   /* (the high half: the units that may need srgb_fixup, gfx_gpu.c) */
++	if (snap_mask) *snap_mask &= used | used << 16;   /* (the high half: units that may need srgb_fixup, gfx_gpu.c) */
++	if (srgb_dec) *srgb_dec &= used;
++	if (srgb_enc) *srgb_enc &= used;
++	/* Both directions stay in the key for one unit: the same program can decode it in one
++	 * draw and re-encode it over an sRGB target in another. The module branches on the
++	 * draw's uniform masks then, but only between conversions it actually contains. */
  	if (color_kind && *color_kind >= 0) *color_kind = *color_kind == 5 || *color_kind == 6 ? *color_kind : fl && (fl->color_type == TY_U32 || fl->color_type == TY_S32) && (*color_kind == 1 || *color_kind == 2) ? *color_kind : 0;   /* (emit_frag_epilogue: raw words by kind 1, 2, else bytes; kind 5 packs every colour; kind 6: half floats packed in an F32F32 surface's words) */
  }
  uint32_t usse_spirv_predict_cube(const UsseProgram *prog, const UsseFragLayout *fl, const uint32_t sa_tex_unit[256]) {
-@@ -1321,6 +1356,11 @@
+@@ -1321,6 +1372,11 @@ static int ldst_pointer_sa(const UOp *code, int i) {
  		if (w->op == OP_VBW ? w->dst.bank != op->s0.bank || !vbw_writes_word(code, j, op->s0.num) : !writes_word(w, op->s0.bank, op->s0.num)) continue;
  		if (w->op == OP_I32MAD && w->sub2 == 2 && w->s2.bank == BK_SA) return w->s2.num;   /* a full-width addend from SA: the pointer */
  		if (w->op == OP_I32MAD2 && !w->sub2 && w->s2.bank == BK_SA && !(w->s2.negabs & 1)) return w->s2.num;   /* I32MAD2's addend is always whole (Killzone's quarter-res pass: (960y + x) * 32 + SA11) */
@@ -865,48 +1278,78 @@ index 0c487e9..d56dc60 100644
  		return -1;
  	}
  	return -1;
-@@ -1340,10 +1380,24 @@
+@@ -1332,33 +1388,59 @@ static uint32_t sa_win_comp(Gen *g, int w, int comp) {   /* UsseDrawUniforms.win
+ }
+ /* a sampled texel through the draw's sRGB masks (UsseDrawUniforms.tex_srgb, member 3 of the SA
+  * block): bit `unit` of word 0 decodes the colour channels sRGB -> linear, of word 1 encodes them
+- * back -- gfx_soft.c's tex_gamma, on the filtered value as there; alpha untouched. The program is
+- * cached by content and shared by draws with and without gamma textures, so this is a runtime
+- * select, not a translation-time choice. */
++ * back -- gfx_soft.c's tex_gamma, on the filtered value as there; alpha untouched. The directions
++ * a variant needs are part of its key (usse_spirv_set_srgb_masks), so a module emits only those. */
+ static uint32_t srgb_mask_comp(Gen *g, int comp) {
+ 	Spv *s = &g->s; uint32_t id = nid(s);
  	INS(&s->func, SpvOpAccessChain, g->ptr_sa_u, id, g->var_sa, c_uint(s, 3), c_uint(s, (uint32_t)comp));
  	return load(s, t_uint(s), id);
  }
-+/* The conversions only run when this unit has a gamma bit at all: a branch on the draw's masks (the same for every
-+ * fragment of a draw, so no divergence), the texel through a Private variable (no OpPhi in this builder; the driver's
-+ * compiler makes the phi). As a select, both directions (6 pow, 6 divisions) ran after every sample of every draw, gamma
-+ * texture or not. (Need for Speed Most Wanted measured the same on the Mali-G71 with it: its costly draws do sample gamma
-+ * textures; 2026-11-29) */
- static uint32_t srgb_fixup(Gen *g, int unit, uint32_t texel) {
-+	if (g->is_fragment && !(g->snap_mask >> 16 >> (unit & 15) & 1)) return texel;   /* (a unit no draw of this variant decodes or re-encodes: gfx_gpu.c's snap_mask high half) */
- 	Spv *s = &g->s; uint32_t tf = t_float(s), tb = t_bool(s), tu = t_uint(s), bit = c_uint(s, 1u << (unit & 15));
+-static uint32_t srgb_fixup(Gen *g, int unit, uint32_t texel) {
+-	Spv *s = &g->s; uint32_t tf = t_float(s), tb = t_bool(s), tu = t_uint(s), bit = c_uint(s, 1u << (unit & 15));
 -	uint32_t dec = result2(s, &s->func, SpvOpINotEqual, tb, result2(s, &s->func, SpvOpBitwiseAnd, tu, srgb_mask_comp(g, 0), bit), c_uint(s, 0));
 -	uint32_t enc = result2(s, &s->func, SpvOpINotEqual, tb, result2(s, &s->func, SpvOpBitwiseAnd, tu, srgb_mask_comp(g, 1), bit), c_uint(s, 0));
-+	uint32_t m0 = srgb_mask_comp(g, 0), m1 = srgb_mask_comp(g, 1);
-+	uint32_t any = result2(s, &s->func, SpvOpINotEqual, tb, result2(s, &s->func, SpvOpBitwiseAnd, tu, result2(s, &s->func, SpvOpBitwiseOr, tu, m0, m1), bit), c_uint(s, 0));
-+	uint32_t tv4 = t_vec(s, tf, 4), var = global_var(s, t_ptr(s, SpvStoragePrivate, tv4), SpvStoragePrivate, 0);
-+	store(s, var, texel);
-+	uint32_t gblk = nid(s), merge = nid(s);
-+	INS(&s->func, SpvOpSelectionMerge, merge, 0 /*None*/);
-+	INS(&s->func, SpvOpBranchConditional, any, gblk, merge);
-+	INS(&s->func, SpvOpLabel, gblk);
-+	uint32_t dec = result2(s, &s->func, SpvOpINotEqual, tb, result2(s, &s->func, SpvOpBitwiseAnd, tu, m0, bit), c_uint(s, 0));
-+	uint32_t enc = result2(s, &s->func, SpvOpINotEqual, tb, result2(s, &s->func, SpvOpBitwiseAnd, tu, m1, bit), c_uint(s, 0));
++/* Each direction's conversion is emitted only if the key allows it (gfx_gpu.c's srgb_dec/srgb_enc), and gated by the
++ * draw's uniform mask: a variant can serve draws with and without gamma. Before, one OpSelect computed BOTH directions
++ * (6 pow and 6 divisions each) after every sample, gamma texture or not. */
++static uint32_t srgb_convert(Gen *g, uint32_t texel, int dec, int enc) {
++	Spv *s = &g->s; uint32_t tf = t_float(s), tb = t_bool(s), tv4 = t_vec(s, tf, 4);
  	uint32_t ch[4];
  	for (int c = 0; c < 4; c++) ch[c] = composite_extract1(s, tf, texel, (uint32_t)c);
  	for (int c = 0; c < 3; c++) {
-@@ -1356,8 +1410,11 @@
+ 		uint32_t x = fclamp(s, ch[c], 0.0f, 1.0f);
+-		uint32_t lin = result3(s, &s->func, SpvOpSelect, tf, result2(s, &s->func, SpvOpFOrdLessThanEqual, tb, x, c_float(s, 0.04045f)),
++		if (dec) x = result3(s, &s->func, SpvOpSelect, tf, result2(s, &s->func, SpvOpFOrdLessThanEqual, tb, x, c_float(s, 0.04045f)),
+ 		                       fop2(s, SpvOpFDiv, x, c_float(s, 12.92f)),
+ 		                       glsl2(s, GLSLPow, fop2(s, SpvOpFDiv, fop2(s, SpvOpFAdd, x, c_float(s, 0.055f)), c_float(s, 1.055f)), c_float(s, 2.4f)));
+-		uint32_t srgb = result3(s, &s->func, SpvOpSelect, tf, result2(s, &s->func, SpvOpFOrdLessThanEqual, tb, x, c_float(s, 0.0031308f)),
++		if (enc) x = result3(s, &s->func, SpvOpSelect, tf, result2(s, &s->func, SpvOpFOrdLessThanEqual, tb, x, c_float(s, 0.0031308f)),
+ 		                        fop2(s, SpvOpFMul, x, c_float(s, 12.92f)),
  		                        fop2(s, SpvOpFSub, fop2(s, SpvOpFMul, c_float(s, 1.055f), glsl2(s, GLSLPow, x, c_float(s, 1.0f / 2.4f))), c_float(s, 0.055f)));
- 		ch[c] = result3(s, &s->func, SpvOpSelect, tf, dec, lin, result3(s, &s->func, SpvOpSelect, tf, enc, srgb, ch[c]));
+-		ch[c] = result3(s, &s->func, SpvOpSelect, tf, dec, lin, result3(s, &s->func, SpvOpSelect, tf, enc, srgb, ch[c]));
++		ch[c] = x;
  	}
 -	uint32_t id = nid(s); INS(&s->func, SpvOpCompositeConstruct, t_vec(s, tf, 4), id, ch[0], ch[1], ch[2], ch[3]);
--	return id;
 +	uint32_t id = nid(s); INS(&s->func, SpvOpCompositeConstruct, tv4, id, ch[0], ch[1], ch[2], ch[3]);
-+	store(s, var, id);
-+	INS(&s->func, SpvOpBranch, merge);
-+	INS(&s->func, SpvOpLabel, merge);
-+	return load(s, tv4, var);
+ 	return id;
  }
++static uint32_t srgb_fixup(Gen *g, int unit, uint32_t texel) {
++	if (!g->is_fragment) return texel;
++	const int dec = (int)(g->srgb_dec_mask >> (unit & 15) & 1), enc = (int)(g->srgb_enc_mask >> (unit & 15) & 1);
++	if (!dec && !enc) return texel;   /* (a unit this variant never converts) */
++	/* A variant contains only the directions the key allowed, but the draw's uniform masks still
++	 * decide whether this sample needs one: hardware-sRGB textures and target views change the
++	 * answer without changing the program. Uniform for the whole draw, so no divergence; the
++	 * texel goes through a Private variable (this builder has no OpPhi). Before, both directions
++	 * were computed by one OpSelect after every sample, gamma texture or not. */
++	Spv *s = &g->s; uint32_t tb = t_bool(s), tu = t_uint(s), tv4 = t_vec(s, t_float(s), 4), bit = c_uint(s, 1u << (unit & 15));
++	uint32_t var = global_var(s, t_ptr(s, SpvStoragePrivate, tv4), SpvStoragePrivate, 0);
++	store(s, var, texel);
++	uint32_t cond[2]; int dirs[2], nd = 0;
++	if (dec) { uint32_t m = srgb_mask_comp(g, 0); cond[nd] = result2(s, &s->func, SpvOpINotEqual, tb, result2(s, &s->func, SpvOpBitwiseAnd, tu, m, bit), c_uint(s, 0)); dirs[nd++] = 0; }
++	if (enc) { uint32_t m = srgb_mask_comp(g, 1); cond[nd] = result2(s, &s->func, SpvOpINotEqual, tb, result2(s, &s->func, SpvOpBitwiseAnd, tu, m, bit), c_uint(s, 0)); dirs[nd++] = 1; }
++	for (int k = 0; k < nd; k++) {
++		uint32_t blk = nid(s), merge = nid(s);
++		INS(&s->func, SpvOpSelectionMerge, merge, 0 /*None*/);
++		INS(&s->func, SpvOpBranchConditional, cond[k], blk, merge);
++		INS(&s->func, SpvOpLabel, blk);
++		store(s, var, srgb_convert(g, load(s, tv4, var), dirs[k] == 0, dirs[k] == 1));
++		INS(&s->func, SpvOpBranch, merge);
++		INS(&s->func, SpvOpLabel, merge);
++	}
++	return load(s, tv4, var);
++}
  /* a sample of `slot` at `coord` with the level of detail the hardware would use: the bound texture's LOD bias
   * (UsseDrawUniforms.lod_bias, member 6 -- per draw like the sRGB masks, so read at run time) on top of the SMP's lod
-@@ -1840,6 +1897,7 @@
+  * mode, as usse.c's exec_smp reads it: 1 adds src2's first component, 2 replaces the level with it; 0 (and 3, gradients,
+@@ -1840,6 +1922,7 @@ static void emit_frag_epilogue(Gen *g, int *ok) {
  	int norm = o.type == TY_U8 || o.type == TY_S8 || o.type == TY_U16 || o.type == TY_S16;
  	for (int c = 0; c < 4; c++) {
  		if (c >= n) { comp[c] = c_float(s, c == 3 ? 1.0f : 0.0f); continue; }
@@ -914,7 +1357,15 @@ index 0c487e9..d56dc60 100644
  		uint32_t raw = read_raw_comp(g, &o, 0, c, ok);
  		comp[c] = norm ? lane_to_float_norm_spv(s, raw, o.type) : lane_to_float_spv(s, raw, o.type);
  	}
-@@ -1959,6 +2017,9 @@
+@@ -1924,6 +2007,7 @@ static void emit_vert_epilogue(Gen *g, int *ok) {
+ 	}
+ 	for (int i = 0; i < g->nvary; i++) {
+ 		uint32_t v[4];
++		if (!g->var_vary[i]) continue;   /* (an output the paired fragment module doesn't read: not declared, not written) */
+ 		if (canon_vary) {   /* semantic i's components from its O words, the ones the program lacks 0 (w 1) */
+ 			int n, base = vary_sem(g->vl, i, &n);
+ 			for (int c = 0; c < 4; c++) { if (c < n) { o.num = (uint16_t)(base + c); v[c] = read_comp_f(g, &o, 0, 0, ok); } else v[c] = c_float(s, c == 3 ? 1.0f : 0.0f); }
+@@ -1959,6 +2043,9 @@ static uint32_t vf_word(Gen *g, uint32_t wi) { Spv *s = &g->s; return load(s, t_
  static uint32_t vf_norm_u(Gen *g, uint32_t x, int k) {
  	Spv *s = &g->s; uint32_t tu = t_uint(s), tb = t_bool(s);
  	uint32_t N = (1u << k) - 1;
@@ -924,7 +1375,7 @@ index 0c487e9..d56dc60 100644
  	uint32_t msb = nid(s); INS(&s->func, SpvOpExtInst, tu, msb, s->glsl_ext, 75 /*FindUMsb*/, x);
  	uint32_t is0 = result2(s, &s->func, SpvOpIEqual, tb, x, c_uint(s, 0));
  	msb = result3(s, &s->func, SpvOpSelect, tu, is0, c_uint(s, 0), msb);   /* (FindUMsb(0) is -1: keep every shift below in range) */
-@@ -1993,6 +2054,9 @@
+@@ -1993,6 +2080,9 @@ static uint32_t vf_norm_s(Gen *g, uint32_t x, int k, uint32_t min_bits) {
   * and NaN: sign | 0x7f800000 | man << 13, as half_to_float. */
  static uint32_t vf_half_to_float(Gen *g, uint32_t h) {
  	Spv *s = &g->s; uint32_t tu = t_uint(s), tb = t_bool(s);
@@ -934,7 +1385,7 @@ index 0c487e9..d56dc60 100644
  	uint32_t sign = uop2(s, SpvOpShiftLeftLogical, uop2(s, SpvOpBitwiseAnd, h, c_uint(s, 0x8000)), c_uint(s, 16));
  	uint32_t exp10 = result3(s, &s->func, SpvOpBitFieldUExtract, tu, h, c_uint(s, 10), c_uint(s, 5));
  	uint32_t man = uop2(s, SpvOpBitwiseAnd, h, c_uint(s, 0x3ff));
-@@ -2109,7 +2173,8 @@
+@@ -2109,7 +2199,8 @@ static void emit_vertex_fetch(Gen *g, const UsseVfLayout *vf, int npa, int *ok)
  		else for (int k = 0; k < a->dcomps; k += 2) {   /* F16 lanes, or'd into the word like the packer's |= (the array starts zeroed) */
  			uint32_t h[2];
  			for (int j = 0; j < 2 && k + j < a->dcomps; j++) {
@@ -944,9 +1395,62 @@ index 0c487e9..d56dc60 100644
  					                                      * a quiet NaN with the sign for a NaN -- the round trip's one change, selected here instead of the ~40 ops of the two conversions */
  					uint32_t isnan = result2(s, &s->func, SpvOpLogicalAnd, t_bool(s), result2(s, &s->func, SpvOpIEqual, t_bool(s), uop2(s, SpvOpBitwiseAnd, raw[k + j], c_uint(s, 0x7C00)), c_uint(s, 0x7C00)),
  					                                                                   result2(s, &s->func, SpvOpINotEqual, t_bool(s), uop2(s, SpvOpBitwiseAnd, raw[k + j], c_uint(s, 0x3FF)), c_uint(s, 0)));
-diff --git i/runtime/gfx/vk_shaders.h w/runtime/gfx/vk_shaders.h
+@@ -2169,6 +2260,8 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
+ 	g.is_fragment = usse_is_fragment(prog);
+ 	g.cube_mask = cube_mask;
+ 	g.snap_mask = g.is_fragment ? snap_mask : 0;
++	g.srgb_dec_mask = g.is_fragment ? (srgb_dec_next == ~0u ? snap_mask >> 16 : srgb_dec_next & 0xffffu) : 0;
++	g.srgb_enc_mask = g.is_fragment ? (srgb_enc_next == ~0u ? snap_mask >> 16 : srgb_enc_next & 0xffffu) : 0;
+ 	g.vl = vl; g.fl = fl;
+ 	/* usse.c's run_program initialises inc[s][r]=r (RM_SLMSI's default, identity stepping) before
+ 	 * every run, unconditionally -- SMLSI/SMBO only override it from wherever they appear in program
+@@ -2312,6 +2405,7 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
+ 	uint32_t want = ~0u;   /* canonical: a vertex module writes every semantic, a fragment module reads the ones its iterators name */
+ 	if (canon_vary) {
+ 		nlocs = USSE_CANON_VARY;
++		if (!g.is_fragment) want = vary_out_mask;
+ 		if (g.is_fragment) { want = 0; if (fl) for (int i = 0; i < fl->niters; i++) { const UsseIter *it = &fl->iters[i]; int k = it->is_tex ? it->tex_coord_src : it->semantic; if (k >= 0 && k < USSE_CANON_VARY) want |= 1u << k; } }
+ 	}
+ 	g.nvary = nlocs;
+diff --git c/runtime/gfx/usse_spirv.h w/runtime/gfx/usse_spirv.h
+index 11b3a75..32912f5 100644
+--- c/runtime/gfx/usse_spirv.h
++++ w/runtime/gfx/usse_spirv.h
+@@ -76,8 +76,10 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
+ /* vf: a vertex program's fetch plan (above) -- the prologue fetches the raw streams; null: the prologue copies a PA record
+  * per vertex packed by the CPU (gfx_vertex_pack), pa_words wide, from storage buffer 0. Ignored for a fragment program. */
+ /* snap_mask: bit u set when unit u, at a render scale above 1, reads a render target's bytes at
+- * another texel size (point-sampled): its reads go through snap_fetch (the 1x pixel centre's texel,
+- * the fragment's own sample of it). Part of the shader cache key; 0 at 1x */
++ * another texel size (point-sampled); its high half holds the units that may need an sRGB fixup.
++ * Both parts are part of the shader cache key; the low half is 0 at 1x. The direction of the fixup
++ * is keyed separately (usse_spirv_set_srgb_masks), so a module contains only the conversion its
++ * draws need. */
+ /* cube_mask: bit u set when texture unit u holds a cube map (GfxTexture layout 3) for the draws this
+  * shader serves -- its SMPs sample a Cube image with the full (u,v,w) direction; part of the caller's
+  * shader cache key, since the image type is baked into the module */
+@@ -119,11 +121,17 @@ void usse_spirv_set_f16_lean(int on);
+  * Decided once by gfx_gpu.c before its first shader; part of the module, like the fetch mode */
+ #define USSE_CANON_VARY 13
+ void usse_spirv_set_canonical_varyings(int on);
++void usse_spirv_set_vary_out_mask(uint32_t m);   /* canonical: the outputs a vertex module writes (default all) */
++/* the next fragment module's sRGB directions: bit u of dec for a gamma texture over plain data
++ * (sRGB -> linear), of enc for a plain texture over an sRGB target (linear -> sRGB). Part of the
++ * caller's shader key, like snap_mask; a module with only one direction emits only that conversion.
++ * ~0 for both (the default): derive both from snap_mask's high half, for callers without draw state. */
++void usse_spirv_set_srgb_masks(uint32_t dec, uint32_t enc);
+ uint32_t usse_spirv_vary_ncomp(const UsseVertexLayout *vl, int word);
+ /* the variant fields of a shader key that make a difference to the module, normalised: the colour kind only for a raw-word
+  * colour output (0, 1 RGBA16F or 2 RGBA32F; 0 for value colours), the cube and snap units only where the program samples
+  * (its SMPs, resolved through sa_tex_unit, and its non-dependent texture reads). fl null for a vertex program */
+-void usse_spirv_key(const UsseProgram *prog, const UsseFragLayout *fl, const uint32_t sa_tex_unit[256], int *color_kind, uint32_t *cube_mask, uint32_t *snap_mask);
++void usse_spirv_key(const UsseProgram *prog, const UsseFragLayout *fl, const uint32_t sa_tex_unit[256], int *color_kind, uint32_t *cube_mask, uint32_t *snap_mask, uint32_t *srgb_dec, uint32_t *srgb_enc);
+ /* the units a program reads as cube maps, from its own code: SMPs with a 3-component coordinate (GXM has no volume
+  * textures) and non-dependent reads in projection mode 3 -- every cube unit of Killzone's and Uncharted's recorded shaders
+  * and nothing else (gfx_gpu.c's predicted shaders) */
+diff --git c/runtime/gfx/vk_shaders.h w/runtime/gfx/vk_shaders.h
 index 86fca1d..6080b37 100644
---- i/runtime/gfx/vk_shaders.h
+--- c/runtime/gfx/vk_shaders.h
 +++ w/runtime/gfx/vk_shaders.h
 @@ -3103,3 +3103,132 @@ static const uint32_t vk_vis_query_frag[] = {
  0x00000006,0x00000017,0x00000014,0x00000015,
@@ -1081,7 +1585,7 @@ index 86fca1d..6080b37 100644
 +0x000200f9,0x00000070,0x000200f8,0x00000070,
 +0x000100fd,0x00010038,
 +};
-diff --git i/runtime/platform/backtrace_compat.h w/runtime/platform/backtrace_compat.h
+diff --git c/runtime/platform/backtrace_compat.h w/runtime/platform/backtrace_compat.h
 new file mode 100644
 index 0000000..e9e4c73
 --- /dev/null
@@ -1131,7 +1635,7 @@ index 0000000..e9e4c73
 +}
 +#endif
 +#endif
-diff --git i/runtime/platform/native_arm32.c w/runtime/platform/native_arm32.c
+diff --git c/runtime/platform/native_arm32.c w/runtime/platform/native_arm32.c
 new file mode 100644
 index 0000000..136ab93
 --- /dev/null
@@ -1471,9 +1975,9 @@ index 0000000..136ab93
 +	fprintf(stderr, "native: %d import stubs patched into the runtime\n", nstubs);
 +}
 +#endif
-diff --git i/runtime/platform/platform_posix.c w/runtime/platform/platform_posix.c
+diff --git c/runtime/platform/platform_posix.c w/runtime/platform/platform_posix.c
 index f051b47..59e3b15 100644
---- i/runtime/platform/platform_posix.c
+--- c/runtime/platform/platform_posix.c
 +++ w/runtime/platform/platform_posix.c
 @@ -13,7 +13,8 @@
  #include <sys/mman.h>
@@ -1530,9 +2034,9 @@ index f051b47..59e3b15 100644
  int plat_cpu_count(void) { long n = sysconf(_SC_NPROCESSORS_ONLN); return n > 0 ? (int)n : 1; }
  double plat_cpu_seconds(void) {
  	struct rusage ru; getrusage(RUSAGE_SELF, &ru);
-diff --git i/runtime/ui/window.c w/runtime/ui/window.c
+diff --git c/runtime/ui/window.c w/runtime/ui/window.c
 index 24f7e93..71d5ffc 100644
---- i/runtime/ui/window.c
+--- c/runtime/ui/window.c
 +++ w/runtime/ui/window.c
 @@ -30,6 +30,7 @@
   */
@@ -1542,7 +2046,7 @@ index 24f7e93..71d5ffc 100644
  #include <pthread.h>
  #include <stdio.h>
  #include <stdlib.h>
-@@ -330,6 +331,22 @@
+@@ -330,6 +331,22 @@ float window_aspect_widen(void) {
   * any consistent unit (window points for mouse_to_touch's 960x544; actual texture pixels, which may
   * be render-scaled, for the present loop's blit): the aspect ratio is the same either way (960:544),
   * so both callers get the same rects as fractions of their own inputs. */
@@ -1565,7 +2069,7 @@ index 24f7e93..71d5ffc 100644
  static void present_rect(float ww, float wh, float sw, float sh,
                            float *sx, float *sy, float *sw_out, float *sh_out,
                            float *dx, float *dy, float *dw, float *dh) {
-@@ -358,7 +375,7 @@
+@@ -358,7 +375,7 @@ static void present_rect(float ww, float wh, float sw, float sh,
   * edge. present_rect's source rect is in 960x544 "screen" points; the touch panel is exactly double
   * that in both axes (1920x1088), as the hardware's panel is to its screen. */
  static int mouse_to_touch(float mx, float my, int clamp, int *tx, int *ty) {
@@ -1574,7 +2078,7 @@ index 24f7e93..71d5ffc 100644
  	if (w <= 0 || h <= 0) return 0;
  	float sx, sy, sw, sh, dx, dy, dw, dh;
  	present_rect((float)w, (float)h, 960.f, 544.f, &sx, &sy, &sw, &sh, &dx, &dy, &dw, &dh);
-@@ -373,7 +390,7 @@
+@@ -373,7 +390,7 @@ static int mouse_to_touch(float mx, float my, int clamp, int *tx, int *ty) {
  /* the inverse, for drawing a touch where it lands: a panel point (front coordinates; the rear panel's
   * are the same space) to window points */
  static void touch_to_point(int tx, int ty, float *x, float *y) {
@@ -1583,7 +2087,7 @@ index 24f7e93..71d5ffc 100644
  	float sx, sy, sw, sh, dx, dy, dw, dh;
  	present_rect((float)w, (float)h, 960.f, 544.f, &sx, &sy, &sw, &sh, &dx, &dy, &dw, &dh);
  	*x = dx + (tx * 0.5f - sx) / sw * dw; *y = dy + (ty * 0.5f - sy) / sh * dh;
-@@ -503,8 +520,9 @@
+@@ -503,8 +520,9 @@ static void finger_script(void) {
  }
  static void screen_finger(const SDL_Event *e) {
  	if (!touch_any() && e->tfinger.touchID != SCRIPT_TOUCH_ID && SDL_GetTouchDeviceType(e->tfinger.touchID) != SDL_TOUCH_DEVICE_DIRECT) return;
@@ -1595,7 +2099,7 @@ index 24f7e93..71d5ffc 100644
  	int k = -1, free_k = -1;
  	for (int i = 0; i < ST_FINGERS; i++) { if (st_down[i] && st_id[i] == e->tfinger.fingerID) k = i; else if (!st_down[i] && free_k < 0) free_k = i; }
  	if (e->type == SDL_EVENT_FINGER_UP || e->type == SDL_EVENT_FINGER_CANCELED) { if (k >= 0 && (e->type == SDL_EVENT_FINGER_CANCELED || hold_release(&hold_st[k]))) st_down[k] = 0; return; }
-@@ -628,7 +646,9 @@
+@@ -628,7 +646,9 @@ void audio_output(int dev, const void *buf, uint32_t bytes) {
  	 * lips it was set to hide was NGS reporting a stereo voice's samples at half the hardware's count --
  	 * ngs.c h_voice_state -- and a fixed number went stale with every fix.) */
  	int extra = 0;
@@ -1606,7 +2110,7 @@ index 24f7e93..71d5ffc 100644
  		static int dev_frames = -1; if (dev_frames < 0) dev_frames = getenv("RECOMP_AUDIO_FRAMES") ? atoi(getenv("RECOMP_AUDIO_FRAMES")) : 256;
  		{	/* this port's own latency for the new buffer, our delay excluded (av_auto_delay) */
  			float bpms = (float)afreq[dev - 1] / 1000.0f * (float)frame, held = av_applied[dev - 1] > 0 ? (float)av_applied[dev - 1] * bpms : 0;
-@@ -638,9 +658,13 @@
+@@ -638,9 +658,13 @@ void audio_output(int dev, const void *buf, uint32_t bytes) {
  		}
  		int dms = av_auto_delay(dev - 1);
  		extra = (int)((uint64_t)dms * afreq[dev - 1] / 1000) * frame;
@@ -1622,7 +2126,7 @@ index 24f7e93..71d5ffc 100644
  	{	uint32_t ms = 0;
  		for (int i = 0; i < nstreams; i++) { int q = SDL_GetAudioStreamQueued(streams[i]); uint32_t bps = achan[i] * 2 * (afreq[i] / 1000); if (bps) ms += (uint32_t)q / bps; }
  		metrics_set_audio(ms, (uint32_t)nstreams, underruns);
-@@ -652,11 +676,16 @@
+@@ -652,11 +676,16 @@ void audio_output(int dev, const void *buf, uint32_t bytes) {
  	 * a slow machine crackles. The pacing sleep gives the guest thread's run slot up (RECOMP_SCHED). */
  	static int depth = -1;
  	if (depth < 0) { depth = getenv("RECOMP_AUDIO_QUEUE") ? atoi(getenv("RECOMP_AUDIO_QUEUE")) : settings_int("audio_buffers", 1); if (depth < 1) depth = 1; if (depth > 4) depth = 4; }
@@ -1640,7 +2144,7 @@ index 24f7e93..71d5ffc 100644
  }
  
  /* frame generation (runtime/gfx/framegen): a game drawing fewer frames than the display refreshes has each frame shown
-@@ -1122,6 +1151,12 @@
+@@ -1122,6 +1151,12 @@ void window_run(void *(*fn)(void *), void *arg) {
  		SDL_Event e;
  		finger_script();
  		while (SDL_PollEvent(&e)) {
@@ -1653,7 +2157,7 @@ index 24f7e93..71d5ffc 100644
  			/* _exit, not SDL_Quit()+exit(): the game thread is still running and may be mid-call
  			 * into SDL (audio_output, window_present) or guest code; tearing down SDL subsystems
  			 * out from under it raced into a SIGSEGV at a null host function pointer. The OS
-@@ -1515,7 +1550,12 @@
+@@ -1515,7 +1550,12 @@ void window_run(void *(*fn)(void *), void *arg) {
  		if (overlay_game_paused()) { extern void gfx_shader_prep_tick(void); gfx_shader_prep_tick(); }   /* (a paused game doesn't present: the shader warm-up steps on from here, its prep card's too) */
  		if (self_paced) {   /* no vsync wait paces this loop: a present once the game has a new frame, else once a refresh (menus, the overlay); spinning presented ~1200 times a second and slowed the game */
  			const SDL_DisplayMode *dm = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win));
@@ -1667,7 +2171,7 @@ index 24f7e93..71d5ffc 100644
  			while (!__atomic_load_n(&gnew, __ATOMIC_ACQUIRE) && !__atomic_load_n(&new_frame, __ATOMIC_ACQUIRE) && now_us() - last_paced_us < period) SDL_DelayPrecise(250000);
  			last_paced_us = now_us();
  		}
-@@ -1544,8 +1584,10 @@
+@@ -1544,8 +1584,10 @@ void window_run(void *(*fn)(void *), void *arg) {
  		 * host's lock itself; see gpulock.h. The pacing is what it was: the acquire's wait finds the
  		 * fence done and blocks only in nextDrawable, for vsync, as before. */
  		static SDL_GPUFence *frame_fence[3]; static int frame_fi;
@@ -1678,7 +2182,7 @@ index 24f7e93..71d5ffc 100644
  		/* this loop's SDL_GPU calls under the renderer's lock (gfx_dispatch.c), with Vulkan: SDL's Vulkan backend (3.4.16) isn't
  		 * safe against this thread recording and submitting while the renderer creates, records and submits on others. With
  		 * GPU transfers and snapshots on (gfx_gpu.c), which make and copy more each frame, Killzone crashed inside SDL in this
-@@ -1555,7 +1597,9 @@
+@@ -1555,7 +1597,9 @@ void window_run(void *(*fn)(void *), void *arg) {
  		extern void gfx_lock_enter(void), gfx_lock_leave(void);
  		static int wlock = -1; if (wlock < 0) { const char *e = getenv("RECOMP_WINDOW_LOCK"), *dv = SDL_GetGPUDeviceDriver(gpu); wlock = e && *e ? *e != '0' : dv && !strcmp(dv, "vulkan"); }
  		if (wlock) gfx_lock_enter();
@@ -1688,7 +2192,7 @@ index 24f7e93..71d5ffc 100644
  		if (wlock && !self_paced) gfx_lock_leave();   /* (vsync: the acquire waits a refresh, outside the lock) */
  		SDL_GPUTexture *swap = 0;
  		uint32_t ww = 0, wh = 0;
-@@ -1596,14 +1640,18 @@
+@@ -1596,14 +1640,18 @@ void window_run(void *(*fn)(void *), void *arg) {
  			 * overlay's Display page picked (present_rect, above: fit/stretch/fill) */
  			uint32_t sw = gsrc ? gw : stw, sh = gsrc ? gh : sth;
  			float px, py, pw2, ph2, dx, dy, dw, dh;
@@ -1709,7 +2213,7 @@ index 24f7e93..71d5ffc 100644
  				SDL_GPUBlitInfo blit = {
  					.source = { .texture = gsrc ? gsrc : src_tex, .mip_level = lv, .x = (Uint32)px >> lv, .y = (Uint32)py >> lv, .w = (Uint32)pw2 >> lv, .h = (Uint32)ph2 >> lv },
  					.destination = { .texture = swap, .x = (Uint32)dx, .y = (Uint32)dy, .w = (Uint32)dw, .h = (Uint32)dh },
-@@ -1643,9 +1691,25 @@
+@@ -1643,9 +1691,25 @@ void window_run(void *(*fn)(void *), void *arg) {
  			if (rear_in_play) { float x0, y0, x1, y1; touch_to_point(0, REAR_Y0, &x0, &y0); touch_to_point(1920, REAR_Y1 + 1, &x1, &y1); rear[0] = x0; rear[1] = y0; rear[2] = x1 - x0; rear[3] = y1 - y0; }
  			overlay_marks(cmd, swap, ww, wh, dt, mk, nm, rear);
  		}
@@ -1735,49 +2239,3 @@ index 24f7e93..71d5ffc 100644
  		{	/* each newly shown GPU frame: the flip -> submit time, plus the compositor and scan-out estimate,
  			 * into the automatic A/V sync's picture term (av_video_ms); RECOMP_LATENCY_LOG=1 prints the
  			 * terms once a second */
-diff --git i/runtime/gfx/gpustat.h w/runtime/gfx/gpustat.h
-new file mode 100644
-index 0000000..2e0dff2
---- /dev/null
-+++ w/runtime/gfx/gpustat.h
-@@ -0,0 +1,40 @@
-+/* RECOMP_GPU_PASS_STATS=1: every render pass, blit and texture copy counted by where it comes from (file:line), with its
-+ * size in 16x16 tiles and whether colour and depth are loaded/stored -- on a tiler (the Mali-G71) each pass loads and
-+ * stores its attachments tile by tile, so the tiles a frame touches are a cost of their own (2026-11-29: Need for Speed
-+ * Most Wanted's frames processed ~98k tiles, the area of ~100 full-screen passes at 640x368). SDL_GPU can't tell a
-+ * texture's size, so creations are registered. Included after SDL's header in the files that record GPU work. */
-+#pragma once
-+#include <SDL3/SDL_gpu.h>
-+#include <stdint.h>
-+void gpst_tex_created(SDL_GPUTexture *t, const SDL_GPUTextureCreateInfo *ci);
-+void gpst_tex_released(SDL_GPUTexture *t);
-+void gpst_pass(const char *file, int line, const SDL_GPUColorTargetInfo *c, uint32_t n, const SDL_GPUDepthStencilTargetInfo *d);
-+void gpst_area(const char *file, int line, int kind, uint32_t w, uint32_t h);   /* kind 1 blit, 2 copy */
-+void gpst_frame(void);
-+int gpst_on(void);
-+static inline SDL_GPUTexture *gpst_create_texture(SDL_GPUDevice *dev, const SDL_GPUTextureCreateInfo *ci) {
-+	SDL_GPUTexture *t = SDL_CreateGPUTexture(dev, ci);
-+	if (t && gpst_on()) gpst_tex_created(t, ci);
-+	return t;
-+}
-+static inline void gpst_release_texture(SDL_GPUDevice *dev, SDL_GPUTexture *t) {
-+	if (t && gpst_on()) gpst_tex_released(t);
-+	SDL_ReleaseGPUTexture(dev, t);
-+}
-+static inline SDL_GPURenderPass *gpst_begin_pass(SDL_GPUCommandBuffer *cmd, const SDL_GPUColorTargetInfo *c, Uint32 n, const SDL_GPUDepthStencilTargetInfo *d, const char *file, int line) {
-+	if (gpst_on()) gpst_pass(file, line, c, n, d);
-+	return SDL_BeginGPURenderPass(cmd, c, n, d);
-+}
-+static inline void gpst_blit(SDL_GPUCommandBuffer *cmd, const SDL_GPUBlitInfo *b, const char *file, int line) {
-+	if (gpst_on()) gpst_area(file, line, 1, b->destination.w, b->destination.h);
-+	SDL_BlitGPUTexture(cmd, b);
-+}
-+static inline void gpst_copy(SDL_GPUCopyPass *cp, const SDL_GPUTextureLocation *s, const SDL_GPUTextureLocation *d, Uint32 w, Uint32 h, Uint32 depth, bool cycle, const char *file, int line) {
-+	if (gpst_on()) gpst_area(file, line, 2, w, h);
-+	SDL_CopyGPUTextureToTexture(cp, s, d, w, h, depth, cycle);
-+}
-+#define SDL_CreateGPUTexture(dev, ci) gpst_create_texture(dev, ci)
-+#define SDL_ReleaseGPUTexture(dev, t) gpst_release_texture(dev, t)
-+#define SDL_BeginGPURenderPass(cmd, c, n, d) gpst_begin_pass(cmd, c, n, d, __FILE__, __LINE__)
-+#define SDL_BlitGPUTexture(cmd, b) gpst_blit(cmd, b, __FILE__, __LINE__)
-+#define SDL_CopyGPUTextureToTexture(cp, s, d, w, h, dep, cyc) gpst_copy(cp, s, d, w, h, dep, cyc, __FILE__, __LINE__)

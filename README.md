@@ -268,7 +268,7 @@ Alle Schalter kommen als `export …`-Zeile vor `exec` ins Startskript des Spiel
 | `RECOMP_GPU_SKIP_FS=0x…,0x…`, `RECOMP_GPU_ALL_NULL_FS=1` | Effekte abschalten (einzelne Fragment-Programme, alle) |
 | `tests/mperf` (`build.sh`, auf dem Tablet `mperf 2 1 2`) | Mali-Hardwarezähler, auch als 32-Bit-Programm; braucht `unstable_ioctls=Y` als root |
 
-Befunde bei NFS (2026-11-29), Rennen ≈ 140–190 ms GPU-Zeit pro Bild:
+Befunde bei NFS (2026-11-29/30), Rennen ≈ 140–190 ms GPU-Zeit pro Bild:
 
 - Behoben: Ein 512×512-F16-Ziel, das das Spiel jedes Bild auf der CPU liest, lief über eine Gleitkomma-Umrechnung
   pro Texel (3–4 → 6 fps). Die Schattenkarte (1024×2048) lud und speicherte ihr ungenutztes Farbziel bei jedem Bild
@@ -287,17 +287,31 @@ Befunde bei NFS (2026-11-29), Rennen ≈ 140–190 ms GPU-Zeit pro Bild:
   (Summe −33 %), Vertex-Compute-Zeit −9 %.
 - **sRGB-Umrechnung als Shader-Variante:** Die Gamma-Umrechnung nach Texturabfragen hing an einem Laufzeit-Flag. Mesa
   klopfte die Verzweigung flach und rechnete die sechs `pow` für **jedes** Pixel. Jetzt markiert die Runtime vor dem
-  Shaderbau die Einheiten, die Gamma überhaupt brauchen können (obere Hälfte von `snap_mask`), und nur diese bekommen
-  den Code (`RECOMP_GPU_SRGB_RUNTIME=1`: altes Verhalten). **Rayman: 19,5 → 35,7 fps, GPU 51 → 27 ms pro Bild** in
-  derselben Szene, Bild unverändert.
+  Shaderbau die Einheiten und **Richtungen**, die Gamma brauchen können (Decode für Gamma-Texturen, Encode über
+  sRGB-Zielen/Views), und jede Variante enthält nur ihre Richtungen; die Laufzeitmaske pro Draw entscheidet weiter,
+  ob sie überhaupt greift (`RECOMP_GPU_SRGB_RUNTIME=1`: altes Verhalten mit beiden Richtungen in jeder Variante).
+  Das Recipe-Format ist dadurch Version 2; alte `recipes.txt`-Dateien werden verworfen.
+  **Rayman: 19,5 → 35,7 fps, GPU 51 → 27 ms pro Bild** in derselben Szene, Bild unverändert.
+- A/B dazu in NFS (2026-11-30, neue 32-Bit-Runtime, `# ativ shader recipes 2` im Cache): altes Verhalten
+  (`RECOMP_GPU_SRGB_RUNTIME=1`) 6,8–7,0 fps / 144–146 ms GPU / 258–262 Draws, neue Varianten 6,4–6,5 fps /
+  156–162 ms GPU / 384 Draws. Die Szenen sind nicht identisch (46 % mehr Draws, Screenshot-RMSE 0,21), daher ist
+  **kein Gewinn für NFS nachgewiesen** — passend zur Job-/ALU-Serialisierung oben. Die ersten beiden Läufe
+  (`N-srgb-alt`, `O-srgbvar`) liefen mit der alten `vita32` von 20:56 Uhr und sind in ihren `.txt` als ungültig markiert.
 - Messen vom festen Spielstand: `scripts/nfs-measure.sh <name> 'export …'` (Basis `start-native.sh.base` je Spiel,
-  `TITLE`, `SAVE`, `MARK`, `WAIT`; Ergebnisse unter `library/measure/`).
+  `TITLE`, `SAVE`, `MARK`, `WAIT`; Ergebnisse unter `library/measure/`). Bei NFS ist `WAIT` ab `MARK` auf mindestens
+  180 s zu setzen: nach ~25 s läuft noch die leichte Prolog-/Menüszene (~30 fps, ~5 ms GPU), erst das Rennen
+  (~5–7 fps, ~180 ms GPU, 9 Szenen, 300–900 Draws) ist vergleichbar. Rayman: 60–120 s.
+  Wichtig: `start-native.sh.base` startet **`vita32`**, nicht die von `scripts/vita-deploy.sh` kopierte aarch64-Binary
+  `pcsb00183`. Nach einer Runtime-Änderung muss `native32/out/vita32` aufs Tablet (`tar -C native32/out -c vita32 |
+  ssh … tar -C ~/vita/games/<ID> -x`), sonst misst man den alten Code. Nach einem Reboot kann die Tablet-IP wechseln;
+  KDE Connect meldet die neue Adresse, der SSH-Key bleibt derselbe. Die Hardwarezähler brauchen `unstable_ioctls=Y`;
+  ohne sie meldet `mperf` nur `PERFCNT_ENABLE: Function not implemented` (die Fence-Zeiten bleiben nutzbar).
 - Ohne Wirkung: `PANVK_DEBUG=linear` aus, SSAO/weiche Schatten aus, Zeichnen ohne Indexpuffer, die elf teuersten
   Fragment-Programme abgeschaltet. Die Schattenkarte ganz wegzulassen ist schlechter, weil die Runtime ihre
   Tiefentextur dann jedes Bild auf der CPU dekodiert.
 
-Nächste Schritte: Nativs Runtime als armv7 bauen und mit `loader32` zusammenführen (Speicher ohne 4-GB-Reservierung,
-Rückrufe in echten ARM-Code, TLS-Register umschalten, Import-Stubs als direkte Sprünge).
+Nächste Schritte: Da NFS draw- und job-limitiert ist, an den Render-Passes/Draw-Batches ansetzen (mit
+`RECOMP_GPU_PASS_STATS=1` die teuersten Pass-Stellen finden), nicht an weiteren Fragment-Einsparungen.
 
 ## Patches
 
