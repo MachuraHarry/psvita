@@ -84,9 +84,57 @@ export PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1             # PanVK auf Bifrost v6 fr
 export SDL_GPU_VULKAN_ALLOW_NONCONFORMANT=1            # unser SDL-Patch: nicht-konformen Treiber zulassen
 ```
 
-Ein Spiel startet (wie `vitarecomp run`) im Ordner `recomp/` mit
-`./<binary> game.img <einsprung-hex> 100000000000`. Der Einsprung steht nach dem Build in `recomp/aarch64/entry`.
-Das Deploy-Werkzeug, das das automatisiert, ist geplant.
+## Ein VPK-Spiel testen: Schritt für Schritt
+
+Zum Begriff: Nativ **dekompiliert nicht** zu lesbarem Quellcode. Es **rekompiliert**, das heißt der ARM-Maschinencode
+wird automatisch in C übersetzt und dieses C neu kompiliert. Das C ist Maschinencode in C-Form und nicht zum Lesen
+gedacht.
+
+> ⚠️ Schritt 2–3 sind aus Nativs `vitarecomp run` abgeleitet und noch nicht mit einem echten Spiel auf dem Tablet
+> getestet (osu!octave ist der erste Test). Das Deploy-Werkzeug soll das später automatisieren.
+
+**1. Auf dem Laptop übersetzen und bauen** (siehe oben):
+
+```sh
+cd ~/psvita
+scripts/vita-build.sh ~/Downloads/spiel.vpk        # gibt am Ende die TITEL-ID aus, z. B. OSU000001
+```
+
+**2. Aufs Tablet kopieren.** Mitkommen müssen das Binary samt `libSDL3.so.0` und `entry`, die Speicherabbilder
+(`*.img`) und der Ordner `fs/`. `fs/app0` ist ein Link auf die Spieldateien, `tar -h` kopiert deshalb deren Inhalt.
+Auf dem Tablet gibt es kein rsync.
+
+```sh
+T=OSU000001; TAB=user@tablet
+O=~/psvita/library/decrypted/$T/recomp
+ssh $TAB "mkdir -p vita/games/$T"
+tar -C $O/aarch64 -c . | ssh $TAB "tar -C vita/games/$T -x"
+tar -C $O -ch game.img $(cd $O && ls *.img | grep -v '^game.img$') fs | ssh $TAB "tar -C vita/games/$T -x"
+```
+
+Homebrew-Daten unter `ux0:data` gehören nach `fs/ux0/data/`. Bei osu!octave sind das die Beatmaps aus
+`data-maps.zip` (Ordner `osu/`).
+
+**3. Auf dem Tablet starten** (per SSH, das Bild erscheint auf dem Tablet-Bildschirm):
+
+```sh
+ssh $TAB
+cd ~/vita/games/OSU000001
+export DISPLAY=:0 XAUTHORITY=$HOME/.Xauthority
+export PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1 SDL_GPU_VULKAN_ALLOW_NONCONFORMANT=1
+export RECOMP_MODULES=$(ls *.img | grep -v '^game.img$' | paste -sd,)   # z. B. libgxm_es4.img,libgpu_es4.img
+export RECOMP_TITLE=OSU000001
+./osu000001 game.img $(cat entry) 100000000000 2>&1 | tee session.log
+```
+
+- Mit `RECOMP_GFX=soft` läuft der Software-Renderer statt Vulkan: langsam, aber gut zum Eingrenzen.
+- **Exit-Code 2** mit `missed_functions.txt` bedeutet, dass das Spiel auf Code gestoßen ist, den die Analyse übersehen
+  hat. Dann die Datei zurück auf den Laptop holen, mit Nativ in die Seeds übernehmen (`vitarecomp run` macht das per
+  `take_missed`) und `scripts/vita-build.sh --rebuild <ID>` ausführen. Das soll das Deploy-Werkzeug automatisieren.
+- Absturz oder schwarzes Bild: `session.log` und `dmesg` ansehen.
+
+**Speicherplatz:** Das Root-Dateisystem des Tablets hat nur 3,4 GB (2 GB frei). Für große Spiele muss die Partition
+vergrößert oder eine SD-Karte genutzt werden.
 
 ### GPU-Test (Phase-1-Abnahme)
 
