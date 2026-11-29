@@ -1,0 +1,18 @@
+# Nichts von Sony, keine Spiele, keine Lizenzen
+firmware/
+library/
+dumps/
+homebrew/
+*.vpk
+*.pup
+*.PUP
+*.rif
+work.bin
+# Große, reproduzierbare Dinge (Skripte bauen sie neu)
+sysroot-aarch64/
+toolchain/
+src/
+# Build-Ausgaben
+tests/gpuprobe/out/
+*.o
+*.spv

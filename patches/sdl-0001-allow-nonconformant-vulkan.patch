@@ -1,0 +1,13 @@
+--- a/src/gpu/vulkan/SDL_gpu_vulkan.c	2026-11-29 01:16:33.967557170 +0100
++++ b/src/gpu/vulkan/SDL_gpu_vulkan.c	2026-11-29 01:16:34.030084268 +0100
+@@ -12191,7 +12191,9 @@
+      * example of a non-conformant driver that's built by default.
+      * -flibit
+      */
+-    if (!isConformant) {
++    /* SDL_GPU_VULKAN_ALLOW_NONCONFORMANT=1: a driver that reports itself as non-conformant (Mesa PanVK on Mali Bifrost
++     * v6, the Mali-G71) is used anyway: for testing such drivers, as the driver's own opt-in variable asks */
++    if (!isConformant && !SDL_GetHintBoolean("SDL_GPU_VULKAN_ALLOW_NONCONFORMANT", false)) {
+         return 0;
+     }
+ 

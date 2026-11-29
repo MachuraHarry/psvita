@@ -1,0 +1,124 @@
+diff --git i/pipeline/vitarecomp.py w/pipeline/vitarecomp.py
+index 8251161..1dbcdb5 100644
+--- i/pipeline/vitarecomp.py
++++ w/pipeline/vitarecomp.py
+@@ -129,7 +129,7 @@ PY = _python()
+ DUMP = library_dir(ROOT)   # (the player's library: datadir.py)
+ TOOLS_ENV = {"PYTHONPATH": DECRYPT}   # (vitadecrypt, a package there)
+ SELF = [sys.executable, os.path.abspath(__file__)]   # ($0: a command that runs another stage)
+-TITLE_RE = re.compile(r"[A-Z]{4}[0-9]{5}\Z")
++TITLE_RE = re.compile(r"[A-Z]{4}[0-9]{5}\Z|[A-Z0-9]{9}\Z")   # (a store title: PCSE00640; homebrew picks any nine letters and digits: OSU000001, VITASHELL)
+ 
+ 
+ def say(*a):
+diff --git i/runtime/audio/ngs.c w/runtime/audio/ngs.c
+index 38ca1d6..de6a034 100644
+--- i/runtime/audio/ngs.c
++++ w/runtime/audio/ngs.c
+@@ -22,7 +22,7 @@
+ #include "ngs_rules.h"
+ #ifndef _WIN32
+ #include <dlfcn.h>
+-#include <execinfo.h>
++#include "backtrace_compat.h"   /* (execinfo.h, or its stand-in where the C library has none: musl) */
+ #endif
+ #include "third_party/libatrac9/libatrac9.h"   /* MIT, vendored unmodified */
+ 
+diff --git i/runtime/core/main.c w/runtime/core/main.c
+index 07b1817..d6177c6 100644
+--- i/runtime/core/main.c
++++ w/runtime/core/main.c
+@@ -590,7 +590,7 @@ void recomp_unimplemented(Cpu *c, uint32_t addr) {
+  * function's code, finds the instruction -- the first time each place does it, with the frame and the thread. */
+ #ifndef _WIN32
+ #include <dlfcn.h>
+-#include <execinfo.h>
++#include "backtrace_compat.h"   /* (execinfo.h, or its stand-in where the C library has none: musl) */
+ #include <stdatomic.h>
+ /* (where the compiler kept a helper out of line -- NANCHK, FZF, RSQRTS_F32 -- the recompiled function is a frame or two
+  * further up: frame pointers are always kept on arm64 Apple and Linux) */
+diff --git i/runtime/gfx/gfx_gpu.c w/runtime/gfx/gfx_gpu.c
+index 6d364ff..e27b669 100644
+--- i/runtime/gfx/gfx_gpu.c
++++ w/runtime/gfx/gfx_gpu.c
+@@ -378,9 +378,16 @@ void *gfx_gpu_create_device(void) {
+ 		SDL_SetStringProperty(p, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "vulkan");
+ 		{ const char *lp = getenv("RECOMP_GPU_LOW_POWER"); if (lp && *lp && *lp != '0') SDL_SetBooleanProperty(p, SDL_PROP_GPU_DEVICE_CREATE_PREFERLOWPOWER_BOOLEAN, true); }   /* (RECOMP_GPU_LOW_POWER=1: SDL picks an integrated GPU where there's one beside a discrete one: a laptop's Radeon, for testing) */
+ 		SDL_SetPointerProperty(p, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, &vo);
++		/* no shader here writes gl_ClipDistance (usse_spirv.c never emits it), so SDL needn't insist on shaderClipDistance:
++		 * Mali Bifrost v6 (Mali-G71, Mesa PanVK) has none, and SDL would otherwise turn the GPU down */
++		SDL_SetBooleanProperty(p, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, false);
+ 		d = SDL_CreateGPUDeviceWithProperties(p);
+-		SDL_DestroyProperties(p);
+ 		vk_fragment_stores = d != 0;
++		if (!d) {   /* (without the two extras: the device as SDL makes it, the visibility tests then off) */
++			SDL_SetPointerProperty(p, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, 0);
++			d = SDL_CreateGPUDeviceWithProperties(p);
++		}
++		SDL_DestroyProperties(p);
+ 	}
+ #endif
+ #ifdef __APPLE__
+diff --git i/runtime/platform/backtrace_compat.h w/runtime/platform/backtrace_compat.h
+new file mode 100644
+index 0000000..e9e4c73
+--- /dev/null
++++ w/runtime/platform/backtrace_compat.h
+@@ -0,0 +1,44 @@
++/* backtrace() and backtrace_symbols_fd() wherever <execinfo.h> is missing: musl (Alpine, postmarketOS) has none.
++ * glibc and Apple's libc keep their own. The replacement walks the stack with the unwinder's _Unwind_Backtrace (the
++ * .eh_frame tables every aarch64 and x86-64 object carries; libunwind or libgcc_s, linked in with the C++ runtime) and
++ * names each frame with dladdr, in execinfo's "module(symbol+0xoff) [0xaddr]" form. */
++#ifndef BACKTRACE_COMPAT_H
++#define BACKTRACE_COMPAT_H
++#include <stdio.h>   /* (first: a C library header, so __GLIBC__ is known below) */
++#if defined(__GLIBC__) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__ANDROID__)
++#include <execinfo.h>
++#elif !defined(_WIN32)
++#include <dlfcn.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <unistd.h>
++#include <unwind.h>
++struct bt_compat_state { void **buf; int n, max, skip; };
++static _Unwind_Reason_Code bt_compat_step(struct _Unwind_Context *ctx, void *arg) {
++	struct bt_compat_state *s = arg;
++	uintptr_t pc = _Unwind_GetIP(ctx);
++	if (!pc) return _URC_END_OF_STACK;
++	if (s->skip > 0) { s->skip--; return _URC_NO_REASON; }
++	if (s->n >= s->max) return _URC_END_OF_STACK;
++	s->buf[s->n++] = (void *)pc;
++	return _URC_NO_REASON;
++}
++static inline __attribute__((always_inline)) int backtrace(void **buf, int max) {   /* (inlined: the first frame is the caller, as with glibc) */
++	struct bt_compat_state s = { buf, 0, max, 0 };
++	if (max <= 0) return 0;
++	_Unwind_Backtrace(bt_compat_step, &s);
++	return s.n;
++}
++static inline void backtrace_symbols_fd(void *const *buf, int n, int fd) {
++	FILE *f = fdopen(dup(fd), "w"); if (!f) return;
++	for (int i = 0; i < n; i++) {
++		Dl_info di;
++		if (dladdr(buf[i], &di) && di.dli_fname) {
++			if (di.dli_sname) fprintf(f, "%s(%s+0x%lx) [%p]\n", di.dli_fname, di.dli_sname, (unsigned long)((uintptr_t)buf[i] - (uintptr_t)di.dli_saddr), buf[i]);
++			else fprintf(f, "%s(+0x%lx) [%p]\n", di.dli_fname, (unsigned long)((uintptr_t)buf[i] - (uintptr_t)di.dli_fbase), buf[i]);
++		} else fprintf(f, "[%p]\n", buf[i]);
++	}
++	fclose(f);
++}
++#endif
++#endif
+diff --git i/runtime/platform/platform_posix.c w/runtime/platform/platform_posix.c
+index f051b47..4a57254 100644
+--- i/runtime/platform/platform_posix.c
++++ w/runtime/platform/platform_posix.c
+@@ -13,7 +13,7 @@
+ #include <sys/mman.h>
+ #include <sys/resource.h>
+ #if !defined(__ANDROID__)
+-#include <execinfo.h>
++#include "backtrace_compat.h"   /* (execinfo.h, or its stand-in where the C library has none: musl) */
+ #endif
+ 
+ void *plat_reserve(size_t bytes) {
