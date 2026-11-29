@@ -1,0 +1,88 @@
+#!/bin/bash
+# vita-native.sh: ein Vita-Spiel für den direkten Modus vorbereiten und aufs Tablet bringen -- ohne Rekompilieren.
+#
+#   native32/vita-native.sh <datei.vpk | ordner>   aufnehmen (add/import/analyze), Abbilder + Tabelle, aufs Tablet
+#   native32/vita-native.sh <TITEL-ID>             schon aufgenommen: Abbilder + Tabelle neu, aufs Tablet
+#   Zusatz --run: danach auf dem Tablet starten
+#
+# Braucht nur Nativs Analyse (Sekunden bis wenige Minuten), kein C, keinen Compiler. Auf dem Tablet:
+#   ~/vita/games/<ID>/start-native.sh   (vita32 + Abbilder + native.tbl + fs/, Tablet-Einstellungen aus start-native.osu.sh)
+# Ein FSELF, das Nativs add nicht entschlüsselt (komprimiert, ohne gültige Prüfsumme), geht über decrypt/fself2elf.py.
+set -euo pipefail
+P=$(cd "$(dirname "$0")/.." && pwd)
+N=${NATIV:-$P/src/nativ}; PY=$N/.venv/bin/python
+export ATIV_DUMP=${ATIV_DUMP:-$P/library}
+TAB=${TABLET:-user@tablet}
+VR() { (cd "$N" && "$PY" pipeline/vitarecomp.py "$@"); }
+say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
+run=0; arg=; for a in "$@"; do [[ $a == --run ]] && run=1 || arg=$a; done
+[[ -n $arg ]] || { sed -n 2,9p "$0"; exit 1; }
+
+title_of() { python3 -I - "$1" <<'EOF'
+import struct, sys
+d = open(sys.argv[1], "rb").read(); _, _, ko, do, n = struct.unpack("<4sIIII", d[:20])
+for i in range(n):
+    kof, _, ln, _, dof = struct.unpack("<HHIII", d[20 + 16 * i:36 + 16 * i])
+    if d[ko + kof:d.index(b"\0", ko + kof)] == b"TITLE_ID": print(d[do + dof:do + dof + ln].rstrip(b"\0").decode())
+EOF
+}
+
+if [[ -e $arg ]]; then
+  src=$(realpath "$arg"); stage=$P/homebrew/.staging; rm -rf "$stage/x"; mkdir -p "$stage/x"
+  if [[ -f $src ]]; then python3 -I -m zipfile -e "$src" "$stage/x"; else cp -r "$src/." "$stage/x/"; fi
+  T=$(title_of "$stage/x/sce_sys/param.sfo"); rm -rf "$stage/$T"; mv "$stage/x" "$stage/$T"
+  say "$T: aufnehmen"
+  if ! VR add "$stage/$T" --no-build 2>&1 | tee /dev/stderr | grep -q "the game decrypted"; then
+    say "$T: Nativs Entschlüsselung scheiterte -- FSELF direkt umwandeln (fself2elf)"
+    W=$ATIV_DUMP/decrypted/$T; rm -rf "$W/app0"; mkdir -p "$W"; cp -r "$stage/$T" "$W/app0"
+    tmp=$(mktemp -d); cp "$W/app0/eboot.bin" "$tmp/"; "$PY" "$N/decrypt/fself2elf.py" "$tmp" "$W/app0" >/dev/null; rm -rf "$tmp"
+    [[ -f $W/app0/eboot.bin.elf ]] || { echo "kein ELF aus eboot.bin"; exit 1; }
+    python3 -I - "$W/app0" "$T" <<'EOF'
+import json, os, struct, sys
+d = open(os.path.join(sys.argv[1], "sce_sys", "param.sfo"), "rb").read(); _, _, ko, do, n = struct.unpack("<4sIIII", d[:20]); v = {}
+for i in range(n):
+    kof, _, ln, _, dof = struct.unpack("<HHIII", d[20 + 16 * i:36 + 16 * i]); v[d[ko + kof:d.index(b"\0", ko + kof)].decode()] = d[do + dof:do + dof + ln]
+s = lambda k: v.get(k, b"").rstrip(b"\0").decode(errors="replace")
+json.dump({"title_id": sys.argv[2], "title": s("TITLE"), "version": s("APP_VER").lstrip("0") or "1.00", "content_id": s("CONTENT_ID"),
+           "category": s("CATEGORY"), "source": "decrypted", "klicensee_source": "none", "selfs_decrypted": 1, "selfs_failed": 0},
+          open(os.path.join(sys.argv[1], "game.json"), "w"), indent=1)
+EOF
+  fi
+else
+  T=$arg
+fi
+W=$ATIV_DUMP/decrypted/$T; O=$W/native; mkdir -p "$O"
+[[ -f $W/analysis/eboot.data.json ]] || { say "$T: import + analyze"; VR import "$T"; VR analyze "$T"; }
+
+mods=$(sed -n 's/^MODULES *= *"\(.*\)"/\1/p' "$ATIV_DUMP/packs/$T/pack.toml" 2>/dev/null || true)
+modelf() { ls "$W/elf/$1.suprx.elf" "$ATIV_DUMP"/firmware/*/os0/us/"$1.suprx.elf" "$ATIV_DUMP"/firmware/*/*/sys/external/"$1.suprx.elf" 2>/dev/null | sort -r | head -1 || true; }
+# A relocatable main program (its link address 0) stays at 0 in Nativ's analysis -- inside the runtime's own range in a
+# 32-bit process. It goes where the console loads it, and where Nativ's module analysis already links it: 0x81000000.
+lo=$(python3 -I -c 'import json,sys; print(min(b["start"] for b in json.load(open(sys.argv[1]))["blocks"]))' "$W/analysis/eboot.data.json")
+if (( lo < 0x10000000 )); then
+  say "$T: verschiebbares Hauptprogramm (bei $(printf '%#x' $lo)) -> 0x81000000"
+  links=(); i=0; for m in $mods; do links+=(--link "$(modelf $m)@$(printf '%#x' $((0x88000000 + 0x1000000 * i)))"); i=$((i+1)); done
+  "$PY" "$N/recompiler/analyze.py" "$W/elf/eboot.bin.elf" "$W/analysis/eboot.data.json" --base 0x81000000 "${links[@]}" | tail -1
+fi
+
+say "$T: Abbilder und Tabelle"
+for m in $mods; do
+  "$PY" "$N/recompiler/mkimage.py" "$W/analysis/$m.data.json" "$O/$m.img" "$(modelf $m)" --module > /dev/null
+done
+"$PY" "$N/recompiler/mkimage.py" "$W/analysis/eboot.data.json" "$O/game.img" "$W/elf/eboot.bin.elf" > /dev/null
+python3 -I "$P/native32/mktable.py" "$W" "$O/native.tbl"
+entry=$(python3 -I -c 'import json,sys; print("%x" % (json.load(open(sys.argv[1]))["functions"]["module_start"] & ~1))' "$W/analysis/eboot.data.json")
+modimgs=$(for m in $mods; do printf '%s.img,' "$m"; done); modimgs=${modimgs%,}
+
+say "$T: aufs Tablet ($TAB:vita/games/$T)"
+G=vita/games/$T
+ssh -o BatchMode=yes "$TAB" "mkdir -p $G/fs/ux0/data $G/fs/app0"
+tar -C "$O" -c . | ssh "$TAB" "tar -C $G -x"
+tar -C "$P/native32/out" -c vita32 | ssh "$TAB" "tar -C $G -x"
+tar -C "$W/app0" -ch --exclude='*.elf' . | ssh "$TAB" "tar -C $G/fs/app0 -x"
+sed -e "s|RECOMP_MODULES=[^ ]*|RECOMP_MODULES=$modimgs|" -e "s|RECOMP_TITLE=[A-Z0-9]*|RECOMP_TITLE=$T|" \
+    -e "s|game.img [0-9a-f]* |game.img $entry |" -e "s|^# osu!octave.*|# $T im direkten Modus (vita-native.sh)|" "$P/native32/start-native.osu.sh" \
+  | ssh "$TAB" "cat > $G/start-native.sh && chmod +x $G/start-native.sh"
+echo "fertig: $TAB:$G/start-native.sh (Einsprung 0x$entry, Module: ${mods:-keine})"
+[[ $run == 1 ]] && ssh "$TAB" "cd $G && ./start-native.sh"
+exit 0

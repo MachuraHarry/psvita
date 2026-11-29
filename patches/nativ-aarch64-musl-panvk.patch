@@ -233,10 +233,10 @@ index 0000000..e9e4c73
 +#endif
 diff --git i/runtime/platform/native_arm32.c w/runtime/platform/native_arm32.c
 new file mode 100644
-index 0000000..5bbca65
+index 0000000..823864c
 --- /dev/null
 +++ w/runtime/platform/native_arm32.c
-@@ -0,0 +1,282 @@
+@@ -0,0 +1,289 @@
 +/* Direct mode (RECOMP_NATIVE, a 32-bit ARM host): the game's and its modules' ARM code runs as it is, on the CPU, instead
 + * of recompiled C. The runtime is the same; this file stands in for what recomp.py generates (recomp_lookup,
 + * recomp_import_name, recomp_is_arm) and bridges the two worlds:
@@ -309,6 +309,13 @@ index 0000000..5bbca65
 +}
 +int recomp_is_arm(uint32_t a) { return bsearch(&a, arm_fns, narm, sizeof *arm_fns, cmp_u32) != 0; }
 +static int in_code(uint32_t a) { for (int i = 0; i < ncode; i++) if (a >= code_lo[i] && a < code_hi[i]) return 1; return 0; }
++
++/* a crash report's words for an address: which image's code (and the import stub it is, if one) or the host's */
++int native_describe_pc(uint32_t pc, char *buf, int n) {
++	const char *imp = recomp_import_name(pc & ~0xfu);
++	if (in_code(pc)) return snprintf(buf, n, "guest code%s%s", imp ? ", stub of " : "", imp ? imp : "");
++	return snprintf(buf, n, "host code");
++}
 +
 +/* ---- the crossings (ARM assembly) ---- */
 +void native_switch(Cpu *c, uint32_t target, uint32_t guest_tp, Crossing *x);
@@ -520,19 +527,20 @@ index 0000000..5bbca65
 +}
 +#endif
 diff --git i/runtime/platform/platform_posix.c w/runtime/platform/platform_posix.c
-index f051b47..f088c1f 100644
+index f051b47..712814d 100644
 --- i/runtime/platform/platform_posix.c
 +++ w/runtime/platform/platform_posix.c
-@@ -13,7 +13,7 @@
+@@ -13,7 +13,8 @@
  #include <sys/mman.h>
  #include <sys/resource.h>
  #if !defined(__ANDROID__)
 -#include <execinfo.h>
-+#include "backtrace_compat.h"   /* (execinfo.h, or its stand-in where the C library has none: musl) */
++#include "backtrace_compat.h"
++#include <ucontext.h>   /* (execinfo.h, or its stand-in where the C library has none: musl) */
  #endif
  
  void *plat_reserve(size_t bytes) {
-@@ -31,9 +31,19 @@ static PlatCrashFn crash_fn;
+@@ -31,11 +32,31 @@ static PlatCrashFn crash_fn;
   * SIGILL, on its own stack (a fault from a blown stack still reports) */
  static void on_signal(int sig, siginfo_t *si, void *uc) {
  	(void)uc;
@@ -552,7 +560,19 @@ index f051b47..f088c1f 100644
 +		}
  		errno = saved;
  	}
++#if defined(RECOMP_NATIVE) && defined(__arm__)
++	{	/* direct mode: where it happened -- the guest's code or the host's (the host backtrace stops at this frame) */
++		extern int native_describe_pc(uint32_t pc, char *buf, int n);
++		const mcontext_t *m = &((ucontext_t *)uc)->uc_mcontext; char w[96];
++		native_describe_pc((uint32_t)m->arm_pc, w, sizeof w);
++		fprintf(stderr, "== native crash: pc %#lx (%s) lr %#lx sp %#lx  r0 %#lx r1 %#lx r2 %#lx r3 %#lx r4 %#lx r12 %#lx  cpsr %#lx\n",
++		        (unsigned long)m->arm_pc, w, (unsigned long)m->arm_lr, (unsigned long)m->arm_sp, (unsigned long)m->arm_r0, (unsigned long)m->arm_r1,
++		        (unsigned long)m->arm_r2, (unsigned long)m->arm_r3, (unsigned long)m->arm_r4, (unsigned long)m->arm_ip, (unsigned long)m->arm_cpsr);
++	}
++#endif
  	if (crash_fn) crash_fn(sig == SIGILL ? "illegal instruction" : sig == SIGBUS ? "bus error" : "segmentation fault", si->si_addr);
+ 	signal(sig, SIG_DFL);   /* the access re-runs on return and takes the default action */
+ }
 diff --git i/runtime/ui/window.c w/runtime/ui/window.c
 index 24f7e93..b524f02 100644
 --- i/runtime/ui/window.c

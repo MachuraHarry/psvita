@@ -233,6 +233,18 @@ selbst: Fenster **18–30 fps** statt 5–10 bei Bewegung. Weitere Tablet-Einste
 `RECOMP_ANISO=1`, `RECOMP_POST_AA=0`, `RECOMP_PRESENT_IDLE_MS=250` (siehe `native32/start-native.osu.sh`).
 Offen: Audio-Aussetzer (~1 alle 3–4 s), weitere Shader-Verschlankung.
 
+### Weitere Spiele im direkten Modus: `native32/vita-native.sh <vpk>`
+
+Ein Befehl, **ohne Rekompilieren** (Nativs Analyse genügt, Sekunden bis 2 Minuten): aufnehmen, Abbilder + Tabelle,
+aufs Tablet, Startskript. Komprimierte FSELFs gehen über `fself2elf`, verschiebbare Hauptprogramme werden nach
+0x81000000 gelegt. Systemdaten (Schriften, `sa0:`) aus Sonys offiziellem „systemdata“-PUP.
+
+| Spiel | Ergebnis |
+|---|---|
+| osu!octave (OSU000001) | läuft: Bild, Ton, Touch, 18–30 fps (GPU-gebunden) |
+| Pingo (GRZB00003) | läuft auf Anhieb, 19–29 fps (CPU-gebunden) |
+| Left Seat (SKYH00001) | stürzt in libgxm ab: braucht `sceSharedFb*`, fehlt in Nativ (libpgf + sa0-Schriften laufen schon) |
+
 Nächste Schritte: Nativs Runtime als armv7 bauen und mit `loader32` zusammenführen (Speicher ohne 4-GB-Reservierung,
 Rückrufe in echten ARM-Code, TLS-Register umschalten, Import-Stubs als direkte Sprünge).
 
