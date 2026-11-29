@@ -121,7 +121,7 @@ index 07b1817..01cfed3 100644
  	if (!guest_lookup(game_entry & ~1u)) { fprintf(stderr, "%#x is not a recompiled function\n", game_entry); return 1; }
  	window_run(game, 0);   /* window.c: on its own thread with a window, or right here headless */
 diff --git i/runtime/gfx/gfx_gpu.c w/runtime/gfx/gfx_gpu.c
-index 6d364ff..e27b669 100644
+index 6d364ff..77bd399 100644
 --- i/runtime/gfx/gfx_gpu.c
 +++ w/runtime/gfx/gfx_gpu.c
 @@ -378,9 +378,16 @@ void *gfx_gpu_create_device(void) {
@@ -142,6 +142,20 @@ index 6d364ff..e27b669 100644
  	}
  #endif
  #ifdef __APPLE__
+@@ -480,7 +487,12 @@ static SDL_GPUShader *make_shader(SpirvModule *m, int is_fragment, int nsmp, int
+ #endif
+ 	} else
+ #endif
+-	{ code = m->words; code_size = 4 * (size_t)m->nwords; fmt = SDL_GPU_SHADERFORMAT_SPIRV; }
++	{ code = m->words; code_size = 4 * (size_t)m->nwords; fmt = SDL_GPU_SHADERFORMAT_SPIRV;
++	  /* RECOMP_SPIRV_DUMP=<dir>: each translated SPIR-V program as <dir>/<n>_<vs|fs>.spv (spirv-dis, spirv-opt --print-all,
++	   * a driver's shader statistics: what the translation costs a GPU) */
++	  static const char *dd = (const char *)-1; if (dd == (const char *)-1) dd = getenv("RECOMP_SPIRV_DUMP");
++	  if (dd && *dd) { static int seq; char p[600]; snprintf(p, sizeof p, "%s/%04d_%s.spv", dd, __atomic_fetch_add(&seq, 1, __ATOMIC_RELAXED), is_fragment ? "fs" : "vs");
++	    FILE *df = fopen(p, "wb"); if (df) { fwrite(code, 1, code_size, df); fclose(df); } } }
+ 	SDL_GPUShaderCreateInfo ci = {0};
+ 	ci.code = code; ci.code_size = code_size; ci.entrypoint = entry; ci.format = fmt;
+ 	ci.stage = is_fragment ? SDL_GPU_SHADERSTAGE_FRAGMENT : SDL_GPU_SHADERSTAGE_VERTEX;
 diff --git i/runtime/gfx/guestwatch.c w/runtime/gfx/guestwatch.c
 index 5c762ff..b250f08 100644
 --- i/runtime/gfx/guestwatch.c
@@ -540,10 +554,24 @@ index f051b47..f088c1f 100644
  	}
  	if (crash_fn) crash_fn(sig == SIGILL ? "illegal instruction" : sig == SIGBUS ? "bus error" : "segmentation fault", si->si_addr);
 diff --git i/runtime/ui/window.c w/runtime/ui/window.c
-index 24f7e93..c1b8d40 100644
+index 24f7e93..b524f02 100644
 --- i/runtime/ui/window.c
 +++ w/runtime/ui/window.c
-@@ -1544,8 +1544,10 @@ void window_run(void *(*fn)(void *), void *arg) {
+@@ -1515,7 +1515,12 @@ void window_run(void *(*fn)(void *), void *arg) {
+ 		if (overlay_game_paused()) { extern void gfx_shader_prep_tick(void); gfx_shader_prep_tick(); }   /* (a paused game doesn't present: the shader warm-up steps on from here, its prep card's too) */
+ 		if (self_paced) {   /* no vsync wait paces this loop: a present once the game has a new frame, else once a refresh (menus, the overlay); spinning presented ~1200 times a second and slowed the game */
+ 			const SDL_DisplayMode *dm = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win));
+-			const uint64_t period = (uint64_t)(1e6 / (dm && dm->refresh_rate > 1 ? dm->refresh_rate : 60.0f));
++			uint64_t period = (uint64_t)(1e6 / (dm && dm->refresh_rate > 1 ? dm->refresh_rate : 60.0f));
++			/* RECOMP_PRESENT_IDLE_MS=n: with no new game frame, present only after n ms (default: every refresh). On a GPU
++			 * the game already fills (a Mali-G71 MP2: 30 game frames a second took 56% of it), re-presenting the same
++			 * frame at the display's rate drew a second full-window frame for every new one */
++			static long idle_us = -1; if (idle_us < 0) { const char *e = getenv("RECOMP_PRESENT_IDLE_MS"); idle_us = e && *e ? atol(e) * 1000 : 0; }
++			if ((uint64_t)idle_us > period) period = (uint64_t)idle_us;
+ 			while (!__atomic_load_n(&gnew, __ATOMIC_ACQUIRE) && !__atomic_load_n(&new_frame, __ATOMIC_ACQUIRE) && now_us() - last_paced_us < period) SDL_DelayPrecise(250000);
+ 			last_paced_us = now_us();
+ 		}
+@@ -1544,8 +1549,10 @@ void window_run(void *(*fn)(void *), void *arg) {
  		 * host's lock itself; see gpulock.h. The pacing is what it was: the acquire's wait finds the
  		 * fence done and blocks only in nextDrawable, for vsync, as before. */
  		static SDL_GPUFence *frame_fence[3]; static int frame_fi;
@@ -554,7 +582,7 @@ index 24f7e93..c1b8d40 100644
  		/* this loop's SDL_GPU calls under the renderer's lock (gfx_dispatch.c), with Vulkan: SDL's Vulkan backend (3.4.16) isn't
  		 * safe against this thread recording and submitting while the renderer creates, records and submits on others. With
  		 * GPU transfers and snapshots on (gfx_gpu.c), which make and copy more each frame, Killzone crashed inside SDL in this
-@@ -1555,7 +1557,9 @@ void window_run(void *(*fn)(void *), void *arg) {
+@@ -1555,7 +1562,9 @@ void window_run(void *(*fn)(void *), void *arg) {
  		extern void gfx_lock_enter(void), gfx_lock_leave(void);
  		static int wlock = -1; if (wlock < 0) { const char *e = getenv("RECOMP_WINDOW_LOCK"), *dv = SDL_GetGPUDeviceDriver(gpu); wlock = e && *e ? *e != '0' : dv && !strcmp(dv, "vulkan"); }
  		if (wlock) gfx_lock_enter();
@@ -564,7 +592,7 @@ index 24f7e93..c1b8d40 100644
  		if (wlock && !self_paced) gfx_lock_leave();   /* (vsync: the acquire waits a refresh, outside the lock) */
  		SDL_GPUTexture *swap = 0;
  		uint32_t ww = 0, wh = 0;
-@@ -1643,9 +1647,25 @@ void window_run(void *(*fn)(void *), void *arg) {
+@@ -1643,9 +1652,25 @@ void window_run(void *(*fn)(void *), void *arg) {
  			if (rear_in_play) { float x0, y0, x1, y1; touch_to_point(0, REAR_Y0, &x0, &y0); touch_to_point(1920, REAR_Y1 + 1, &x1, &y1); rear[0] = x0; rear[1] = y0; rear[2] = x1 - x0; rear[3] = y1 - y0; }
  			overlay_marks(cmd, swap, ww, wh, dt, mk, nm, rear);
  		}

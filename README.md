@@ -226,6 +226,13 @@ scripts/setup-armv7-mesa.sh --deploy      # Mesa PanVK 26.3.1 + SDL 3.4.16 für 
 Panfrost-fdinfo, braucht `profiling=1` als root), `RECOMP_WINDOW_PROF=1` (Zeit pro Abschnitt der Fensterschleife),
 `RECOMP_METRICS=1`.
 
+**Mali-Leistungszähler** (`panquick` aus Mesa, `unstable_ioctls=Y` als root): GPU 97 % aktiv, ALU-Auslastung
+~89 % je Kern, 11 Takte pro Pixel, Speicherbus unkritisch. Ursache: Nativs USSE→SPIR-V-Übersetzung bildet die
+F32→F16-Rundung der Vita bitgenau nach (~25 Befehle pro Wert, je Pixel). Mit `RECOMP_GPU_F16=native` rundet die GPU
+selbst: Fenster **18–30 fps** statt 5–10 bei Bewegung. Weitere Tablet-Einstellungen: `PANVK_DEBUG=linear`,
+`RECOMP_ANISO=1`, `RECOMP_POST_AA=0`, `RECOMP_PRESENT_IDLE_MS=250` (siehe `native32/start-native.osu.sh`).
+Offen: Audio-Aussetzer (~1 alle 3–4 s), weitere Shader-Verschlankung.
+
 Nächste Schritte: Nativs Runtime als armv7 bauen und mit `loader32` zusammenführen (Speicher ohne 4-GB-Reservierung,
 Rückrufe in echten ARM-Code, TLS-Register umschalten, Import-Stubs als direkte Sprünge).
 
