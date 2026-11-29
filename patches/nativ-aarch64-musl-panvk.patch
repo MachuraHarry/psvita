@@ -705,7 +705,7 @@ index 0000000..af7efca
 +	o = vec4(texture(t, u.c.xy + p * u.c.zw).rgb, 1.0);
 +}
 diff --git i/runtime/gfx/usse_spirv.c w/runtime/gfx/usse_spirv.c
-index 0c487e9..c9319f2 100644
+index 0c487e9..1f31711 100644
 --- i/runtime/gfx/usse_spirv.c
 +++ w/runtime/gfx/usse_spirv.c
 @@ -103,6 +103,16 @@
@@ -818,6 +818,36 @@ index 0c487e9..c9319f2 100644
  }
  /* a sample of `slot` at `coord` with the level of detail the hardware would use: the bound texture's LOD bias
   * (UsseDrawUniforms.lod_bias, member 6 -- per draw like the sRGB masks, so read at run time) on top of the SMP's lod
+@@ -1959,6 +2010,9 @@
+ static uint32_t vf_norm_u(Gen *g, uint32_t x, int k) {
+ 	Spv *s = &g->s; uint32_t tu = t_uint(s), tb = t_bool(s);
+ 	uint32_t N = (1u << k) - 1;
++	if (f16_mode() == 2)   /* native (the GPU's own rounding accepted, a Vulkan GPU): the division, within an ulp of the expansion
++	                        * below -- ~15 integer operations a component in every vertex shader's fetch on the Mali-G71 (2026-11-29) */
++		return result1(s, &s->func, SpvOpBitcast, tu, fop2(s, SpvOpFDiv, result1(s, &s->func, SpvOpConvertUToF, t_float(s), x), c_float(s, (float)N)));
+ 	uint32_t msb = nid(s); INS(&s->func, SpvOpExtInst, tu, msb, s->glsl_ext, 75 /*FindUMsb*/, x);
+ 	uint32_t is0 = result2(s, &s->func, SpvOpIEqual, tb, x, c_uint(s, 0));
+ 	msb = result3(s, &s->func, SpvOpSelect, tu, is0, c_uint(s, 0), msb);   /* (FindUMsb(0) is -1: keep every shift below in range) */
+@@ -1993,6 +2047,9 @@
+  * and NaN: sign | 0x7f800000 | man << 13, as half_to_float. */
+ static uint32_t vf_half_to_float(Gen *g, uint32_t h) {
+ 	Spv *s = &g->s; uint32_t tu = t_uint(s), tb = t_bool(s);
++	if (f16_mode() == 2)   /* native: the GPU's own widening -- exact for every half, as the integer form below; ~25 integer
++	                        * operations a component less in each vertex shader (Need for Speed Most Wanted, Mali-G71, 2026-11-29) */
++		return composite_extract1(s, t_float(s), result3(s, &s->func, SpvOpExtInst, t_vec(s, t_float(s), 2), s->glsl_ext, 62 /*UnpackHalf2x16*/, h), 0);
+ 	uint32_t sign = uop2(s, SpvOpShiftLeftLogical, uop2(s, SpvOpBitwiseAnd, h, c_uint(s, 0x8000)), c_uint(s, 16));
+ 	uint32_t exp10 = result3(s, &s->func, SpvOpBitFieldUExtract, tu, h, c_uint(s, 10), c_uint(s, 5));
+ 	uint32_t man = uop2(s, SpvOpBitwiseAnd, h, c_uint(s, 0x3ff));
+@@ -2109,7 +2166,8 @@
+ 		else for (int k = 0; k < a->dcomps; k += 2) {   /* F16 lanes, or'd into the word like the packer's |= (the array starts zeroed) */
+ 			uint32_t h[2];
+ 			for (int j = 0; j < 2 && k + j < a->dcomps; j++) {
+-				if (a->fmt == 8 && k + j < a->comps) {   /* an F16 attribute into an F16 slot: float_to_half(half_to_float(h)) is h itself for every zero, denormal, normal and infinite half, and
++				if (a->fmt == 8 && k + j < a->comps && f16_mode() == 2) h[j] = raw[k + j];   /* (native: the half as it is, its NaN payload included) */
++				else if (a->fmt == 8 && k + j < a->comps) {   /* an F16 attribute into an F16 slot: float_to_half(half_to_float(h)) is h itself for every zero, denormal, normal and infinite half, and
+ 					                                      * a quiet NaN with the sign for a NaN -- the round trip's one change, selected here instead of the ~40 ops of the two conversions */
+ 					uint32_t isnan = result2(s, &s->func, SpvOpLogicalAnd, t_bool(s), result2(s, &s->func, SpvOpIEqual, t_bool(s), uop2(s, SpvOpBitwiseAnd, raw[k + j], c_uint(s, 0x7C00)), c_uint(s, 0x7C00)),
+ 					                                                                   result2(s, &s->func, SpvOpINotEqual, t_bool(s), uop2(s, SpvOpBitwiseAnd, raw[k + j], c_uint(s, 0x3FF)), c_uint(s, 0)));
 diff --git i/runtime/gfx/vk_shaders.h w/runtime/gfx/vk_shaders.h
 index 86fca1d..6080b37 100644
 --- i/runtime/gfx/vk_shaders.h
