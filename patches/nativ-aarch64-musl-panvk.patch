@@ -121,7 +121,7 @@ index 07b1817..01cfed3 100644
  	if (!guest_lookup(game_entry & ~1u)) { fprintf(stderr, "%#x is not a recompiled function\n", game_entry); return 1; }
  	window_run(game, 0);   /* window.c: on its own thread with a window, or right here headless */
 diff --git i/runtime/gfx/gfx_gpu.c w/runtime/gfx/gfx_gpu.c
-index 6d364ff..77bd399 100644
+index 6d364ff..b973d22 100644
 --- i/runtime/gfx/gfx_gpu.c
 +++ w/runtime/gfx/gfx_gpu.c
 @@ -378,9 +378,16 @@ void *gfx_gpu_create_device(void) {
@@ -156,6 +156,51 @@ index 6d364ff..77bd399 100644
  	SDL_GPUShaderCreateInfo ci = {0};
  	ci.code = code; ci.code_size = code_size; ci.entrypoint = entry; ci.format = fmt;
  	ci.stage = is_fragment ? SDL_GPU_SHADERSTAGE_FRAGMENT : SDL_GPU_SHADERSTAGE_VERTEX;
+@@ -2100,6 +2112,7 @@ static void textures_invalidate(uint32_t lo, uint32_t hi);
+  * this memory in another format or layout, present and RECOMP_SHOT all see the real bytes) */
+ static const char *sync_why = "";   /* for the trace: what asked for this download */
+ static void target_download_to_guest(TargetEntry *e) {
++	void *const caller = __builtin_return_address(0);   /* (the hitch line names who asked: sync_why is set only by some callers) */
+ 	if (trace_sync()) fprintf(stderr, "gpu trace: download target %#x to guest %s (after %u gpu + %u software draws)\n", e->addr, sync_why, n_gpu_draws, n_fallback);
+ 	uint64_t tdl0 = us_now(); n_tgt_downloads++;
+ 	uint32_t npx = e->width * e->height;
+@@ -2115,7 +2128,7 @@ static void target_download_to_guest(TargetEntry *e) {
+ 		e->gpu_dirty = 0; box_none(e);
+ 		textures_invalidate(e->addr, e->addr + gbytes);
+ 		t_tgt_download += us_now() - tdl0;
+-		if (hitch_log() && us_now() - tdl0 > 1000) fprintf(stderr, "    gpu hitch: target %#x %ux%u downloaded to guest memory %s in %.2f ms\n", e->addr, e->width, e->height, sync_why, (us_now() - tdl0) / 1e3);
++		if (hitch_log() && us_now() - tdl0 > 1000) fprintf(stderr, "    gpu hitch: target %#x %ux%u downloaded to guest memory %s in %.2f ms (caller %p)\n", e->addr, e->width, e->height, sync_why, (us_now() - tdl0) / 1e3, caller);
+ 		return;
+ 	}
+ 	float *f = malloc(16u * npx); target_download_floats(e, f);
+@@ -2138,7 +2151,7 @@ static void target_download_to_guest(TargetEntry *e) {
+ 	e->gpu_dirty = 0; box_none(e);
+ 	textures_invalidate(e->addr, e->addr + gbytes);
+ 	t_tgt_download += us_now() - tdl0;
+-	if (hitch_log() && us_now() - tdl0 > 1000) fprintf(stderr, "    gpu hitch: target %#x %ux%u downloaded to guest memory %s in %.2f ms\n", e->addr, e->width, e->height, sync_why, (us_now() - tdl0) / 1e3);
++	if (hitch_log() && us_now() - tdl0 > 1000) fprintf(stderr, "    gpu hitch: target %#x %ux%u downloaded to guest memory %s in %.2f ms (caller %p)\n", e->addr, e->width, e->height, sync_why, (us_now() - tdl0) / 1e3, caller);
+ }
+ 
+ /* ---------------------------------------------------------------- pipelines */
+@@ -6827,6 +6840,18 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
+ 		if (srgb_copy < 0) { extern int post_srgb_raw_ready(SDL_GPUDevice *); const char *dv = SDL_GetGPUDeviceDriver(gpu());
+ 			srgb_copy = getenv("RECOMP_GPU_SRGB_PRESENT_SYNC") ? 0 : (dv && !strcmp(dv, "vulkan")) || post_srgb_raw_ready(gpu()); }
+ 		const int via_gpu = e->gpu_dirty && !gfx_soft_shot_due() && format == 0 && window_active() && !no_gpu_present && (e->kind != TK_U8S || srgb_copy);
++		{	/* why a frame took the guest-memory path (once per reason): that path waits for the GPU and copies every frame */
++			static unsigned said;
++			const unsigned why = (!e->gpu_dirty) | (gfx_soft_shot_due() ? 2 : 0) | (format != 0 ? 4 : 0) | (!window_active() ? 8 : 0) | (no_gpu_present ? 16 : 0) | (e->kind == TK_U8S && !srgb_copy ? 32 : 0);
++			static unsigned long nguest; if (!via_gpu) nguest++;
++			if (!via_gpu && why && (!(said & why) || nguest % 120 == 0)) { said |= why; fprintf(stderr, "    gpu: frame %#x presents through guest memory:%s%s%s%s%s%s (format %#x kind %d)\n", base,
++				why & 1 ? " not GPU-drawn" : "", why & 2 ? " a shot is due" : "", why & 4 ? " display format not A8B8G8R8" : "", why & 8 ? " no window" : "",
++				why & 16 ? " GPU present off" : "", why & 32 ? " sRGB without a raw copy" : "", format, e->kind);
++			  fprintf(stderr, "      display %ux%u pitch %u; targets over it:", width, height, pitch);
++			  for (int i = 0; i < ntargets; i++) { TargetEntry *x = &targets[i]; if (x->color && x->addr < base + pitch * height * 4 && x->addr + x->width * x->height * 4 > base)
++				fprintf(stderr, " [%#x %ux%u type %d kind %d fmt %#x%s]", x->addr, x->width, x->height, x->type, x->kind, x->format, x->gpu_dirty ? " dirty" : ""); }
++			  fprintf(stderr, "\n"); }
++		}
+ 		hist_record(base, e, TSX(e, width), TSY(e, height), via_gpu);
+ 		{ const int m = __atomic_exchange_n(&hist_save_mark, 0, __ATOMIC_ACQ_REL); if (m) hist_save(m); }
+ 		{ static long at = -2; if (at == -2) { const char *v = getenv("RECOMP_FRAME_HISTORY_SAVE_AT"); at = v ? atol(v) : -1; }   /* RECOMP_FRAME_HISTORY_SAVE_AT=frame: F5's save without a window (tests) */
 diff --git i/runtime/gfx/guestwatch.c w/runtime/gfx/guestwatch.c
 index 5c762ff..b250f08 100644
 --- i/runtime/gfx/guestwatch.c
@@ -181,6 +226,25 @@ index 5c762ff..b250f08 100644
  	size_t ps = plat_page_size();
  	if (ps < 4096 || (ps & (ps - 1)) || ((uintptr_t)recomp_mem & (uintptr_t)(ps - 1))) return;
  	shift = __builtin_ctzll((unsigned long long)ps);
+diff --git i/runtime/gfx/gxm_sony.c w/runtime/gfx/gxm_sony.c
+index ec2c905..592ec18 100644
+--- i/runtime/gfx/gxm_sony.c
++++ w/runtime/gfx/gxm_sony.c
+@@ -632,7 +632,13 @@ static int finish_check(const char *when) {   /* its four words: logged, the sho
+ 	return short_of != 0;
+ }
+ static void o_finish(Cpu *c) {
+-	gfx_sync_to_guest(); extern void gfx_vis_settle(void); gfx_vis_settle();
++	/* RECOMP_GXM_FINISH_LAZY=1: no download of every render target here. vita2d-style homebrew calls Finish once a frame
++	 * and never reads its targets: the full sync cost Pingo two 15-17 ms downloads a frame on a Mali-G71 (20 fps instead
++	 * of 60). A target the game does read is still caught by the read watch (gfx_gpu.c), read back after each scene from
++	 * its first read on -- that first read alone sees guest memory as it was. */
++	static int lazy = -1; if (lazy < 0) { const char *e = getenv("RECOMP_GXM_FINISH_LAZY"); lazy = e && *e == '1'; }
++	if (!lazy) gfx_sync_to_guest();
++	extern void gfx_vis_settle(void); gfx_vis_settle();
+ 	finish_ctx = A0; finish_scenes = nscenes; finish_n++;
+ 	if (finish_ctx) finish_check("at its call, waits for");
+ }
 diff --git i/runtime/platform/backtrace_compat.h w/runtime/platform/backtrace_compat.h
 new file mode 100644
 index 0000000..e9e4c73
