@@ -220,6 +220,12 @@ scripts/setup-armv7-mesa.sh --deploy      # Mesa PanVK 26.3.1 + SDL 3.4.16 für 
 | PanVK 26.3.1 armv7 | **Mali-G71 MC2, Vulkan 1.3**, 162 Extensions, `fragmentStoresAndAtomics` ja (25.2.7/64 Bit: Vulkan 1.0) |
 | gpuprobe 32 Bit | SDL3-GPU-Dreieck, 60 fps |
 
+**Leistung (osu!octave):** Engpass war die Fragment-Engine der G71 (92 % ausgelastet, Fenster 3–7 fps), obwohl nur
+1 Render-Pass mit ~30 Draws pro Frame. Ursache: PanVKs verschränktes Mali-Kachellayout für Bilder. Mit
+`PANVK_DEBUG=linear` läuft das Fenster mit **60 fps**. Messwerkzeuge: `native32/gpumess.sh` (GPU-Engine-Zeit über
+Panfrost-fdinfo, braucht `profiling=1` als root), `RECOMP_WINDOW_PROF=1` (Zeit pro Abschnitt der Fensterschleife),
+`RECOMP_METRICS=1`.
+
 Nächste Schritte: Nativs Runtime als armv7 bauen und mit `loader32` zusammenführen (Speicher ohne 4-GB-Reservierung,
 Rückrufe in echten ARM-Code, TLS-Register umschalten, Import-Stubs als direkte Sprünge).
 

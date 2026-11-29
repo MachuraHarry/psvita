@@ -76,7 +76,7 @@ index 3c64695..bf8c97a 100644
  	{"sceKernelGetStdin", h_stdin}, {"sceKernelGetStdout", h_stdout}, {"sceKernelGetStderr", h_stderr},
  	{"sceKernelCreateSema", h_create_sema}, {"sceKernelCreateSema_16XX", h_create_sema},
 diff --git i/runtime/core/main.c w/runtime/core/main.c
-index 07b1817..26eb466 100644
+index 07b1817..01cfed3 100644
 --- i/runtime/core/main.c
 +++ w/runtime/core/main.c
 @@ -590,7 +590,7 @@ void recomp_unimplemented(Cpu *c, uint32_t addr) {
@@ -88,7 +88,17 @@ index 07b1817..26eb466 100644
  #include <stdatomic.h>
  /* (where the compiler kept a helper out of line -- NANCHK, FZF, RSQRTS_F32 -- the recompiled function is a frame or two
   * further up: frame pointers are always kept on arm64 Apple and Linux) */
-@@ -901,13 +901,21 @@ int main(int argc, char **argv) {
+@@ -678,6 +678,9 @@ static void load_image(const char *path) {
+ 	for (uint32_t i = 0; i < n; i++) {
+ 		uint32_t h[3];
+ 		if (fread(h, 4, 3, f) != 3) { fprintf(stderr, "%s: truncated\n", path); exit(1); }
++#ifdef RECOMP_NATIVE
++		{ extern void native_map_block(uint32_t a, uint32_t size); native_map_block(h[0], h[1]); }
++#endif
+ 		if (h[2] && fread(G(h[0]), 1, h[1], f) != h[1]) { fprintf(stderr, "%s: truncated\n", path); exit(1); }
+ 		fprintf(stderr, "loaded %#010x %#9x%s\n", h[0], h[1], h[2] ? "" : " (zero)");
+ 		if (nseg < 64) { seg_lo[nseg] = h[0]; seg_hi[nseg] = h[0] + h[1]; nseg++; }
+@@ -901,13 +904,21 @@ int main(int argc, char **argv) {
  	if (argc > 3) budget = strtoull(argv[3], 0, 0);
  	if (getenv("RECOMP_LOG")) nlog = strtoull(getenv("RECOMP_LOG"), 0, 0);
  	if (getenv("RECOMP_LOG_FROM")) log_from = strtoull(getenv("RECOMP_LOG_FROM"), 0, 0);   /* and every call from #n on */
@@ -132,6 +142,31 @@ index 6d364ff..e27b669 100644
  	}
  #endif
  #ifdef __APPLE__
+diff --git i/runtime/gfx/guestwatch.c w/runtime/gfx/guestwatch.c
+index 5c762ff..b250f08 100644
+--- i/runtime/gfx/guestwatch.c
++++ w/runtime/gfx/guestwatch.c
+@@ -62,7 +62,7 @@ static void stamp(uint32_t p0, uint32_t p1) {
+ 
+ static int on_fault(void *addr) {   /* platform.h's write-fault hook */
+ 	uint8_t *a = (uint8_t *)addr;
+-	if (npages && a >= recomp_mem && a < recomp_mem + (1ull << 32)) {
++	if (npages && (uint64_t)((uintptr_t)a - (uintptr_t)recomp_mem) < (1ull << 32)) {   /* (as an offset: recomp_mem is 0 in direct mode) */
+ 		uint32_t p = (uint32_t)((uint64_t)(a - recomp_mem) >> shift);
+ 		lock();
+ 		uint8_t s = prot[p];
+@@ -78,7 +78,11 @@ static int on_fault(void *addr) {   /* platform.h's write-fault hook */
+ }
+ 
+ static void setup(void) {
++#ifdef RECOMP_NATIVE   /* (direct mode: guest addresses are host addresses, recomp_mem is 0 by design) */
++	if (getenv("RECOMP_GPU_NO_TEX_WATCH")) return;
++#else
+ 	if (getenv("RECOMP_GPU_NO_TEX_WATCH") || !recomp_mem) return;
++#endif
+ 	size_t ps = plat_page_size();
+ 	if (ps < 4096 || (ps & (ps - 1)) || ((uintptr_t)recomp_mem & (uintptr_t)(ps - 1))) return;
+ 	shift = __builtin_ctzll((unsigned long long)ps);
 diff --git i/runtime/platform/backtrace_compat.h w/runtime/platform/backtrace_compat.h
 new file mode 100644
 index 0000000..e9e4c73
@@ -184,10 +219,10 @@ index 0000000..e9e4c73
 +#endif
 diff --git i/runtime/platform/native_arm32.c w/runtime/platform/native_arm32.c
 new file mode 100644
-index 0000000..7f261de
+index 0000000..5bbca65
 --- /dev/null
 +++ w/runtime/platform/native_arm32.c
-@@ -0,0 +1,235 @@
+@@ -0,0 +1,282 @@
 +/* Direct mode (RECOMP_NATIVE, a 32-bit ARM host): the game's and its modules' ARM code runs as it is, on the CPU, instead
 + * of recompiled C. The runtime is the same; this file stands in for what recomp.py generates (recomp_lookup,
 + * recomp_import_name, recomp_is_arm) and bridges the two worlds:
@@ -204,6 +239,7 @@ index 0000000..7f261de
 + * The table (native32/mktable.py, RECOMP_NATIVE_TABLE, default native.tbl): import stubs, ARM functions, code ranges. */
 +#if defined(RECOMP_NATIVE) && defined(__arm__)
 +#define _GNU_SOURCE
++#include <errno.h>
 +#include <pthread.h>
 +#include <stddef.h>
 +#include <stdint.h>
@@ -211,6 +247,7 @@ index 0000000..7f261de
 +#include <stdlib.h>
 +#include <string.h>
 +#include <sys/mman.h>
++#include <unistd.h>
 +#include "rt.h"
 +
 +uint8_t *recomp_mem_native_base(void);
@@ -220,7 +257,7 @@ index 0000000..7f261de
 +/* the Cpu layout the assembly below relies on */
 +_Static_assert(offsetof(Cpu, r) == 0 && offsetof(Cpu, vfp) == 88 && offsetof(Cpu, fpscr) == 344 && sizeof(Cpu) == 352, "Cpu layout");
 +
-+typedef struct { uint32_t host_sp, host_tp, host_fpscr; } Crossing;   /* offsets 0, 4, 8: used by the assembly */
++typedef struct { uint32_t host_sp, host_tp, host_fpscr, guest_tp; } Crossing;   /* offsets 0, 4, 8, 12: used by the assembly */
 +static __thread Crossing crossing;
 +
 +/* ---- the table ---- */
@@ -279,6 +316,7 @@ index 0000000..7f261de
 +	"	mov r4, r0\n"
 +	"	mov r5, r1\n"
 +	"	mcr p15, 0, r3, c13, c0, 2\n"       /* TPIDRURW = x: native_import_entry finds the crossing through it */
++	"	str r2, [r3, #12]\n"                /* x->guest_tp: a signal handler tells guest from host by it */
 +	"	mov r0, r2\n"
 +	"	movw r7, #5\n movt r7, #0xf\n svc #0\n"   /* set_tls(guest_tp): TPIDRURO for the guest */
 +	"	ldr r0, [r4, #344]\n vmsr fpscr, r0\n"
@@ -328,6 +366,7 @@ index 0000000..7f261de
 +	"	movw r7, #5\n movt r7, #0xf\n svc #0\n"   /* set_tls(host_tp) */
 +	"	mov r0, r4\n mov r1, r5\n"
 +	"	bl native_import_c\n"               /* -> the guest's thread pointer now (the call may have changed it) */
++	"	mrc p15, 0, r6, c13, c0, 2\n str r0, [r6, #12]\n"
 +	"	movw r7, #5\n movt r7, #0xf\n svc #0\n"   /* set_tls(guest) */
 +	"	mrc p15, 0, r6, c13, c0, 2\n"
 +	"	ldr r1, [r4, #344]\n vmsr fpscr, r1\n"
@@ -337,6 +376,24 @@ index 0000000..7f261de
 +	"	bx lr\n"
 +	".size native_import_entry, .-native_import_entry\n"
 +);
++
++/* A signal can arrive while guest code runs (guestwatch's write faults on texture pages above all): TPIDRURO is then the
++ * guest's thread pointer, and the handler's C library (errno, locks) would use guest memory as its own. platform_posix's
++ * handler calls this first, before anything touches thread-local storage: registers and a system call only. A host
++ * thread that never ran guest code may have inherited another thread's TPIDRURW: its TPIDRURO is not that one's guest_tp. */
++static inline void raw_set_tls(uint32_t v) {
++	register uint32_t r0 __asm__("r0") = v; register uint32_t r7 __asm__("r7") = 0xf0005;
++	__asm__ volatile("svc #0" : "+r"(r0) : "r"(r7) : "memory");
++}
++uint32_t native_signal_enter(void) {
++	Crossing *x; uint32_t cur;
++	__asm__ volatile("mrc p15, 0, %0, c13, c0, 2" : "=r"(x));
++	__asm__ volatile("mrc p15, 0, %0, c13, c0, 3" : "=r"(cur));
++	if (!x || cur != x->guest_tp || cur == x->host_tp) return 0;
++	raw_set_tls(x->host_tp);
++	return cur;   /* the guest's, put back by native_signal_leave */
++}
++void native_signal_leave(uint32_t guest_tp) { if (guest_tp) raw_set_tls(guest_tp); }
 +
 +/* guest setjmp/longjmp on the guest's own buffer: the guest stack is real, so a longjmp just restores registers (the
 + * import's return then lands after the setjmp). Layout: r4-r11, sp, lr, d8-d15, fpscr. */
@@ -402,10 +459,35 @@ index 0000000..7f261de
 +	void *p = mmap((void *)(uintptr_t)lo, size, prot, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_NORESERVE, -1, 0);
 +	if (p == MAP_FAILED) { fprintf(stderr, "native: can't map %s at %#x (+%#x): %m\n", what, lo, size); exit(1); }
 +}
++/* The imported-variable slots sit at 0xfff00000 and up (analyze.py's var bases), where a 32-bit process's stack can
++ * start: its top is placed at random below 0xffff0000. A stack ending above 0xfff00000 (or growing into it) would collide,
++ * so the process starts itself again until its stack lies below -- a few milliseconds, about one start in eight. */
++static void stack_below_slots(void) {
++	FILE *f = fopen("/proc/self/maps", "r"); char l[256]; unsigned lo = 0, hi = 0;
++	while (f && fgets(l, sizeof l, f)) if (strstr(l, "[stack]")) sscanf(l, "%x-%x", &lo, &hi);
++	if (f) fclose(f);
++	if (!hi || hi <= 0xfff00000u) return;
++	const char *n = getenv("RECOMP_NATIVE_REEXEC"); int tries = n ? atoi(n) : 0;
++	if (tries >= 20) { fprintf(stderr, "native: the stack (%#x-%#x) keeps landing on the variable slots\n", lo, hi); exit(1); }
++	char buf[16]; snprintf(buf, sizeof buf, "%d", tries + 1); setenv("RECOMP_NATIVE_REEXEC", buf, 1);
++	static char cmd[65536], *argv[512]; FILE *c = fopen("/proc/self/cmdline", "rb");
++	size_t len = c ? fread(cmd, 1, sizeof cmd - 1, c) : 0; if (c) fclose(c);
++	int argc = 0; for (size_t i = 0; i < len && argc < 511; i += strlen(cmd + i) + 1) argv[argc++] = cmd + i;
++	argv[argc] = 0;
++	execv("/proc/self/exe", argv);
++	perror("native: re-exec"); exit(1);
++}
++/* a block of an image outside the ranges mapped below (the variable slots): mapped as it is loaded (main.c load_image) */
++void native_map_block(uint32_t a, uint32_t size) {
++	if (a >= 0x10000000u && a + size <= 0xa0000000u) return;
++	uint32_t lo = a & ~0xfffu, hi = (a + size + 0xfff) & ~0xfffu;
++	void *p = mmap((void *)(uintptr_t)lo, hi - lo, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
++	if (p == MAP_FAILED && errno != EEXIST) { fprintf(stderr, "native: can't map the block at %#x (+%#x): %m\n", a, size); exit(1); }
++}
 +uint8_t *native_mem_init(void) {
++	stack_below_slots();
 +	map_fixed(0x10000000u, 0x70000000u, PROT_READ | PROT_WRITE, "the guest heap");
 +	map_fixed(0x81000000u, 0x1f000000u, PROT_READ | PROT_WRITE | PROT_EXEC, "the guest images");
-+	map_fixed(0xfff00000u, 0x00090000u, PROT_READ | PROT_WRITE, "the imported-variable slots");
 +	thunk_mem = mmap(0, THUNKS * 16, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 +	if (thunk_mem == MAP_FAILED) { perror("native: thunks"); exit(1); }
 +	load_table();
@@ -424,7 +506,7 @@ index 0000000..7f261de
 +}
 +#endif
 diff --git i/runtime/platform/platform_posix.c w/runtime/platform/platform_posix.c
-index f051b47..4a57254 100644
+index f051b47..f088c1f 100644
 --- i/runtime/platform/platform_posix.c
 +++ w/runtime/platform/platform_posix.c
 @@ -13,7 +13,7 @@
@@ -436,3 +518,75 @@ index f051b47..4a57254 100644
  #endif
  
  void *plat_reserve(size_t bytes) {
+@@ -31,9 +31,19 @@ static PlatCrashFn crash_fn;
+  * SIGILL, on its own stack (a fault from a blown stack still reports) */
+ static void on_signal(int sig, siginfo_t *si, void *uc) {
+ 	(void)uc;
++#ifdef RECOMP_NATIVE   /* (direct mode: the host's thread pointer back first, if guest code was running) */
++	extern uint32_t native_signal_enter(void); extern void native_signal_leave(uint32_t);
++	const uint32_t guest_tp = native_signal_enter();
++#endif
+ 	if (sig != SIGILL) {
+ 		int saved = errno;
+-		for (int i = nhooks - 1; i >= 0; i--) if (hooks[i](si->si_addr)) { errno = saved; return; }   /* the access runs again */
++		for (int i = nhooks - 1; i >= 0; i--) if (hooks[i](si->si_addr)) {   /* the access runs again */
++			errno = saved;
++#ifdef RECOMP_NATIVE
++			native_signal_leave(guest_tp);
++#endif
++			return;
++		}
+ 		errno = saved;
+ 	}
+ 	if (crash_fn) crash_fn(sig == SIGILL ? "illegal instruction" : sig == SIGBUS ? "bus error" : "segmentation fault", si->si_addr);
+diff --git i/runtime/ui/window.c w/runtime/ui/window.c
+index 24f7e93..c1b8d40 100644
+--- i/runtime/ui/window.c
++++ w/runtime/ui/window.c
+@@ -1544,8 +1544,10 @@ void window_run(void *(*fn)(void *), void *arg) {
+ 		 * host's lock itself; see gpulock.h. The pacing is what it was: the acquire's wait finds the
+ 		 * fence done and blocks only in nextDrawable, for vsync, as before. */
+ 		static SDL_GPUFence *frame_fence[3]; static int frame_fi;
++		uint64_t tp_f0 = now_us();
+ 		{ int k = (frame_fi + 3 - frames_in_flight) % 3;   /* the submit SDL's acquire will look at: frames_in_flight back */
+ 		  if (frame_fence[k]) { SDL_WaitForGPUFences(gpu, true, &frame_fence[k], 1); SDL_ReleaseGPUFence(gpu, frame_fence[k]); frame_fence[k] = 0; } }
++		uint64_t tp_f1 = now_us();
+ 		/* this loop's SDL_GPU calls under the renderer's lock (gfx_dispatch.c), with Vulkan: SDL's Vulkan backend (3.4.16) isn't
+ 		 * safe against this thread recording and submitting while the renderer creates, records and submits on others. With
+ 		 * GPU transfers and snapshots on (gfx_gpu.c), which make and copy more each frame, Killzone crashed inside SDL in this
+@@ -1555,7 +1557,9 @@ void window_run(void *(*fn)(void *), void *arg) {
+ 		extern void gfx_lock_enter(void), gfx_lock_leave(void);
+ 		static int wlock = -1; if (wlock < 0) { const char *e = getenv("RECOMP_WINDOW_LOCK"), *dv = SDL_GetGPUDeviceDriver(gpu); wlock = e && *e ? *e != '0' : dv && !strcmp(dv, "vulkan"); }
+ 		if (wlock) gfx_lock_enter();
++		uint64_t tp_l1 = now_us();
+ 		gpu_sweep(gpu);
++		uint64_t tp_s1 = now_us();
+ 		if (wlock && !self_paced) gfx_lock_leave();   /* (vsync: the acquire waits a refresh, outside the lock) */
+ 		SDL_GPUTexture *swap = 0;
+ 		uint32_t ww = 0, wh = 0;
+@@ -1643,9 +1647,25 @@ void window_run(void *(*fn)(void *), void *arg) {
+ 			if (rear_in_play) { float x0, y0, x1, y1; touch_to_point(0, REAR_Y0, &x0, &y0); touch_to_point(1920, REAR_Y1 + 1, &x1, &y1); rear[0] = x0; rear[1] = y0; rear[2] = x1 - x0; rear[3] = y1 - y0; }
+ 			overlay_marks(cmd, swap, ww, wh, dt, mk, nm, rear);
+ 		}
++		uint64_t tp_r1 = now_us();
+ 		frame_fence[frame_fi] = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd); frame_fi = (frame_fi + 1) % 3;   /* vsync via the swapchain paces this loop; the fence is for the poll above, frames_in_flight on */
+ 		if (wlock) gfx_lock_leave();
+ 		uint64_t t_blit3 = now_us();
++		{	/* RECOMP_WINDOW_PROF=1: where this loop's time goes, averaged over 2 s (acquire cmd, fence wait, lock, sweep,
++			 * swapchain acquire, recording, submit) */
++			static int on = -1; if (on < 0) on = getenv("RECOMP_WINDOW_PROF") != 0;
++			static uint64_t acc[7], n, t0;
++			if (on) {
++				uint64_t d[7] = { t_blit1 - t_blit0, tp_f1 - tp_f0, tp_l1 - tp_f1, tp_s1 - tp_l1, t_blit2 - tp_s1, tp_r1 - t_blit2, t_blit3 - tp_r1 };
++				for (int i = 0; i < 7; i++) acc[i] += d[i];
++				if (!t0) t0 = t_blit3;
++				if (++n && t_blit3 - t0 > 2000000) {
++					fprintf(stderr, "    window prof: %.1f loops/s  cmd %.2f  fence %.2f  lock %.2f  sweep %.2f  acquire %.2f  record %.2f  submit %.2f ms\n",
++					        n * 1e6 / (double)(t_blit3 - t0), acc[0] / 1e3 / n, acc[1] / 1e3 / n, acc[2] / 1e3 / n, acc[3] / 1e3 / n, acc[4] / 1e3 / n, acc[5] / 1e3 / n, acc[6] / 1e3 / n);
++					memset(acc, 0, sizeof acc); n = 0; t0 = t_blit3;
++				}
++			}
++		}
+ 		{	/* each newly shown GPU frame: the flip -> submit time, plus the compositor and scan-out estimate,
+ 			 * into the automatic A/V sync's picture term (av_video_ms); RECOMP_LATENCY_LOG=1 prints the
+ 			 * terms once a second */
