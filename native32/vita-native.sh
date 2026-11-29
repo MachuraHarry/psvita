@@ -4,6 +4,7 @@
 #   native32/vita-native.sh <datei.vpk | ordner>   aufnehmen (add/import/analyze), Abbilder + Tabelle, aufs Tablet
 #   native32/vita-native.sh <TITEL-ID>             schon aufgenommen: Abbilder + Tabelle neu, aufs Tablet
 #   Zusatz --run: danach auf dem Tablet starten
+#   Zusatz --refresh: neu einlesen und analysieren (nach einem Update: scripts/vita-update.py apply)
 #
 # Braucht nur Nativs Analyse (Sekunden bis wenige Minuten), kein C, keinen Compiler. Auf dem Tablet:
 #   ~/vita/games/<ID>/start-native.sh   (vita32 + Abbilder + native.tbl + fs/, Tablet-Einstellungen aus start-native.osu.sh)
@@ -15,7 +16,7 @@ export ATIV_DUMP=${ATIV_DUMP:-$P/library}
 TAB=${TABLET:-user@tablet}
 VR() { (cd "$N" && "$PY" pipeline/vitarecomp.py "$@"); }
 say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
-run=0; arg=; for a in "$@"; do [[ $a == --run ]] && run=1 || arg=$a; done
+run=0; refresh=0; arg=; for a in "$@"; do case $a in --run) run=1;; --refresh) refresh=1;; *) arg=$a;; esac; done
 [[ -n $arg ]] || { sed -n 2,9p "$0"; exit 1; }
 
 title_of() { python3 -I - "$1" <<'EOF'
@@ -52,7 +53,12 @@ else
   T=$arg
 fi
 W=$ATIV_DUMP/decrypted/$T; O=$W/native; mkdir -p "$O"
-[[ -f $W/analysis/eboot.data.json ]] || { say "$T: import + analyze"; VR import "$T"; VR analyze "$T"; }
+if [[ $refresh == 1 || ! -f $W/analysis/eboot.data.json ]]; then
+  say "$T: import + analyze"
+  # (ein Update, das Nativs Spielpaket nicht kennt, wird trotzdem genommen: im direkten Modus zählt nur der Code selbst)
+  VR import "$T" || VR import "$T" --experimental
+  VR analyze "$T"
+fi
 
 mods=$(sed -n 's/^MODULES *= *"\(.*\)"/\1/p' "$ATIV_DUMP/packs/$T/pack.toml" 2>/dev/null || true)
 modelf() { ls "$W/elf/$1.suprx.elf" "$ATIV_DUMP"/firmware/*/os0/us/"$1.suprx.elf" "$ATIV_DUMP"/firmware/*/*/sys/external/"$1.suprx.elf" 2>/dev/null | sort -r | head -1 || true; }
@@ -79,7 +85,18 @@ G=vita/games/$T
 ssh -o BatchMode=yes "$TAB" "mkdir -p $G/fs/ux0/data $G/fs/app0"
 tar -C "$O" -c . | ssh "$TAB" "tar -C $G -x"
 tar -C "$P/native32/out" -c vita32 | ssh "$TAB" "tar -C $G -x"
-tar -C "$W/app0" -ch --exclude='*.elf' . | ssh "$TAB" "tar -C $G/fs/app0 -x"
+APP=$W/app0; [[ -d $W/app0_patched ]] && APP=$W/app0_patched   # (mit Update: die zusammengeführten Spieldaten)
+tar -C "$APP" -ch --exclude='*.elf' . | ssh "$TAB" "tar -C $G/fs/app0 -x"
+# sa0: (Schriften) aus Sonys systemdata-PUP, einmal gemeinsam, je Spiel ein Link. libpgf liest sa0:data/font/.
+sa0=$(ls -d "$ATIV_DUMP"/firmware/*-systemdata/sa0 "$P"/firmware/*-systemdata/sa0 2>/dev/null | sort | tail -1 || true)
+if [[ -n ${sa0:-} && -d $sa0 ]]; then
+  if ! ssh -o BatchMode=yes "$TAB" "test -f vita/system/sa0/data/font/pvf/ltn0.pvf"; then
+    say "Systemdaten sa0 ($(du -sh "$sa0" | cut -f1))"
+    ssh -o BatchMode=yes "$TAB" "mkdir -p vita/system"
+    tar -C "$(dirname "$sa0")" -c sa0 | ssh -o BatchMode=yes "$TAB" "tar -C vita/system -x"
+  fi
+  ssh -o BatchMode=yes "$TAB" "ln -sfn \$HOME/vita/system/sa0 $G/fs/sa0"
+fi
 sed -e "s|RECOMP_MODULES=[^ ]*|RECOMP_MODULES=$modimgs|" -e "s|RECOMP_TITLE=[A-Z0-9]*|RECOMP_TITLE=$T|" \
     -e "s|game.img [0-9a-f]* |game.img $entry |" -e "s|^# osu!octave.*|# $T im direkten Modus (vita-native.sh)|" "$P/native32/start-native.osu.sh" \
   | ssh "$TAB" "cat > $G/start-native.sh && chmod +x $G/start-native.sh"

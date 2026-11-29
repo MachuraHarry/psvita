@@ -14,6 +14,7 @@ Item {
     property string lastPlayed: ""
     property string playTime: ""
     property string version: ""
+    property string update: ""       // neuere Version auf Sonys Server ("" = aktuell)
     signal activated()
 
     readonly property real side: focused ? Theme.tileSizeFocus : Theme.tileSize

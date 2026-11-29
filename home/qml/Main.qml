@@ -84,6 +84,7 @@ Window {
             lastPlayed: model.lastPlayed
             playTime: model.playTime
             version: model.version
+            update: model.update
             focused: ListView.isCurrentItem
             // wie bei der PS5: Kacheln links der gewählten verschwinden (die gewählte steht immer vorne)
             opacity: index < tiles.currentIndex ? 0 : 1
@@ -118,7 +119,7 @@ Window {
             text: {
                 const c = tiles.currentItem
                 if (!c) return games.count ? "" : "Noch keine Spiele – auf dem Laptop: native32/vita-native.sh <spiel.vpk>"
-                return [c.mode, "zuletzt gespielt: " + c.lastPlayed, c.playTime, c.version ? "v" + c.version : ""].filter(x => x).join("   ·   ")
+                return [c.mode, "zuletzt gespielt: " + c.lastPlayed, c.playTime, c.version ? "v" + c.version : "", c.update ? "Update verfügbar: v" + c.update.replace(/^0/, "") : ""].filter(x => x).join("   ·   ")
             }
             color: Theme.textMuted
             font { family: Theme.font; pixelSize: Theme.fontBody; weight: Font.Light }
