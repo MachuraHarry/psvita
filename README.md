@@ -246,6 +246,37 @@ aufs Tablet, Startskript. Komprimierte FSELFs gehen über `fself2elf`, verschieb
 | osu!octave (OSU000001) | läuft: Bild, Ton, Touch, 18–30 fps (GPU-gebunden) |
 | Pingo (GRZB00003) | läuft auf Anhieb, 19–29 fps (CPU-gebunden) |
 | Left Seat (SKYH00001) | stürzt in libgxm ab: braucht `sceSharedFb*`, fehlt in Nativ (libpgf + sa0-Schriften laufen schon) |
+| Need for Speed Most Wanted (PCSB00183) | startet, Intro und Rennen mit richtigen Farben, aber nur 4–7 fps (GPU-gebunden, siehe unten) |
+
+**NFS Most Wanted, blauer Film (behoben):** SNCs Farbumrechner (`0x81158462`) nutzt `vzip` mit gleichem Quell- und
+Zielregister, laut ARM „UNPREDICTABLE“. Der A9 der Vita liefert das Gewünschte, auf dem Tablet ergibt Weiß beim A53
+(0, 0, 1, 1) = blauer Film und beim A73 (0, 0, 0, 0) = fehlende Elemente. `native_arm32.c` ersetzt die Folge beim Laden
+durch eine gleich lange, definierte (Tabelle `cpu_fixes`, greift für jedes Spiel mit dieser Bytefolge).
+
+### Leistungsanalyse auf der Mali-G71
+
+Alle Schalter kommen als `export …`-Zeile vor `exec` ins Startskript des Spiels (`~/vita/games/<ID>/start-native.sh`).
+
+| Werkzeug | zeigt |
+|---|---|
+| `RECOMP_GPU_FENCE_STATS=1` (+ `RECOMP_GPU_FENCE_TRACE=1`) | GPU-Zeit pro Bild (pro Szene, mit Ziel, Draws, Views) |
+| `RECOMP_GPU_FLUSH_EACH=0x<Ziel>` | dazu GPU-Zeit jedes einzelnen Draws und jeder View dieser Szene (mit Shader-Adressen) |
+| `RECOMP_GPU_PASS_STATS=1` | Render-Passes, Blits, Kopien je Code-Stelle: Anzahl, Größe in Kacheln, Laden/Speichern |
+| `RECOMP_SPIRV_DUMP=<dir>` | jedes übersetzte Programm als `.spv` (Gastadresse im Namen) |
+| `BIFROST_MESA_DEBUG=shaderdb MESA_SHADER_CACHE_DISABLE=true` | Mesas Befehle/Takte je Shader |
+| `RECOMP_GPU_SKIP_FS=0x…,0x…`, `RECOMP_GPU_ALL_NULL_FS=1` | Effekte abschalten (einzelne Fragment-Programme, alle) |
+| `tests/mperf` (`build.sh`, auf dem Tablet `mperf 2 1 2`) | Mali-Hardwarezähler, auch als 32-Bit-Programm; braucht `unstable_ioctls=Y` als root |
+
+Befunde bei NFS (2026-11-29), Rennen ≈ 140–190 ms GPU-Zeit pro Bild:
+
+- Behoben: Ein 512×512-F16-Ziel, das das Spiel jedes Bild auf der CPU liest, lief über eine Gleitkomma-Umrechnung
+  pro Texel (3–4 → 6 fps). Die Schattenkarte (1024×2048) lud und speicherte ihr ungenutztes Farbziel bei jedem Bild
+  (−15 % GPU-Zeit mit `DONT_CARE`).
+- Die übersetzten Fragment-Shader haben 1 000–3 100 Befehle (Median ≈ 1 000). In einer Szene war das Rechenwerk zu
+  77 % ausgelastet, in draw-lastigen Szenen (500–700 Draws) nur zu 39 %. Die Speicherbandbreite ist unkritisch.
+- Ohne Wirkung: `PANVK_DEBUG=linear` aus, SSAO/weiche Schatten aus, Zeichnen ohne Indexpuffer, die elf teuersten
+  Fragment-Programme abgeschaltet. Die Schattenkarte ganz wegzulassen ist schlechter, weil die Runtime ihre
+  Tiefentextur dann jedes Bild auf der CPU dekodiert.
 
 Nächste Schritte: Nativs Runtime als armv7 bauen und mit `loader32` zusammenführen (Speicher ohne 4-GB-Reservierung,
 Rückrufe in echten ARM-Code, TLS-Register umschalten, Import-Stubs als direkte Sprünge).
@@ -269,6 +300,7 @@ Beide sind so gehalten, dass sie upstream gehen können (Nativ: aarch64/musl-Sup
 | `dashboard/` | SDL-Launcher, Touch-Wächter, Sitzungs-Wrapper, Schrift (OFL) | ja |
 | `patches/` | Patches für Nativ und SDL | ja |
 | `tests/gpuprobe/` | Vulkan/SDL3-GPU-Tests fürs Tablet | ja |
+| `tests/mperf/` | Mali-Hardwarezähler lesen (Zählernamen aus Mesas Datenbank, MIT) | ja |
 | `local.conf` | SSH-Ziel des eigenen Tablets (Vorlage: `local.conf.example`) | nein |
 | `src/nativ` | Nativ-Klon (Branch `aarch64-musl`) | nein |
 | `toolchain/`, `sysroot-aarch64/` | Cross-Toolchain, Alpine-Sysroot | nein |
