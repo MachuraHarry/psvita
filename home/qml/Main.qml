@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Window
+import QtMultimedia
 import Nativ
 
 // Startbildschirm im Stil der PS5: obere Leiste mit Bereichen, Kachelreihe (gewählte Kachel links, Name daneben),
@@ -22,7 +23,7 @@ Window {
     // Hintergrund: Verlauf + Lichtflecken in einem Shader-Durchgang (shaders/background.frag)
     ShaderEffect {
         id: bg
-        visible: probe.indexOf("nobg") < 0
+        visible: probe.indexOf("nobg") < 0 && !hero.covered
         anchors.fill: parent
         // in halber Auflösung gerechnet (ein Viertel der Pixel) und hochskaliert: weiche Verläufe sehen gleich aus
         layer.enabled: true
@@ -40,22 +41,19 @@ Window {
         Timer { interval: 66; running: true; repeat: true; onTriggered: bg.time += 0.066 }
     }
 
+    HeroBackground {
+        id: hero
+        anchors.fill: parent
+        source: tiles.currentItem ? tiles.currentItem.background : ""
+        fallbackIcon: tiles.currentItem ? tiles.currentItem.icon : ""
+        Timer { id: heroFade; interval: 700 }          // (während der Überblendung bleibt der Grund sichtbar)
+        onSourceChanged: heroFade.restart()
+    }
+
     TopBar {
         id: topBar
         anchors { left: parent.left; right: parent.right; top: parent.top }
         fps: win.fps
-    }
-
-    // Platzhalter-Bibliothek (Phase 2: echtes Modell aus ~/vita/games)
-    ListModel {
-        id: demo
-        ListElement { name: "osu!octave" }
-        ListElement { name: "Pingo" }
-        ListElement { name: "Left Seat" }
-        ListElement { name: "Platz 4" }
-        ListElement { name: "Platz 5" }
-        ListElement { name: "Platz 6" }
-        ListElement { name: "Platz 7" }
     }
 
     ListView {
@@ -66,7 +64,7 @@ Window {
         leftMargin: Theme.rowIndent; rightMargin: Theme.margin
         orientation: ListView.Horizontal
         spacing: Theme.gap
-        model: demo
+        model: games
         focus: true
         clip: false
         snapMode: ListView.SnapToItem
@@ -78,9 +76,18 @@ Window {
         maximumFlickVelocity: 6000
         delegate: GameTile {
             required property int index
-            required property string name
-            title: name
+            required property var model
+            title: model.title
+            icon: model.icon
+            background: model.background
+            mode: model.mode
+            lastPlayed: model.lastPlayed
+            playTime: model.playTime
+            version: model.version
             focused: ListView.isCurrentItem
+            // wie bei der PS5: Kacheln links der gewählten verschwinden (die gewählte steht immer vorne)
+            opacity: index < tiles.currentIndex ? 0 : 1
+            Behavior on opacity { NumberAnimation { duration: Theme.fast } }
             onActivated: tiles.currentIndex = index
         }
         Keys.onLeftPressed: decrementCurrentIndex()
@@ -104,6 +111,16 @@ Window {
                 NumberAnimation { target: title; property: "x"; from: 30; to: 0; duration: Theme.normal; easing.type: Easing.OutCubic }
             }
         }
+        Text {
+            id: meta
+            text: {
+                const c = tiles.currentItem
+                if (!c) return games.count ? "" : "Noch keine Spiele – auf dem Laptop: native32/vita-native.sh <spiel.vpk>"
+                return [c.mode, "zuletzt gespielt: " + c.lastPlayed, c.playTime, c.version ? "v" + c.version : ""].filter(x => x).join("   ·   ")
+            }
+            color: Theme.textMuted
+            font { family: Theme.font; pixelSize: Theme.fontBody; weight: Font.Light }
+        }
         Row {
             spacing: 20
             topPadding: 18
@@ -126,12 +143,23 @@ Window {
         Text { text: "Für dich"; color: Theme.text; font { family: Theme.font; pixelSize: 26 } }
         Row {
             spacing: 18
-            ShelfCard { title: "Zuletzt gespielt"; subtitle: tiles.currentItem ? tiles.currentItem.title : "" }
+            ShelfCard { title: "Bibliothek"; subtitle: games.count + (games.count === 1 ? " Spiel" : " Spiele") }
             ShelfCard { title: "Spielstände"; subtitle: "sichern und laden" }
             ShelfCard { title: "Spiel hinzufügen"; subtitle: "vom Laptop übertragen" }
             ShelfCard { title: "Einstellungen"; subtitle: "Ton, WLAN, Controller" }
         }
     }
+
+    // Hintergrundmusik: Endlosschleife, sanft eingeblendet. (Phase 4: beim Spielstart ausblenden, in den Einstellungen abschaltbar)
+    MediaPlayer {
+        id: music
+        source: menuMusic
+        loops: MediaPlayer.Infinite
+        audioOutput: AudioOutput { id: musicOut; volume: 0.0 }
+        Component.onCompleted: if (source != "") play()
+        onErrorOccurred: (error, text) => console.log("Musik:", text)
+    }
+    NumberAnimation { target: musicOut; property: "volume"; from: 0.0; to: 0.35; duration: 2500; easing.type: Easing.InOutQuad; running: music.playbackState === MediaPlayer.PlayingState }
 
     Shortcut { sequences: ["Escape", "Back"]; onActivated: Qt.quit() }
 }

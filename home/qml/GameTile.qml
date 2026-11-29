@@ -9,6 +9,11 @@ Item {
     property bool focused: false
     property string title: ""
     property url icon: ""
+    property url background: ""      // (für den Hintergrund und die Infozeile der Startseite)
+    property string mode: ""
+    property string lastPlayed: ""
+    property string playTime: ""
+    property string version: ""
     signal activated()
 
     readonly property real side: focused ? Theme.tileSizeFocus : Theme.tileSize

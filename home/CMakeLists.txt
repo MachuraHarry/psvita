@@ -13,6 +13,7 @@ qt_standard_project_setup(REQUIRES 6.5)
 qt_add_executable(nativ-home
     src/main.cpp
     src/system_status.cpp src/system_status.h
+    src/game_library.cpp src/game_library.h
 )
 
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -27,11 +28,12 @@ qt_add_qml_module(nativ-home
         qml/IconButton.qml
         qml/MoreButton.qml
         qml/ShelfCard.qml
+        qml/HeroBackground.qml
 )
 
 qt_add_shaders(nativ-home "shaders"
     PREFIX "/"
-    FILES shaders/background.frag
+    FILES shaders/background.frag shaders/overlay.frag shaders/hero.frag
 )
 
 target_link_libraries(nativ-home PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Network)

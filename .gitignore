@@ -19,3 +19,7 @@ tests/gpuprobe/out/
 native32/out/
 native32/rt32/
 tests/gpuprobe/out32/
+dashboard/out/
+*.mp3
+*.ogg
+*.wav
