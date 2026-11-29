@@ -16,3 +16,4 @@ src/
 tests/gpuprobe/out/
 *.o
 *.spv
+native32/out/
