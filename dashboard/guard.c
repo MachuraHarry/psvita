@@ -91,7 +91,7 @@ int main(int argc, char **argv) {
 				else if (e.type == Expose && e.xexpose.window == w) paint(d, w, gc, size, bg, fg);
 			}
 		}
-		XRaiseWindow(d, w);                      /* Spiel kann sich nach oben legen */
+		XRaiseWindow(d, w); XFlush(d);           /* Spiel kann sich nach oben legen (ohne Flush blieb der Auftrag im Puffer, bis zufällig ein Ereignis kam) */
 		if (quit) break;
 	}
 

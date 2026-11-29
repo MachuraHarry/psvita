@@ -333,3 +333,16 @@ L und R legt (die Schultertasten LB/RB sind dort der Touch-Cursor, ui/padbind.h)
 Das Dashboard liest Gamepads selbst (home/src/gamepad_input.cpp, /dev/input): Steuerkreuz/Stick = Pfeile, ✕/Start = Spielen, ○ = Zurück.
 
     scp scripts/tablet/vita-pad.py scripts/tablet/vita-pad.html user@tablet:.local/bin/
+
+### Konsolenmodus (NATIV-Sitzung statt XFCE)
+
+LightDM meldet beim Start automatisch in die Sitzung **NATIV** an (`/etc/lightdm/lightdm.conf.d/80-nativ.conf`,
+`/usr/share/xsessions/nativ.desktop` → `dbus-run-session ~/.local/bin/nativ-session`): schwarzer Hintergrund, xfwm4 ohne
+Compositing, auto-rotate, vita-pad, KDE Connect, Power-Taste und das Dashboard in einer Endlosschleife -- kein Panel,
+kein Desktop, kein Bildschirmschoner, keine Energieverwaltung (Gamepad-Eingaben zählen für X nicht als Aktivität).
+
+- Power-Taste: Display aus/an, Touch dabei gesperrt (`scripts/tablet/nativ-powerkey.py`)
+- Zum Desktop: `touch ~/vita/home/.to-desktop`, dann das Dashboard beenden → Anmeldebildschirm, dort „Xfce Session“
+- Zurück zur Konsole: abmelden oder neu starten; Protokoll `/data/vita/tmp/nativ-session.log`
+
+    scp scripts/tablet/nativ-session scripts/tablet/nativ-powerkey.py user@tablet:.local/bin/

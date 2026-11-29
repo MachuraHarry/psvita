@@ -97,8 +97,14 @@ if [[ -n ${sa0:-} && -d $sa0 ]]; then
   fi
   ssh -o BatchMode=yes "$TAB" "ln -sfn \$HOME/vita/system/sa0 $G/fs/sa0"
 fi
+# PKGj (Demo_Menu) prüft beim Start api.github.com über sceNetResolver. Ohne "online" in
+# RECOMP_GAME_OPTIONS bleibt die Laufzeit offline und antwortet mit ENODNS (curl-Fehler 6).
+# Sony-Hosts bleiben in net.c gesperrt, und die Einstellung "online" des Spielers gilt weiter.
+# vita-native.sh schreibt das Startskript jedes Mal neu, deshalb steht die Zeile hier.
+netopt=0; [[ $T == DEMO00001 ]] && netopt=1
 sed -e "s|RECOMP_MODULES=[^ ]*|RECOMP_MODULES=$modimgs|" -e "s|RECOMP_TITLE=[A-Z0-9]*|RECOMP_TITLE=$T|" \
     -e "s|game.img [0-9a-f]* |game.img $entry |" -e "s|^# osu!octave.*|# $T im direkten Modus (vita-native.sh)|" "$P/native32/start-native.osu.sh" \
+  | awk -v netopt="$netopt" '/^exec / && netopt { print "export RECOMP_GAME_OPTIONS=online" } { print }' \
   | ssh "$TAB" "cat > $G/start-native.sh && chmod +x $G/start-native.sh"
 echo "fertig: $TAB:$G/start-native.sh (Einsprung 0x$entry, Module: ${mods:-keine})"
 [[ $run == 1 ]] && ssh "$TAB" "cd $G && ./start-native.sh"

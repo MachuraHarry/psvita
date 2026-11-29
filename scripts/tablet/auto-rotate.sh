@@ -86,7 +86,11 @@ sleep 2   # (xfsettingsd setzt beim Anmelden seine Display-Einstellung zuerst)
 last=$(want); apply "$last"
 same=0; tick=0
 PAUSE=/tmp/auto-rotate-$(id -u).pause   # (home/session.sh legt sie an, solange ein Spiel selbst dreht: X bleibt dann ungedreht)
+gone=0
 while sleep 0.5; do
+	# ohne X-Server (die Sitzung ist vorbei, LightDM neu gestartet) beenden: sonst hielte der Dienst die Sperre und die nächste
+	# Sitzung bekäme keinen eigenen
+	if xrandr --query >/dev/null 2>&1; then gone=0; else gone=$((gone+1)); [ $gone -ge 10 ] && { echo "auto-rotate: kein X-Server mehr, Ende"; exit 0; }; continue; fi
 	[ -f "$PAUSE" ] && { same=0; continue; }
 	w=$(want)
 	if [ "$w" != "$(current)" ]; then
