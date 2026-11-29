@@ -92,6 +92,8 @@ Window {
         }
         Keys.onLeftPressed: decrementCurrentIndex()
         Keys.onRightPressed: incrementCurrentIndex()
+        Keys.onReturnPressed: win.launch()
+        Keys.onEnterPressed: win.launch()
     }
 
     // Mitte links: großer Titel (bei der PS5 das Logo des Spiels), darunter Spielen- und Optionen-Knopf
@@ -130,7 +132,7 @@ Window {
                 scale: playTap.pressed ? 0.97 : 1.0
                 Behavior on scale { NumberAnimation { duration: Theme.fast } }
                 Text { anchors.centerIn: parent; text: "Spielen"; color: "#0a1430"; font { family: Theme.font; pixelSize: 30; weight: Font.DemiBold } }
-                TapHandler { id: playTap }
+                TapHandler { id: playTap; onTapped: win.launch() }
             }
             MoreButton { }
         }
@@ -160,6 +162,77 @@ Window {
         onErrorOccurred: (error, text) => console.log("Musik:", text)
     }
     NumberAnimation { target: musicOut; property: "volume"; from: 0.0; to: 0.35; duration: 2500; easing.type: Easing.InOutQuad; running: music.playbackState === MediaPlayer.PlayingState }
+
+    // ---- Spielstart: Musik aus, Icon wächst zur Bildschirmmitte, Abblenden; dann Anfrage schreiben und beenden ----
+    property bool launching: false
+    function launch() {
+        if (launching || !tiles.currentItem) return
+        const row = tiles.currentIndex
+        launchIcon.source = tiles.currentItem.icon
+        launchTitle.text = tiles.currentItem.title
+        launchId = games.get(row).gameId
+        launching = true
+        launchAnim.start()
+    }
+    property string launchId: ""
+    Rectangle {
+        id: curtain
+        anchors.fill: parent
+        color: "#01040f"
+        opacity: 0
+        visible: opacity > 0
+        Image {
+            id: launchIcon
+            anchors.centerIn: parent
+            anchors.verticalCenterOffset: -40
+            width: 240; height: 240
+            fillMode: Image.PreserveAspectFit
+            smooth: true; mipmap: true
+            scale: 0.6
+        }
+        Text {
+            id: launchTitle
+            anchors { horizontalCenter: parent.horizontalCenter; top: launchIcon.bottom; topMargin: 40 }
+            color: Theme.text
+            font { family: Theme.font; pixelSize: 40; weight: Font.Light }
+        }
+    }
+    SequentialAnimation {
+        id: launchAnim
+        ParallelAnimation {
+            NumberAnimation { target: curtain; property: "opacity"; to: 1; duration: 450; easing.type: Easing.OutCubic }
+            NumberAnimation { target: launchIcon; property: "scale"; to: 1.0; duration: 600; easing.type: Easing.OutBack }
+            NumberAnimation { target: musicOut; property: "volume"; to: 0; duration: 600 }
+        }
+        PauseAnimation { duration: 500 }
+        ScriptAction { script: { if (games.requestLaunch(win.launchId)) Qt.quit(); else win.launching = false } }
+    }
+
+    // ---- der letzte Lauf endete mit einem Fehler: verständlich anzeigen statt kommentarlos zurückzukehren ----
+    Rectangle {
+        id: crashCard
+        visible: games.lastRun.gameId !== undefined
+        anchors.centerIn: parent
+        width: 1100; height: crashCol.implicitHeight + 80; radius: 24
+        color: "#0c1a3a"; border.width: 1; border.color: Theme.tileBorder
+        Column {
+            id: crashCol
+            anchors { left: parent.left; right: parent.right; top: parent.top; margins: 40 }
+            spacing: 18
+            Text { text: "Das Spiel wurde unerwartet beendet"; color: Theme.text; font { family: Theme.font; pixelSize: 40; weight: Font.Medium } }
+            Text { text: (games.lastRun.gameId || "") + "  ·  Exit-Code " + (games.lastRun.code !== undefined ? games.lastRun.code : ""); color: Theme.textMuted; font { family: Theme.font; pixelSize: 26 } }
+            Text {
+                width: parent.width; wrapMode: Text.WrapAnywhere
+                text: games.lastRun.log || ""
+                color: Theme.textMuted; font { family: "monospace"; pixelSize: 18 }
+            }
+            Rectangle {
+                width: 260; height: 72; radius: 14; color: "white"
+                Text { anchors.centerIn: parent; text: "OK"; color: "#0a1430"; font { family: Theme.font; pixelSize: 28; weight: Font.DemiBold } }
+                TapHandler { onTapped: games.dismissLastRun() }
+            }
+        }
+    }
 
     Shortcut { sequences: ["Escape", "Back"]; onActivated: Qt.quit() }
 }
