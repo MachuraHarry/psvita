@@ -191,7 +191,7 @@ index 0b73988..d0c3147 100644
  		if (A1) {
  			uint32_t n = port_len[i] * port_ch[i];
 diff --git i/runtime/gfx/gfx_gpu.c w/runtime/gfx/gfx_gpu.c
-index 6d364ff..f714bec 100644
+index 6d364ff..03de33a 100644
 --- i/runtime/gfx/gfx_gpu.c
 +++ w/runtime/gfx/gfx_gpu.c
 @@ -1,3 +1,4 @@
@@ -199,7 +199,7 @@ index 6d364ff..f714bec 100644
  /*
   * SDL_GPU backend (RECOMP_GFX=gpu): render targets/textures/draws on the real GPU, translating
   * each draw's own GXP programs to SPIR-V (usse_spirv.c) instead of running them in the CPU
-@@ -378,9 +379,16 @@ void *gfx_gpu_create_device(void) {
+@@ -378,9 +379,16 @@
  		SDL_SetStringProperty(p, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "vulkan");
  		{ const char *lp = getenv("RECOMP_GPU_LOW_POWER"); if (lp && *lp && *lp != '0') SDL_SetBooleanProperty(p, SDL_PROP_GPU_DEVICE_CREATE_PREFERLOWPOWER_BOOLEAN, true); }   /* (RECOMP_GPU_LOW_POWER=1: SDL picks an integrated GPU where there's one beside a discrete one: a laptop's Radeon, for testing) */
  		SDL_SetPointerProperty(p, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, &vo);
@@ -217,7 +217,7 @@ index 6d364ff..f714bec 100644
  	}
  #endif
  #ifdef __APPLE__
-@@ -480,7 +488,12 @@ static SDL_GPUShader *make_shader(SpirvModule *m, int is_fragment, int nsmp, int
+@@ -480,7 +488,12 @@
  #endif
  	} else
  #endif
@@ -231,7 +231,7 @@ index 6d364ff..f714bec 100644
  	SDL_GPUShaderCreateInfo ci = {0};
  	ci.code = code; ci.code_size = code_size; ci.entrypoint = entry; ci.format = fmt;
  	ci.stage = is_fragment ? SDL_GPU_SHADERSTAGE_FRAGMENT : SDL_GPU_SHADERSTAGE_VERTEX;
-@@ -1464,6 +1477,14 @@ static TexEntry *get_texture(const GfxTexture *t) {
+@@ -1464,6 +1477,14 @@
  	uint64_t th0 = us_now();
  	int layout = (t->u_mode >> 4) & 3, watch = gwatch_on();
  	n_tex_binds++;
@@ -246,7 +246,7 @@ index 6d364ff..f714bec 100644
  	TexEntry *e = 0;   /* one entry per (address, format, size): a layout change re-decodes it in place */
  	const unsigned key = tex_key(t);
  	#define TEX_MATCH(x) ((x)->addr == t->data && (x)->format == t->format && (x)->width == t->width && (x)->height == t->height && (x)->palette == t->palette)
-@@ -1915,6 +1936,9 @@ static TargetEntry *get_target(const GfxTarget *t) {
+@@ -1915,6 +1936,9 @@
  	return get_target_at(t, sx, sy);
  }
  static TargetEntry *get_target_at(const GfxTarget *t, uint8_t sx, uint8_t sy) {
@@ -256,7 +256,26 @@ index 6d364ff..f714bec 100644
  	for (int i = 0; i < ntargets; i++) if (targets[i].addr == t->data && targets[i].width == t->stride && targets[i].height == t->height && targets[i].kind == target_kind_of(t) && targets[i].type == t->type && targets[i].sx == sx && targets[i].sy == sy) {
  		TargetEntry *e = &targets[i];
  		e->used = ++target_clock;
-@@ -2100,6 +2124,7 @@ static void textures_invalidate(uint32_t lo, uint32_t hi);
+@@ -2085,9 +2109,17 @@
+ }
+ /* an 8-bit target whose guest format is the GPU texture's own byte layout (gfx_target_plain_rgba8): guest memory takes the
+  * downloaded bytes as they are -- the float round trip (decode, then encode texel by texel) cost ~3 ms a 960x544 present */
++/* an F16x4 target in R,G,B,A order (swizzle 0), linear: guest memory holds what an RGBA16F GPU texture holds, half for
++ * half. Need for Speed Most Wanted reads its 512x512 F16 atlas back after every scene: the float round trip (h2f, then
++ * float_to_half_soft texel by texel) took ~30% of the render thread and held its 3D scenes at 3-4 fps on the
++ * SM-T510 (2026-11-29). */
++static int target_plain_f16(int kind, const GfxTarget *t, uint32_t width) {
++	return kind == TK_F16 && t->type == 0 && t->stride == width && (t->format & 0xF1B00000u) == 0x01000000u;
++}
+ static int target_raw_ok(const TargetEntry *e, const GfxTarget *t) {
+ 	return ((e->kind == TK_U8 || e->kind == TK_U8S) && t->stride == e->width && gfx_target_plain_rgba8(t))
+-	    || (e->kind == TK_RAW && kind_bytes(TK_RAW) == 8 && t->type == 0 && t->stride == e->width);   /* a raw-word target: its texels are the guest's 8 bytes a pixel */
++	    || (e->kind == TK_RAW && kind_bytes(TK_RAW) == 8 && t->type == 0 && t->stride == e->width)   /* a raw-word target: its texels are the guest's 8 bytes a pixel */
++	    || target_plain_f16(e->kind, t, e->width);
+ }
+ static void target_download_to_buffer(TargetEntry *e, uint8_t *out) {   /* as RGBA8, for RECOMP_GFX_CHECK's comparison */
+ 	uint32_t npx = e->width * e->height;
+@@ -2100,6 +2132,7 @@
   * this memory in another format or layout, present and RECOMP_SHOT all see the real bytes) */
  static const char *sync_why = "";   /* for the trace: what asked for this download */
  static void target_download_to_guest(TargetEntry *e) {
@@ -264,7 +283,7 @@ index 6d364ff..f714bec 100644
  	if (trace_sync()) fprintf(stderr, "gpu trace: download target %#x to guest %s (after %u gpu + %u software draws)\n", e->addr, sync_why, n_gpu_draws, n_fallback);
  	uint64_t tdl0 = us_now(); n_tgt_downloads++;
  	uint32_t npx = e->width * e->height;
-@@ -2115,7 +2140,7 @@ static void target_download_to_guest(TargetEntry *e) {
+@@ -2115,7 +2148,7 @@
  		e->gpu_dirty = 0; box_none(e);
  		textures_invalidate(e->addr, e->addr + gbytes);
  		t_tgt_download += us_now() - tdl0;
@@ -273,7 +292,7 @@ index 6d364ff..f714bec 100644
  		return;
  	}
  	float *f = malloc(16u * npx); target_download_floats(e, f);
-@@ -2138,7 +2163,7 @@ static void target_download_to_guest(TargetEntry *e) {
+@@ -2138,7 +2171,7 @@
  	e->gpu_dirty = 0; box_none(e);
  	textures_invalidate(e->addr, e->addr + gbytes);
  	t_tgt_download += us_now() - tdl0;
@@ -282,7 +301,7 @@ index 6d364ff..f714bec 100644
  }
  
  /* ---------------------------------------------------------------- pipelines */
-@@ -2286,6 +2311,10 @@ static void pipe_create_info(const GfxDraw *d, const ShaderEntry *vs, const Shad
+@@ -2286,6 +2319,10 @@
  	}
  	/* SceGxmColorMask (A=1 R=2 G=4 B=8) -> SDL_GPUColorComponentFlags (R=1 G=2 B=4 A=8); forced to
  	 * nothing when the fragment program itself is disabled (depth/stencil still ran, above) */
@@ -293,7 +312,17 @@ index 6d364ff..f714bec 100644
  	if (d->fp_disabled) { bs.enable_color_write_mask = true; bs.color_write_mask = 0; }
  	else if (d->blend.present && (d->blend.mask & 0xf) != 0xf) {
  		bs.enable_color_write_mask = true;
-@@ -3524,9 +3553,29 @@ static int readback_due(const Readback *r) { return readback_wait_all() || r->fr
+@@ -3458,7 +3495,8 @@
+ 	else SDL_ReleaseGPUFence(gpu(), r->fence);
+ 	uint32_t npx = r->t.stride * r->t.height;
+ 	const int raw = ((r->kind == TK_U8 || r->kind == TK_U8S) && r->t.stride == r->t.width && gfx_target_plain_rgba8(&r->t))
+-	             || (r->kind == TK_RAW && kind_bytes(TK_RAW) == 8 && r->t.type == 0 && r->t.stride == r->t.width);   /* (target_raw_ok: the bytes as they are) */
++	             || (r->kind == TK_RAW && kind_bytes(TK_RAW) == 8 && r->t.type == 0 && r->t.stride == r->t.width)
++	             || target_plain_f16(r->kind, &r->t, r->t.width);   /* (target_raw_ok: the bytes as they are) */
+ 	const uint32_t gbytes = (uint32_t)gfx_target_bpp(&r->t) * npx;
+ 	float *f = raw ? 0 : malloc(16u * npx);
+ 	/* (no memory for the floats: this copy doesn't land, and the target stays the GPU's -- guest memory keeps its last
+@@ -3524,9 +3562,29 @@
   * download (a shot, a CPU write over a GPU target) waits for two frames of queued GPU work instead of one -- the
   * headless run's shot frames went 30 -> 54 ms; RECOMP_GPU_READBACK_AGE=1 keeps the queue one frame deep. */
  static uint64_t prewait_us; static uint32_t prewait_n;
@@ -323,7 +352,7 @@ index 6d364ff..f714bec 100644
  	for (int i = 0; i < nreadbacks && n < max; i++) { Readback *r = &readbacks[i]; if (readback_due(r) && !SDL_QueryGPUFence(gpu(), r->fence)) { r->pinned = 1; fences[n++] = r->fence; } }
  	return n;
  }
-@@ -5991,6 +6040,22 @@ void gfx_gpu_build_status(double *wait_ms, double *total_ms, int *inflight) {
+@@ -5991,6 +6049,22 @@
  	pthread_mutex_lock(&bq_m); *inflight = bq_inflight - bq_low; pthread_mutex_unlock(&bq_m);   /* (the recipes' prebuilds aren't the game waiting) */
  }
  void gfx_gpu_draw(const GfxDraw *d) {
@@ -346,7 +375,7 @@ index 6d364ff..f714bec 100644
  	if (!gpu() || !scene_entry) { if (!gpu() || scene_soft) gfx_soft_draw(d); return; }   /* (no target and no software scene: nothing begun to draw into -- dropped) */
  	disp_note(DISP_DRAWS);
  	if (ao_scene) ao_note_draw(d);   /* the main scene's camera, for its ambient occlusion */
-@@ -6760,6 +6825,7 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
+@@ -6760,6 +6834,7 @@
  	render_scale_init();
  	hud_note_present(base);
  	if (gpu()) { batch_flush("present"); readbacks_complete_at_present(); vis_complete(0); }   /* normally empty: the scene's end flushed; the CPU reads its readbacks from the next frame on */
@@ -354,7 +383,7 @@ index 6d364ff..f714bec 100644
  	if (gpu() && fence_stats_on()) fence_stats_present();
  	if (stats) {
  		fprintf(stderr, "    gpu stats: frame %llu: %u draws on the GPU (%llu indices), %u on the software path this frame, %u skipped (building), %u readbacks, tables %d shaders %d pipelines", (unsigned long long)gpu_frame_no, n_gpu_draws, (unsigned long long)n_gpu_indices, n_fallback, n_async_skips, n_readbacks, nshaders, npipelines); n_readbacks = 0; n_gpu_indices = 0; if (!hitch_log()) n_async_skips = 0;
-@@ -6827,6 +6893,18 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
+@@ -6827,6 +6902,18 @@
  		if (srgb_copy < 0) { extern int post_srgb_raw_ready(SDL_GPUDevice *); const char *dv = SDL_GetGPUDeviceDriver(gpu());
  			srgb_copy = getenv("RECOMP_GPU_SRGB_PRESENT_SYNC") ? 0 : (dv && !strcmp(dv, "vulkan")) || post_srgb_raw_ready(gpu()); }
  		const int via_gpu = e->gpu_dirty && !gfx_soft_shot_due() && format == 0 && window_active() && !no_gpu_present && (e->kind != TK_U8S || srgb_copy);
@@ -739,10 +768,10 @@ index 0000000..e9e4c73
 +#endif
 diff --git i/runtime/platform/native_arm32.c w/runtime/platform/native_arm32.c
 new file mode 100644
-index 0000000..fb493d2
+index 0000000..136ab93
 --- /dev/null
 +++ w/runtime/platform/native_arm32.c
-@@ -0,0 +1,309 @@
+@@ -0,0 +1,334 @@
 +/* Direct mode (RECOMP_NATIVE, a 32-bit ARM host): the game's and its modules' ARM code runs as it is, on the CPU, instead
 + * of recompiled C. The runtime is the same; this file stands in for what recomp.py generates (recomp_lookup,
 + * recomp_import_name, recomp_is_arm) and bridges the two worlds:
@@ -1040,8 +1069,33 @@ index 0000000..fb493d2
 +	load_table();
 +	return 0;   /* recomp_mem: guest address = host address */
 +}
++/* Guest code that relies on the Vita's Cortex-A9 where the architecture leaves the result open. SNC's colour-to-float
++ * helper (Need for Speed Most Wanted: 0x81158462, colour word -> 4 floats for gColourScale) zips a register with itself:
++ *   rev r1, r0 ; vmov d1, r1, r1 ; vzip.8 d1, d1 ; vzip.16 q0, q0 ; vcvt.f32.u32 q0, q0, #32
++ * VZIP with Dd == Dm is UNPREDICTABLE. The A9 keeps the upper half (white -> 1,1,1,1); the tablet's A53 gives 0,0,1,1
++ * (the UI turns blue) and its A73 0,0,0,0 (elements vanish), measured. Rewritten in place, same length, defined:
++ *   rev r1, r0 ; vdup.32 q0, r1 ; vzip.8 d0, d1 ; vzip.16 d0, d1                 (then the same vcvt, bx lr) */
++static const struct { uint8_t from[14], to[14]; const char *what; } cpu_fixes[] = {
++	{ {0x01, 0xba, 0x41, 0xec, 0x11, 0x1b, 0xb2, 0xff, 0x81, 0x11, 0xb6, 0xff, 0xc0, 0x01},
++	  {0x01, 0xba, 0xa0, 0xee, 0x10, 0x1b, 0xb2, 0xff, 0x81, 0x01, 0xb6, 0xff, 0x81, 0x01}, "vzip d1,d1 / q0,q0 (colour to float)" },
++};
++static void native_fix_cpu_quirks(void) {
++	for (int i = 0; i < ncode; i++)
++		for (size_t k = 0; k < sizeof cpu_fixes / sizeof *cpu_fixes; k++) {
++			uint8_t *p = (uint8_t *)(uintptr_t)code_lo[i], *end = (uint8_t *)(uintptr_t)code_hi[i];
++			while ((p = memmem(p, end - p, cpu_fixes[k].from, sizeof cpu_fixes[k].from))) {
++				if (!((uintptr_t)p & 1)) {   /* (Thumb: halfword-aligned) */
++					memcpy(p, cpu_fixes[k].to, sizeof cpu_fixes[k].to);
++					fprintf(stderr, "native: %#x: %s rewritten\n", (unsigned)(uintptr_t)p, cpu_fixes[k].what);
++				}
++				p += 2;
++			}
++		}
++}
++
 +/* after every image is loaded: each import stub jumps into the runtime */
 +void native_patch_stubs(void) {
++	native_fix_cpu_quirks();
 +	for (int i = 0; i < nstubs; i++) {
 +		uint32_t *s = (uint32_t *)(uintptr_t)stubs[i].addr;
 +		s[0] = 0xe59fc000u;   /* ldr r12, [pc, #0]  -> s[2]: this stub */
