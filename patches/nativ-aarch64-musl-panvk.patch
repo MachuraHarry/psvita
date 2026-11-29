@@ -705,10 +705,27 @@ index 0000000..af7efca
 +	o = vec4(texture(t, u.c.xy + p * u.c.zw).rgb, 1.0);
 +}
 diff --git i/runtime/gfx/usse_spirv.c w/runtime/gfx/usse_spirv.c
-index 0c487e9..a54e429 100644
+index 0c487e9..c9319f2 100644
 --- i/runtime/gfx/usse_spirv.c
 +++ w/runtime/gfx/usse_spirv.c
-@@ -297,6 +297,12 @@
+@@ -103,6 +103,16 @@
+ static uint32_t t_bool(Spv *s) { if (!s->t_bool) { s->t_bool = nid(s); INS(&s->types, SpvOpTypeBool, s->t_bool); } return s->t_bool; }
+ static uint32_t t_float(Spv *s) { if (!s->t_float) { s->t_float = nid(s); INS(&s->types, SpvOpTypeFloat, s->t_float, 32); } return s->t_float; }
+ static uint32_t t_uint(Spv *s) { if (!s->t_uint) { s->t_uint = nid(s); INS(&s->types, SpvOpTypeInt, s->t_uint, 32, 0); } return s->t_uint; }
++/* RECOMP_GPU_F16_TYPES=1 (with RECOMP_GPU_F16=native): F16 register lanes read and written as a 16-bit float vector over
++ * the word (OpBitcast, free) and OpFConvert, instead of bitfield extract/insert and Unpack/PackHalf2x16 -- the driver's
++ * compiler then sees 16-bit floats and can use the GPU's own half conversions and lane selects. Uses the Float16
++ * capability, which PanVK reports only from v10 on (the Mali-G71 is v6); its Bifrost back end handles 16-bit floats. */
++static int f16_types(void) { static int v = -1; if (v < 0) v = getenv("RECOMP_GPU_F16_TYPES") != 0; return v; }
++static uint32_t t_half(Spv *s) {
++	uint32_t id = cache_find(s, 'H', 16, 0); if (id) return id;
++	INS(&s->caps, SpvOpCapability, 9 /*Float16*/);
++	id = nid(s); INS(&s->types, SpvOpTypeFloat, id, 16); cache_put(s, 'H', 16, 0, id); return id;
++}
+ static uint32_t t_int(Spv *s) { if (!s->t_int) { s->t_int = nid(s); INS(&s->types, SpvOpTypeInt, s->t_int, 32, 1); } return s->t_int; }
+ static uint32_t t_vec(Spv *s, uint32_t comp, int n) {
+ 	uint32_t id = cache_find(s, 'V', comp, (uint32_t)n); if (id) return id;
+@@ -297,6 +307,12 @@
   * screen. Denormals, flush-to-zero, overflow-to-infinity and NaN's quiet bit are all handled now,
   * via OpSelect instead of real branches (this pass stays single-basic-block throughout). */
  static uint32_t float_to_half_spv(Spv *s, uint32_t f) {
@@ -721,7 +738,35 @@ index 0c487e9..a54e429 100644
  	if (f16_mode()) {
  		uint32_t bits = result1(s, &s->func, SpvOpBitcast, t_uint(s), f), src = f;
  		uint32_t e = result3(s, &s->func, SpvOpBitFieldUExtract, t_uint(s), bits, c_uint(s, 23), c_uint(s, 8));
-@@ -1321,6 +1327,11 @@
+@@ -556,6 +572,11 @@
+ 		RegPtr p = fpi_word(g, o, repeat_off, ch);
+ 		if (!p.ok) { *supported = 0; return c_float(s, 0); }
+ 		v = result1(s, &s->func, SpvOpBitcast, t_float(s), load(s, t_uint(s), p.ptr));
++	} else if (o->type == TY_F16 && f16_types() && f16_mode() == 2) {   /* (see t_half) */
++		int lane; RegPtr p = lane_ptr(g, o, repeat_off, ch, &lane);
++		if (!p.ok) { *supported = 0; return c_float(s, 0); }
++		uint32_t th = t_half(s), v2 = result1(s, &s->func, SpvOpBitcast, t_vec(s, th, 2), load(s, t_uint(s), p.ptr));
++		v = result1(s, &s->func, 115 /*OpFConvert*/, t_float(s), composite_extract1(s, th, v2, (uint32_t)lane));
+ 	} else {
+ 		int lane; RegPtr p = lane_ptr(g, o, repeat_off, ch, &lane);
+ 		if (!p.ok) { *supported = 0; return c_float(s, 0); }
+@@ -567,6 +588,15 @@
+ }
+ /* write one float component in the destination's type -- write_f32 */
+ static void write_comp_f(Gen *g, const UOperand *o, int repeat_off, int comp, uint32_t fval, int *supported) {
++	if (o->type == TY_F16 && f16_types() && f16_mode() == 2 && !fpi_widened(o) && !((o->bank == BK_IDXD1 || o->bank == BK_IDXD2) && ((o->num >> 5) & 3) == 3)) {   /* (see t_half) */
++		Spv *s = &g->s; int lane; RegPtr p = lane_ptr(g, o, repeat_off, comp, &lane);
++		if (!p.ok) { *supported = 0; return; }
++		uint32_t th = t_half(s), tv = t_vec(s, th, 2), v2 = result1(s, &s->func, SpvOpBitcast, tv, load(s, t_uint(s), p.ptr));
++		uint32_t h = result1(s, &s->func, 115 /*OpFConvert*/, th, fval), nv = nid(s);
++		INS(&s->func, 82 /*OpCompositeInsert*/, tv, nv, h, v2, (uint32_t)lane);
++		store(s, p.ptr, result1(s, &s->func, SpvOpBitcast, t_uint(s), nv));
++		return;
++	}
+ 	write_raw_comp(g, o, repeat_off, comp, float_to_lane_spv(&g->s, fval, o->type), supported);
+ }
+ /* a destination written as packed F16 (two lanes/word): SMP overrides its dst.type to F16 by hand
+@@ -1321,6 +1351,11 @@
  		if (w->op == OP_VBW ? w->dst.bank != op->s0.bank || !vbw_writes_word(code, j, op->s0.num) : !writes_word(w, op->s0.bank, op->s0.num)) continue;
  		if (w->op == OP_I32MAD && w->sub2 == 2 && w->s2.bank == BK_SA) return w->s2.num;   /* a full-width addend from SA: the pointer */
  		if (w->op == OP_I32MAD2 && !w->sub2 && w->s2.bank == BK_SA && !(w->s2.negabs & 1)) return w->s2.num;   /* I32MAD2's addend is always whole (Killzone's quarter-res pass: (960y + x) * 32 + SA11) */
@@ -733,7 +778,7 @@ index 0c487e9..a54e429 100644
  		return -1;
  	}
  	return -1;
-@@ -1340,10 +1351,23 @@
+@@ -1340,10 +1375,23 @@
  	INS(&s->func, SpvOpAccessChain, g->ptr_sa_u, id, g->var_sa, c_uint(s, 3), c_uint(s, (uint32_t)comp));
  	return load(s, t_uint(s), id);
  }
@@ -759,7 +804,7 @@ index 0c487e9..a54e429 100644
  	uint32_t ch[4];
  	for (int c = 0; c < 4; c++) ch[c] = composite_extract1(s, tf, texel, (uint32_t)c);
  	for (int c = 0; c < 3; c++) {
-@@ -1356,8 +1380,11 @@
+@@ -1356,8 +1404,11 @@
  		                        fop2(s, SpvOpFSub, fop2(s, SpvOpFMul, c_float(s, 1.055f), glsl2(s, GLSLPow, x, c_float(s, 1.0f / 2.4f))), c_float(s, 0.055f)));
  		ch[c] = result3(s, &s->func, SpvOpSelect, tf, dec, lin, result3(s, &s->func, SpvOpSelect, tf, enc, srgb, ch[c]));
  	}

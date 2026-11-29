@@ -274,6 +274,10 @@ Befunde bei NFS (2026-11-29), Rennen ≈ 140–190 ms GPU-Zeit pro Bild:
   (−15 % GPU-Zeit mit `DONT_CARE`).
 - Die übersetzten Fragment-Shader haben 1 000–3 100 Befehle (Median ≈ 1 000). In einer Szene war das Rechenwerk zu
   77 % ausgelastet, in draw-lastigen Szenen (500–700 Draws) nur zu 39 %. Die Speicherbandbreite ist unkritisch.
+- `RECOMP_GPU_F16_TYPES=1` (mit `RECOMP_GPU_F16=native`): F16-Register als 16-Bit-Floats statt Bitfeld/Pack/Unpack.
+  Median der Fragment-Shader 1 063 → 423 Befehle, Fragment-Einheit 92 % → 49 % aktiv, Bild unverändert. Die Bildrate
+  bleibt trotzdem gleich: Vertex-Arbeit (Varying-Teil der Vertex-Shader, Median ≈ 700 Befehle) und Pixel-Arbeit laufen
+  nacheinander statt parallel (JS0 50 % + JS1 52 % = GPU 100 %). Das ist der nächste Engpass.
 - Ohne Wirkung: `PANVK_DEBUG=linear` aus, SSAO/weiche Schatten aus, Zeichnen ohne Indexpuffer, die elf teuersten
   Fragment-Programme abgeschaltet. Die Schattenkarte ganz wegzulassen ist schlechter, weil die Runtime ihre
   Tiefentextur dann jedes Bild auf der CPU dekodiert.
