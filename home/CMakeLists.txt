@@ -24,6 +24,7 @@ qt_add_qml_module(nativ-home
         qml/Theme.qml
         qml/GameTile.qml
         qml/TopBar.qml
+        qml/IconButton.qml
 )
 
 qt_add_shaders(nativ-home "shaders"

@@ -20,9 +20,9 @@ QtObject {
     // Abstände (Pixel bei 1920x1200)
     readonly property int margin: 72
     readonly property int gap: 28
-    readonly property int tileSize: 240
-    readonly property int tileSizeFocus: 300
-    readonly property int radius: 22
+    readonly property int tileSize: 196
+    readonly property int tileSizeFocus: 252
+    readonly property int radius: 18
 
     // Schrift
     readonly property string font: "Noto Sans"

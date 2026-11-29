@@ -2,47 +2,84 @@ import QtQuick
 import QtQuick.Effects
 import Nativ
 
-// Eine Spielkachel: wächst mit Federanimation, wenn sie den Fokus hat; leuchtender Rand.
+// Eine Spielkachel im Stil der PS5: die gewählte ist größer, hat einen weißen Rahmen mit sanftem Schein, und rechts
+// neben ihr steht der Spielname. Die übrigen Kacheln rücken dafür zur Seite (die Breite wächst um den Namen).
 Item {
     id: tile
     property bool focused: false
     property string title: ""
-    property color tint: Theme.tile
+    property url icon: ""
     signal activated()
 
-    width: focused ? Theme.tileSizeFocus : Theme.tileSize
-    height: width
-    Behavior on width { SpringAnimation { spring: 3.2; damping: 0.28; epsilon: 0.25 } }
+    readonly property real side: focused ? Theme.tileSizeFocus : Theme.tileSize
+    width: side + (focused ? label.implicitWidth + 44 : 0)
+    height: Theme.tileSizeFocus
+    Behavior on width { SpringAnimation { spring: 3.0; damping: 0.32; epsilon: 0.25 } }
 
-    RectangularShadow {
-        visible: tile.focused && probe.indexOf("noshadow") < 0   // (nur die gewählte Kachel: Schatten kosten Füllrate)   // weicher Schatten ohne Unschärfe-Durchgang (Qt 6.9+: analytisch im Shader)
-        anchors.fill: card
-        offset.y: tile.focused ? 22 : 12
-        radius: Theme.radius
-        blur: tile.focused ? 48 : 24
-        spread: 0
-        color: Qt.rgba(0.07, 0.35, 1.0, tile.focused ? 0.45 : 0.2)   // blauer Schein statt schwarzem Schatten
-        Behavior on offset.y { NumberAnimation { duration: Theme.normal } }
+    Item {
+        id: box
+        width: tile.side; height: width
+        anchors.verticalCenter: parent.verticalCenter
+        Behavior on width { SpringAnimation { spring: 3.0; damping: 0.32; epsilon: 0.25 } }
+
+        RectangularShadow {   // weicher heller Schein um die gewählte Kachel (analytisch, ohne Unschärfe-Durchgang)
+            visible: tile.focused && probe.indexOf("noshadow") < 0
+            anchors.fill: card
+            radius: Theme.radius
+            blur: 36
+            color: Qt.rgba(0.45, 0.7, 1.0, 0.35)
+        }
+
+        Rectangle {
+            id: card
+            anchors.fill: parent
+            radius: Theme.radius
+            clip: true
+            gradient: Gradient {
+                GradientStop { position: 0; color: Theme.tileTop }
+                GradientStop { position: 1; color: Theme.tileBottom }
+            }
+            border.width: 1
+            border.color: Theme.tileBorder
+
+            Image {   // Spiel-Icon (Phase 2); bis dahin bleibt der Glas-Verlauf sichtbar
+                anchors.fill: parent
+                source: tile.icon
+                fillMode: Image.PreserveAspectCrop
+                smooth: true; mipmap: true
+                visible: status === Image.Ready
+            }
+            Text {   // ohne Icon: der Name in der Kachel
+                visible: tile.icon == ""
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 18 }
+                text: tile.title
+                elide: Text.ElideRight
+                color: Theme.text
+                font { family: Theme.font; pixelSize: Theme.fontSmall; weight: Font.Medium }
+            }
+        }
+
+        Rectangle {   // weißer Fokusrahmen, leicht abgesetzt
+            anchors.fill: card
+            anchors.margins: -7
+            radius: Theme.radius + 7
+            color: "transparent"
+            border.width: 4
+            border.color: "white"
+            opacity: tile.focused ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+        }
     }
 
-    Rectangle {
-        id: card
-        anchors.fill: parent
-        radius: Theme.radius
-        gradient: Gradient {
-            GradientStop { position: 0; color: tile.focused ? Qt.lighter(Theme.tileTop, 1.25) : Theme.tileTop }
-            GradientStop { position: 1; color: Theme.tileBottom }
-        }
-        border.width: tile.focused ? 4 : 1
-        border.color: tile.focused ? Theme.accentSoft : Theme.tileBorder
-        Behavior on border.width { NumberAnimation { duration: Theme.fast } }
-
-        Text {
-            anchors { left: parent.left; bottom: parent.bottom; margins: 22 }
-            text: tile.title
-            color: Theme.text
-            font { family: Theme.font; pixelSize: Theme.fontBody; weight: Font.Medium }
-        }
+    Text {   // Spielname rechts neben der gewählten Kachel
+        id: label
+        x: box.width + 44
+        anchors.verticalCenter: parent.verticalCenter
+        text: tile.title
+        color: Theme.text
+        opacity: tile.focused ? 1 : 0
+        font { family: Theme.font; pixelSize: 36; weight: Font.Normal }
+        Behavior on opacity { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
     }
 
     TapHandler { onTapped: tile.activated() }

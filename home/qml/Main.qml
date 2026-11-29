@@ -3,8 +3,8 @@ import QtQuick.Effects
 import QtQuick.Window
 import Nativ
 
-// Phase 1: Gerüst. Vollbild-Querformat, Hintergrund mit Unschärfe-Effekt, Kachelreihe mit Federanimation,
-// Trägheit und Einrasten, obere Leiste. Platzhalter-Kacheln, die echte Bibliothek kommt in Phase 2.
+// Startbildschirm im Stil der PS5: obere Leiste mit Bereichen, Kachelreihe (gewählte Kachel links, Name daneben),
+// unten links Titel mit Spielen- und Optionen-Knopf. Platzhalter-Kacheln, die echte Bibliothek kommt in Phase 2.
 Window {
     id: win
     visible: true
@@ -61,8 +61,8 @@ Window {
     ListView {
         id: tiles
         visible: probe.indexOf("notiles") < 0
-        anchors { left: parent.left; right: parent.right; top: topBar.bottom; topMargin: 70 }
-        height: Theme.tileSizeFocus + 40
+        anchors { left: parent.left; right: parent.right; top: topBar.bottom; topMargin: 24 }
+        height: Theme.tileSizeFocus + 30
         leftMargin: Theme.margin; rightMargin: Theme.margin
         orientation: ListView.Horizontal
         spacing: Theme.gap
@@ -72,7 +72,7 @@ Window {
         snapMode: ListView.SnapToItem
         highlightRangeMode: ListView.StrictlyEnforceRange
         preferredHighlightBegin: Theme.margin
-        preferredHighlightEnd: Theme.margin + Theme.tileSizeFocus
+        preferredHighlightEnd: Theme.margin + 1   // (die gewählte Kachel steht immer ganz links)
         highlightMoveDuration: Theme.normal
         flickDeceleration: 2600
         maximumFlickVelocity: 6000
@@ -88,30 +88,46 @@ Window {
         Keys.onRightPressed: incrementCurrentIndex()
     }
 
-    // Infobereich des gewählten Spiels
+    // Infobereich unten links: Titel, Zusatzzeile, Spielen-Knopf (weiß) und Optionen-Knopf (rund)
     Column {
-        anchors { left: parent.left; leftMargin: Theme.margin; top: tiles.bottom; topMargin: 60 }
-        spacing: 18
+        id: info
+        anchors { left: parent.left; leftMargin: Theme.margin; bottom: parent.bottom; bottomMargin: 150 }
+        spacing: 26
         Text {
             id: title
             text: tiles.currentItem ? tiles.currentItem.title : ""
             color: Theme.text
-            font { family: Theme.font; pixelSize: Theme.fontTitle; weight: Font.Bold }
-            onTextChanged: titleFade.restart()
-            NumberAnimation on opacity { id: titleFade; from: 0; to: 1; duration: Theme.normal; easing.type: Easing.OutCubic }
+            font { family: Theme.font; pixelSize: 76; weight: Font.Medium }
+            onTextChanged: titleIn.restart()
+            ParallelAnimation {
+                id: titleIn
+                NumberAnimation { target: title; property: "opacity"; from: 0; to: 1; duration: Theme.normal; easing.type: Easing.OutCubic }
+                NumberAnimation { target: title; property: "x"; from: 24; to: 0; duration: Theme.normal; easing.type: Easing.OutCubic }
+            }
         }
         Text {
-            text: "Phase 1 – Gerüst: wischen, tippen, Pfeiltasten"
+            text: "Direkt  ·  zuletzt gespielt: heute"
             color: Theme.textMuted
-            font { family: Theme.font; pixelSize: Theme.fontBody }
+            font { family: Theme.font; pixelSize: Theme.fontBody; weight: Font.Light }
         }
-        Rectangle {   // "Spielen"-Knopf (Phase 4 startet hier das Spiel)
-            width: 320; height: 84; radius: 42
-            color: playTap.pressed ? Qt.darker(Theme.accent, 1.2) : Theme.accent
-            scale: playTap.pressed ? 0.96 : 1.0
-            Behavior on scale { NumberAnimation { duration: Theme.fast } }
-            Text { anchors.centerIn: parent; text: "Spielen"; color: "white"; font { family: Theme.font; pixelSize: 32; weight: Font.DemiBold } }
-            TapHandler { id: playTap }
+        Row {
+            spacing: 22
+            topPadding: 14
+            Rectangle {   // "Spielen" (Phase 4 startet hier das Spiel)
+                width: 380; height: 88; radius: 16
+                color: playTap.pressed ? "#d8e2f5" : "white"
+                scale: playTap.pressed ? 0.97 : 1.0
+                Behavior on scale { NumberAnimation { duration: Theme.fast } }
+                Text { anchors.centerIn: parent; text: "Spielen"; color: "#0a1430"; font { family: Theme.font; pixelSize: 32; weight: Font.DemiBold } }
+                TapHandler { id: playTap }
+            }
+            Rectangle {   // Optionen
+                width: 88; height: 88; radius: 44
+                color: Qt.rgba(1, 1, 1, optTap.pressed ? 0.28 : 0.14)
+                border.width: 2; border.color: Qt.rgba(1, 1, 1, 0.35)
+                Text { anchors.centerIn: parent; anchors.verticalCenterOffset: -8; text: "···"; color: Theme.text; font { family: Theme.font; pixelSize: 40; weight: Font.Bold } }
+                TapHandler { id: optTap }
+            }
         }
     }
 
