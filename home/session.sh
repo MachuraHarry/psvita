@@ -18,6 +18,8 @@ mkdir -p "$H"
 grep -q '^fullscreen' "$H/settings.ini" || echo 'fullscreen = 1' >> "$H/settings.ini"
 export RECOMP_SETTINGS_SHARED=$H/settings.ini
 log() { echo "[$(date +%H:%M:%S)] $*" >> "$H/session.log"; }
+PAUSE=/tmp/auto-rotate-$(id -u).pause   # (auto-rotate.sh dreht nichts, solange sie da ist)
+rm -f "$PAUSE"
 : > "$H/session.log"
 
 # nur eine Sitzung zur Zeit
@@ -38,6 +40,16 @@ while :; do
   else log "kein Startskript in $G"; printf '%s\n%s\n%s\n' "$id" 127 "kein Startskript gefunden" > "$H/last-run"; continue; fi
 
   log "Start $id ($script)"
+  # Drehung: X bleibt während des Spiels ungedreht, das Spiel dreht sein Bild selbst (RECOMP_WINDOW_ROTATE) -- die
+  # Drehung des X-Servers (glamor) kostete auf der Mali-G71 die halbe GPU (Rayman 15 -> 25-31 fps, 2026-11-29)
+  rot=$(xrandr --query 2>/dev/null | awk '$1 == "DSI-1" && $2 == "connected" { r = "normal"; for (k = 3; k <= NF; k++) { if ($k ~ /^\(/) break; if ($k ~ /^(left|right)$/) r = $k } print r; exit }')
+  case $rot in left|right)
+    touch "$PAUSE"
+    xrandr --output DSI-1 --rotate normal
+    xinput set-prop "pointer:fts1ba90a" "Coordinate Transformation Matrix" 1 0 0 0 1 0 0 0 1 2>/dev/null
+    export RECOMP_WINDOW_ROTATE=$rot VITA_ROTATE=$rot
+    log "Drehung $rot: X ungedreht, das Spiel dreht selbst" ;;
+  esac
   t0=$(date +%s)
   ( cd "$G" && exec "./$script" ) > "$H/last-game.log" 2>&1 &
   game=$!
@@ -46,6 +58,13 @@ while :; do
   wait "$game"; rc=$?
   [ -n "$guard" ] && { kill "$guard" 2>/dev/null; wait "$guard" 2>/dev/null; }
   t1=$(date +%s)
+  case $rot in left|right)   # Drehung zurück (auto-rotate übernimmt danach wieder)
+    xrandr --output DSI-1 --rotate "$rot"
+    if [ "$rot" = left ]; then m="0 -1 1 1 0 0 0 0 1"; else m="0 1 0 -1 0 1 0 0 1"; fi
+    xinput set-prop "pointer:fts1ba90a" "Coordinate Transformation Matrix" $m 2>/dev/null
+    unset RECOMP_WINDOW_ROTATE VITA_ROTATE ;;
+  esac
+  rm -f "$PAUSE"
   log "Ende $id (Exit $rc, $((t1 - t0)) s)"
   echo "$id $((t1 - t0))" >> "$H/playtime.log"
   { echo "$id"; echo "$rc"; tail -n 12 "$H/last-game.log"; } > "$H/last-run"

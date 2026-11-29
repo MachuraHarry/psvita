@@ -8,6 +8,7 @@
 #     left | right | normal | inverted   fest
 #   auto-rotate.sh --once      die aktuelle Lage einmal anwenden und beenden
 #   auto-rotate.sh --status    Sensorwerte und erkannte Lage anzeigen
+#   /tmp/auto-rotate-<uid>.pause vorhanden: nichts drehen (ein Spiel dreht sein Bild selbst, RECOMP_WINDOW_ROTATE)
 #
 # Das Display steht nach dem Start auf "normal" (Hochformat 1200x1920); der Touchscreen meldet immer
 # Hochformat-Koordinaten, daher braucht jede Drehung auch ihre Coordinate Transformation Matrix.
@@ -15,7 +16,7 @@ export DISPLAY=${DISPLAY:-:0}
 OUT=DSI-1
 TOUCH="pointer:fts1ba90a"
 CONF=$HOME/.config/nativ-rotation
-LOCK=${XDG_RUNTIME_DIR:-/tmp}/auto-rotate.pid
+LOCK=/tmp/auto-rotate-$(id -u).pid   # (fester Ort: per SSH und per Autostart gestartet dieselbe Sperre)
 
 acc=
 for d in /sys/bus/iio/devices/iio:device*; do
@@ -79,12 +80,14 @@ case $1 in
 esac
 
 if [ -f "$LOCK" ] && kill -0 "$(cat "$LOCK")" 2>/dev/null; then echo "auto-rotate läuft schon (pid $(cat "$LOCK"))"; exit 0; fi
-echo $$ > "$LOCK"; trap 'rm -f "$LOCK"' EXIT INT TERM
+echo $$ > "$LOCK"; trap 'rm -f "$LOCK"' EXIT; trap 'exit 0' INT TERM   # (ein TERM-Handler ersetzt das Beenden: ausdrücklich exit)
 
 sleep 2   # (xfsettingsd setzt beim Anmelden seine Display-Einstellung zuerst)
 last=$(want); apply "$last"
 same=0; tick=0
+PAUSE=/tmp/auto-rotate-$(id -u).pause   # (home/session.sh legt sie an, solange ein Spiel selbst dreht: X bleibt dann ungedreht)
 while sleep 0.5; do
+	[ -f "$PAUSE" ] && { same=0; continue; }
 	w=$(want)
 	if [ "$w" != "$(current)" ]; then
 		# erst nach einer stabilen Sekunde drehen (kein Flackern beim Bewegen)

@@ -5,6 +5,7 @@
 #include <SDL3/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static void *slurp(const char *p, size_t *n) {
 	FILE *f = fopen(p, "rb"); if (!f) return 0;
@@ -67,7 +68,8 @@ int main(int argc, char **argv) {
 	for (size_t i = 0; i < SDL_arraysize(fm); i++)
 		printf("[probe] Format %-28s %s\n", fm[i].n, SDL_GPUTextureSupportsFormat(d, fm[i].f, SDL_GPU_TEXTURETYPE_2D, fm[i].u) ? "ja" : "NEIN");
 
-	SDL_Window *w = SDL_CreateWindow("gpuprobe", 960, 544, SDL_WINDOW_RESIZABLE);
+	int ww = getenv("PROBE_W") ? atoi(getenv("PROBE_W")) : 960, wh = getenv("PROBE_H") ? atoi(getenv("PROBE_H")) : 544;
+	SDL_Window *w = SDL_CreateWindow("gpuprobe", ww, wh, SDL_WINDOW_RESIZABLE | (getenv("PROBE_FULLSCREEN") ? SDL_WINDOW_FULLSCREEN : 0));
 	if (!w || !SDL_ClaimWindowForGPUDevice(d, w)) { printf("[probe] Fenster/Swapchain: %s\n", SDL_GetError()); return 3; }
 
 	size_t vn, fn; void *vs = slurp("tri.vert.spv", &vn), *fs = slurp("tri.frag.spv", &fn);
@@ -78,6 +80,11 @@ int main(int argc, char **argv) {
 	si.code = fs; si.code_size = fn; si.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
 	SDL_GPUShader *sf = SDL_CreateGPUShader(d, &si);
 	if (!sv || !sf) { printf("[probe] Shader: %s\n", SDL_GetError()); return 4; }
+	if (getenv("PROBE_PRESENT")) {   /* PROBE_PRESENT=vsync|mailbox|immediate */
+		const char *m = getenv("PROBE_PRESENT");
+		SDL_GPUPresentMode pm = !strcmp(m, "mailbox") ? SDL_GPU_PRESENTMODE_MAILBOX : !strcmp(m, "immediate") ? SDL_GPU_PRESENTMODE_IMMEDIATE : SDL_GPU_PRESENTMODE_VSYNC;
+		printf("[probe] Present-Modus %s: %s\n", m, SDL_SetGPUSwapchainParameters(d, w, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, pm) ? "ok" : SDL_GetError());
+	}
 	SDL_GPUColorTargetDescription ct = {0}; ct.format = SDL_GetGPUSwapchainTextureFormat(d, w);
 	SDL_GPUGraphicsPipelineCreateInfo pi = {0};
 	pi.vertex_shader = sv; pi.fragment_shader = sf; pi.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;

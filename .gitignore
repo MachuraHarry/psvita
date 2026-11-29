@@ -10,8 +10,9 @@ homebrew/
 work.bin
 # Große, reproduzierbare Dinge (Skripte bauen sie neu)
 sysroot-aarch64/
+sysroot-armv7/
 toolchain/
-src/
+/src/
 # Build-Ausgaben
 tests/gpuprobe/out/
 *.o
@@ -24,3 +25,4 @@ dashboard/out/
 *.ogg
 *.wav
 updates/
+__pycache__/

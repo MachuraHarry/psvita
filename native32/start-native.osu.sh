@@ -6,6 +6,8 @@ export PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1 SDL_GPU_VULKAN_ALLOW_NONCONFORMANT=1
 export SDL_AUDIO_DRIVER=pulseaudio
 export PANVK_DEBUG=linear   # Bilder linear statt im Mali-Kachellayout: Fenster 60 statt 3-7 fps (gemessen 2026-11-29)
 export RECOMP_PRESENT_IDLE_MS=250   # ohne neues Spielbild nicht neu ausgeben (spart GPU)
+export RECOMP_FRAMES_IN_FLIGHT=2   # das Fenster wartet nicht auf sein letztes Bild: jedes Spielbild auf den Schirm (Rayman 14 statt 12 fps sichtbar, 2026-11-29)
+export RECOMP_AUDIO_QUEUE=4   # bis 4 Tonpuffer vorhalten: PulseAudio holt größere Portionen als einen Puffer ab -- mit 1 kam nur die Hälfte an (Rayman: Ton und Spiel in Zeitlupe, knackend; 2026-11-29)
 export RECOMP_ANISO=1 RECOMP_POST_AA=0   # keine 16x-Anisotropie, kein FXAA: Menü 60 statt 7 fps auf der Mali-G71
 export RECOMP_GPU_F16=native   # F32->F16 von der GPU runden statt Vita-genau nachbauen: Fenster ~29 statt 5-15 fps
 export RECOMP_MODULES=libgxm_es4.img,libgpu_es4.img RECOMP_NATIVE_TABLE=native.tbl RECOMP_TITLE=OSU000001 RECOMP_HITCH_LOG=50

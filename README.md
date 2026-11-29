@@ -320,3 +320,16 @@ Querformat-Lagen), `auto` (alle vier) oder fest `left`/`right`/`normal`/`inverte
 Sensor und Lage, `--once` wendet sie einmal an.
 
     scp scripts/tablet/auto-rotate.sh user@tablet:.local/bin/
+
+### Handy als Gamepad (vita-pad)
+
+`scripts/tablet/vita-pad.py` + `vita-pad.html` (auf dem Tablet in `~/.local/bin/`, Autostart `~/.config/autostart/vita-pad.desktop`):
+das Handy öffnet **http://tablet:8080** im Browser (quer halten, „Vollbild“ antippen) und wird zum Gamepad.
+Die Eingaben kommen per WebSocket an und werden zu einem virtuellen Xbox-360-Controller (Linux uinput), den SDL
+und damit Nativ und alle Spiele erkennen. Einmalig als root: udev-Regel `/etc/udev/rules.d/70-vita-pad-uinput.rules`
+(`/dev/uinput` für die Gruppe `input`) und Firewall `/etc/nftables.d/61_vita-pad.nft` (TCP 8080).
+Zuordnung: ✕ = A (unten), ○ = B (rechts), □ = X, △ = Y; L/R senden die Trigger (LT/RT), auf die Nativ die Vita-Tasten
+L und R legt (die Schultertasten LB/RB sind dort der Touch-Cursor, ui/padbind.h).
+Das Dashboard liest Gamepads selbst (home/src/gamepad_input.cpp, /dev/input): Steuerkreuz/Stick = Pfeile, ✕/Start = Spielen, ○ = Zurück.
+
+    scp scripts/tablet/vita-pad.py scripts/tablet/vita-pad.html user@tablet:.local/bin/

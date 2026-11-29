@@ -1,0 +1,203 @@
+#include "game_library.h"
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <algorithm>
+
+// param.sfo: Kopf "\0PSF", Schlüssel- und Datentabelle; gelesen werden TITLE und APP_VER
+static QHash<QString, QString> read_sfo(const QString &path) {
+	QHash<QString, QString> out;
+	QFile f(path);
+	if (!f.open(QIODevice::ReadOnly)) return out;
+	const QByteArray d = f.readAll();
+	if (d.size() < 20 || d.left(4) != QByteArray("\0PSF", 4)) return out;
+	auto u32 = [&](int o) { return o + 4 <= d.size() ? *reinterpret_cast<const quint32 *>(d.constData() + o) : 0u; };
+	auto u16 = [&](int o) { return o + 2 <= d.size() ? *reinterpret_cast<const quint16 *>(d.constData() + o) : quint16(0); };
+	const quint32 ko = u32(8), dof = u32(12), n = u32(16);
+	for (quint32 i = 0; i < n && 20 + 16 * (i + 1) <= quint32(d.size()); i++) {
+		const int e = 20 + 16 * int(i);
+		const int key = int(ko + u16(e)), len = int(u32(e + 4)), dat = int(dof + u32(e + 12));
+		if (key >= d.size() || dat + len > d.size()) continue;
+		const QString k = QString::fromLatin1(d.constData() + key);
+		out.insert(k, QString::fromUtf8(d.constData() + dat, len).remove(QChar('\0')).trimmed());
+	}
+	return out;
+}
+
+GameLibrary::GameLibrary(const QString &root, QObject *parent) : QAbstractListModel(parent), m_root(root) {
+	m_meta = QDir(root).absoluteFilePath("../library.json");
+	m_home = QDir(root).absoluteFilePath("../home");
+	m_debounce.setSingleShot(true);
+	m_debounce.setInterval(800);   // (ein Spiel kommt in vielen Dateien an: erst nach einer kurzen Ruhe neu einlesen)
+	connect(&m_debounce, &QTimer::timeout, this, &GameLibrary::rescan);
+	connect(&m_watch, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
+	if (QDir(root).exists()) m_watch.addPath(root);
+	load_meta();
+	take_session_results();
+	rescan();
+}
+
+// session.sh hängt nach jedem Spiel "<id> <sekunden>" an playtime.log und schreibt last-run (id, Exit-Code, Protokoll)
+void GameLibrary::take_session_results() {
+	QFile pl(m_home + "/playtime.log");
+	if (pl.open(QIODevice::ReadOnly)) {
+		for (const QByteArray &line : pl.readAll().split('\n')) {
+			const QList<QByteArray> f = line.trimmed().split(' ');
+			if (f.size() == 2) m_saved[QString::fromUtf8(f[0])].second += f[1].toLongLong();
+		}
+		pl.close(); pl.remove();
+		save_meta();
+	}
+	QFile lr(m_home + "/last-run");
+	if (lr.open(QIODevice::ReadOnly)) {
+		const QList<QByteArray> lines = lr.readAll().split('\n');
+		lr.close(); lr.remove();
+		if (lines.size() >= 2) {
+			const QString id = QString::fromUtf8(lines[0]).trimmed();
+			const int rc = lines[1].trimmed().toInt();
+			// 0: normal beendet; 130/143/137: über den Touch-Wächter beendet (Nativ endet auf SIGTERM mit 130) -- kein Fehler
+			if (rc != 0 && rc != 130 && rc != 143 && rc != 137) {
+				QStringList log; for (int i = 2; i < lines.size(); i++) if (!lines[i].trimmed().isEmpty()) log << QString::fromUtf8(lines[i]);
+				m_lastRun = { { "gameId", id }, { "code", rc }, { "log", log.mid(qMax(0, log.size() - 8)).join('\n') } };
+				emit lastRunChanged();
+			}
+		}
+	}
+}
+
+void GameLibrary::dismissLastRun() { m_lastRun.clear(); emit lastRunChanged(); }
+
+bool GameLibrary::requestLaunch(const QString &id) {
+	QDir().mkpath(m_home);
+	QFile f(m_home + "/.launch");
+	if (!f.open(QIODevice::WriteOnly)) return false;
+	f.write(id.toUtf8() + "\n");
+	markStarted(id);
+	return true;
+}
+
+void GameLibrary::load_meta() {
+	QFile f(m_meta);
+	if (!f.open(QIODevice::ReadOnly)) return;
+	const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+	for (auto it = o.begin(); it != o.end(); ++it) {
+		const QJsonObject g = it.value().toObject();
+		m_saved.insert(it.key(), { QDateTime::fromString(g.value("lastPlayed").toString(), Qt::ISODate),
+		                           qint64(g.value("playSeconds").toDouble()) });
+	}
+}
+
+void GameLibrary::save_meta() const {
+	QJsonObject o;
+	for (auto it = m_saved.begin(); it != m_saved.end(); ++it) {
+		QJsonObject g;
+		if (it->first.isValid()) g.insert("lastPlayed", it->first.toString(Qt::ISODate));
+		g.insert("playSeconds", double(it->second));
+		o.insert(it.key(), g);
+	}
+	QFile f(m_meta + ".tmp");
+	if (f.open(QIODevice::WriteOnly)) { f.write(QJsonDocument(o).toJson()); f.close(); QFile::remove(m_meta); f.rename(m_meta); }
+}
+
+void GameLibrary::rescan() {
+	QVector<GameEntry> games;
+	const QDir root(m_root);
+	for (const QString &id : root.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+		GameEntry g;
+		g.id = id;
+		g.dir = root.absoluteFilePath(id);
+		const QDir dir(g.dir);
+		g.native = QFileInfo(dir.filePath("start-native.sh")).isExecutable();
+		g.recomp = QFileInfo(dir.filePath("start.sh")).isExecutable();
+		if (!g.native && !g.recomp) continue;   // (noch kein startbares Spiel: z. B. halb kopiert)
+		const QString sys = dir.filePath("fs/app0/sce_sys");
+		const auto sfo = read_sfo(sys + "/param.sfo");
+		g.title = sfo.value("TITLE", sfo.value("STITLE", id));
+		QString v = sfo.value("APP_VER");
+		while (v.startsWith('0') && v.size() > 1 && v[1] != '.') v.remove(0, 1);
+		g.version = v;
+		g.needsRebuild = QFileInfo(dir.filePath("missed_functions.txt")).size() > 0;
+		{ QFile u(dir.filePath("update.json")); if (u.open(QIODevice::ReadOnly)) g.updateVersion = QJsonDocument::fromJson(u.readAll()).object().value("version").toString(); }
+		if (QFileInfo::exists(sys + "/icon0.png")) g.icon = QUrl::fromLocalFile(sys + "/icon0.png");
+		// Hintergrund: pic0.png, sonst das LiveArea-Bild, sonst (leer) das vergrößerte Icon in QML
+		for (const QString &c : { sys + "/pic0.png", sys + "/livearea/contents/bg0.png", sys + "/livearea/contents/bg.png" })
+			if (QFileInfo::exists(c)) { g.background = QUrl::fromLocalFile(c); break; }
+		const auto saved = m_saved.value(id);
+		g.lastPlayed = saved.first;
+		g.playSeconds = saved.second;
+		games.push_back(g);
+	}
+	// zuletzt gespielt zuerst, nie gespielte alphabetisch dahinter (wie die PS5)
+	std::stable_sort(games.begin(), games.end(), [](const GameEntry &a, const GameEntry &b) {
+		if (a.lastPlayed.isValid() != b.lastPlayed.isValid()) return a.lastPlayed.isValid();
+		if (a.lastPlayed.isValid()) return a.lastPlayed > b.lastPlayed;
+		return a.title.compare(b.title, Qt::CaseInsensitive) < 0;
+	});
+	beginResetModel();
+	const bool changed = games.size() != m_games.size();
+	m_games = games;
+	endResetModel();
+	if (changed) emit countChanged();
+}
+
+int GameLibrary::rowCount(const QModelIndex &parent) const { return parent.isValid() ? 0 : m_games.size(); }
+
+QString GameLibrary::describe_last(const QDateTime &t) {
+	if (!t.isValid()) return QStringLiteral("noch nicht gespielt");
+	const qint64 days = t.date().daysTo(QDate::currentDate());
+	if (days <= 0) return QStringLiteral("heute");
+	if (days == 1) return QStringLiteral("gestern");
+	if (days < 7) return QStringLiteral("vor %1 Tagen").arg(days);
+	return t.date().toString("dd.MM.yyyy");
+}
+
+QString GameLibrary::describe_time(qint64 s) {
+	if (s < 60) return {};
+	if (s < 3600) return QStringLiteral("%1 Min.").arg(s / 60);
+	return QStringLiteral("%1 Std. %2 Min.").arg(s / 3600).arg((s % 3600) / 60);
+}
+
+QVariant GameLibrary::data(const QModelIndex &index, int role) const {
+	if (!index.isValid() || index.row() >= m_games.size()) return {};
+	const GameEntry &g = m_games[index.row()];
+	switch (role) {
+	case IdRole: return g.id;
+	case TitleRole: return g.title;
+	case VersionRole: return g.version;
+	case IconRole: return g.icon;
+	case BackgroundRole: return g.background;
+	case ModeRole: return g.native ? QStringLiteral("Direkt") : QStringLiteral("Rekompiliert");
+	case NeedsRebuildRole: return g.needsRebuild;
+	case LastPlayedRole: return describe_last(g.lastPlayed);
+	case PlayTimeRole: return describe_time(g.playSeconds);
+	case UpdateRole: return g.updateVersion;
+	}
+	return {};
+}
+
+QHash<int, QByteArray> GameLibrary::roleNames() const {
+	return { { IdRole, "gameId" }, { TitleRole, "title" }, { VersionRole, "version" }, { IconRole, "icon" },
+	         { BackgroundRole, "background" }, { ModeRole, "mode" }, { NeedsRebuildRole, "needsRebuild" },
+	         { LastPlayedRole, "lastPlayed" }, { PlayTimeRole, "playTime" }, { UpdateRole, "update" } };
+}
+
+QVariantMap GameLibrary::get(int row) const {
+	QVariantMap m;
+	if (row < 0 || row >= m_games.size()) return m;
+	const auto roles = roleNames();
+	for (auto it = roles.begin(); it != roles.end(); ++it) m.insert(QString::fromUtf8(it.value()), data(index(row), it.key()));
+	return m;
+}
+
+void GameLibrary::markStarted(const QString &id) {
+	auto &s = m_saved[id];
+	s.first = QDateTime::currentDateTime();
+	save_meta();
+}
+
+void GameLibrary::addPlayTime(const QString &id, int seconds) {
+	m_saved[id].second += seconds;
+	save_meta();
+}

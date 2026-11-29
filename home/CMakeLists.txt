@@ -14,6 +14,7 @@ qt_add_executable(nativ-home
     src/main.cpp
     src/system_status.cpp src/system_status.h
     src/game_library.cpp src/game_library.h
+    src/gamepad_input.cpp src/gamepad_input.h
 )
 
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)

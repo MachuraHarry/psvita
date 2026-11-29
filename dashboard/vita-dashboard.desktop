@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=PS Vita Dashboard
+Comment=Vita-Spiele auf dem Tablet starten
+Exec=/home/user/vita/menu/session.sh
+Icon=applications-games
+Terminal=false
+Categories=Game;
+NoDisplay=false

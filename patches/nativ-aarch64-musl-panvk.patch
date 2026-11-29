@@ -52,7 +52,7 @@ index bed2cc7..025732d 100644
  /* count leading sign bits (VCLS): the bits after the sign bit equal to it, in a bits-wide element */
  static inline uint32_t CLS(int64_t v, int bits) { uint64_t y = (uint64_t)(v < 0 ? ~v : v) & (bits == 64 ? ~0ull : (1ull << bits) - 1); int n = 0; while (n < bits && !(y >> (bits - 1 - n) & 1)) n++; return (uint32_t)(n - 1); }
 diff --git i/runtime/audio/ngs.c w/runtime/audio/ngs.c
-index 38ca1d6..de6a034 100644
+index 38ca1d6..fa2bdda 100644
 --- i/runtime/audio/ngs.c
 +++ w/runtime/audio/ngs.c
 @@ -22,7 +22,7 @@
@@ -64,6 +64,23 @@ index 38ca1d6..de6a034 100644
  #endif
  #include "third_party/libatrac9/libatrac9.h"   /* MIT, vendored unmodified */
  
+@@ -1118,7 +1118,16 @@ static void h_system_update(Cpu *c) {
+ 	 * (RECOMP_SCHED=vita) the thread gives its run slot up for it, and takes one back before the
+ 	 * guest callbacks below */
+ 	int b = sched_block_begin();
++	struct timespec tq0, tq1; clock_gettime(CLOCK_MONOTONIC, &tq0);
+ 	pthread_mutex_lock(&lock);
++	clock_gettime(CLOCK_MONOTONIC, &tq1);
++	{	/* RECOMP_AUDIO_RATE_LOG: this call's wait for the NGS lock and its whole time, every 5 s */
++		static int lg = -1; if (lg < 0) lg = getenv("RECOMP_AUDIO_RATE_LOG") != 0;
++		static double lockw, total; static unsigned n; static struct timespec tp, t5; static int have;
++		if (lg) { double w = (tq1.tv_sec - tq0.tv_sec) * 1e3 + (tq1.tv_nsec - tq0.tv_nsec) / 1e6; lockw += w;
++			if (have) total += (tq0.tv_sec - tp.tv_sec) * 1e3 + (tq0.tv_nsec - tp.tv_nsec) / 1e6; tp = tq0; n++;
++			if (!have) { t5 = tq0; have = 1; }
++			if (tq0.tv_sec - t5.tv_sec >= 5) { fprintf(stderr, "    ngs update: %u calls, %.2f ms between calls, lock wait %.2f ms each\n", n, total / n, lockw / n); lockw = total = 0; n = 0; t5 = tq0; } } }
+ 	dump_setup(); updates++;
+ 	static float tmp[2 * 4096];
+ 	uint32_t gn = granularity > 4096 ? 4096 : granularity;
 diff --git i/runtime/core/kernel.c w/runtime/core/kernel.c
 index 3c64695..1ea1f76 100644
 --- i/runtime/core/kernel.c
@@ -155,8 +172,26 @@ index 07b1817..01cfed3 100644
  	game_entry = strtoul(argv[2], 0, 16);
  	if (!guest_lookup(game_entry & ~1u)) { fprintf(stderr, "%#x is not a recompiled function\n", game_entry); return 1; }
  	window_run(game, 0);   /* window.c: on its own thread with a window, or right here headless */
+diff --git i/runtime/gfx/display.c w/runtime/gfx/display.c
+index 0b73988..d0c3147 100644
+--- i/runtime/gfx/display.c
++++ w/runtime/gfx/display.c
+@@ -532,6 +532,13 @@ static void h_audio_output(Cpu *c) {   /* (port, buffer) */
+ 	 * wait for the output to drain). A sound thread that checks for its grain (`cmp r0, #0x200; bne exit`) quit after its first buffer */
+ 	const uint32_t result = A1 ? port_len[i] : 0;
+ 	if (A1) wav_write(i, G(A1));
++	{	/* RECOMP_AUDIO_RATE_LOG=1: the samples each port got per second of real time, every 5 s (a port fed slower than
++		 * its rate plays slow and runs dry) */
++		static int lg = -1; if (lg < 0) lg = getenv("RECOMP_AUDIO_RATE_LOG") != 0;
++		static uint64_t t0, got[8];
++		if (lg && A1) { got[i] += port_len[i]; uint64_t t = raw_us(); if (!t0) t0 = t;
++			if (t - t0 >= 5000000) { fprintf(stderr, "    audio rate:"); for (int k = 0; k < 8; k++) if (port_len[k]) fprintf(stderr, " port %d %.0f/s (of %u)", k, got[k] * 1e6 / (double)(t - t0), port_freq[k]);
++				fprintf(stderr, "\n"); memset(got, 0, sizeof got); t0 = t; } } }
+ 	if (port_dev[i]) {
+ 		if (A1) {
+ 			uint32_t n = port_len[i] * port_ch[i];
 diff --git i/runtime/gfx/gfx_gpu.c w/runtime/gfx/gfx_gpu.c
-index 6d364ff..c0495a8 100644
+index 6d364ff..f714bec 100644
 --- i/runtime/gfx/gfx_gpu.c
 +++ w/runtime/gfx/gfx_gpu.c
 @@ -1,3 +1,4 @@
@@ -258,7 +293,37 @@ index 6d364ff..c0495a8 100644
  	if (d->fp_disabled) { bs.enable_color_write_mask = true; bs.color_write_mask = 0; }
  	else if (d->blend.present && (d->blend.mask & 0xf) != 0xf) {
  		bs.enable_color_write_mask = true;
-@@ -5991,6 +6020,22 @@ void gfx_gpu_build_status(double *wait_ms, double *total_ms, int *inflight) {
+@@ -3524,9 +3553,29 @@ static int readback_due(const Readback *r) { return readback_wait_all() || r->fr
+  * download (a shot, a CPU write over a GPU target) waits for two frames of queued GPU work instead of one -- the
+  * headless run's shot frames went 30 -> 54 ms; RECOMP_GPU_READBACK_AGE=1 keeps the queue one frame deep. */
+ static uint64_t prewait_us; static uint32_t prewait_n;
++/* The frame fences: how far the CPU may run ahead of the GPU. Only readbacks paced the renderer to the GPU before, so a
++ * game with none ran ahead until the 64 MB vertex ring wrapped -- over a second of queued GPU work on the Mali-G71
++ * (Rayman Origins: 26 game frames a second, each window present behind that queue, 0.8 on the screen; 2026-11-29).
++ * Each present submits an empty command buffer with a fence (on the one queue it signals once all the frame's work
++ * is done); the present RECOMP_GPU_MAX_AHEAD (default 2) frames later waits for it -- outside the renderer lock,
++ * with the readbacks' pre-wait (gfx_dispatch.c). 0: no limit, as before. */
++#define FFENCE_N 8
++static SDL_GPUFence *ffence[FFENCE_N]; static uint64_t ffence_no[FFENCE_N];
++static int max_ahead(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_GPU_MAX_AHEAD"); v = e && *e ? atoi(e) : 2; if (v > FFENCE_N - 2) v = FFENCE_N - 2; } return v; }
++static void frame_fence_present(void) {
++	if (max_ahead() <= 0) return;
++	const int k = (int)(gpu_frame_no % FFENCE_N);
++	if (ffence[k]) { SDL_WaitForGPUFences(gpu(), true, &ffence[k], 1); SDL_ReleaseGPUFence(gpu(), ffence[k]); ffence[k] = 0; }   /* (long done: waited for FFENCE_N - max_ahead presents ago) */
++	SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(gpu());
++	if (cmd) { ffence[k] = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd); ffence_no[k] = gpu_frame_no; }
++}
+ int gfx_gpu_readbacks_due(void **fences, int max) {
+ 	if (!gpu()) return 0;
+ 	int n = 0;
++	if (max_ahead() > 0 && gpu_frame_no >= (uint64_t)max_ahead()) {   /* the frame fence max_ahead presents back (frame_fence_present): waited for with the readbacks */
++		const uint64_t want = gpu_frame_no - (uint64_t)max_ahead() + 1; const int k = (int)(want % FFENCE_N);
++		if (ffence[k] && ffence_no[k] == want && !SDL_QueryGPUFence(gpu(), ffence[k]) && n < max) fences[n++] = ffence[k];
++	}
+ 	for (int i = 0; i < nreadbacks && n < max; i++) { Readback *r = &readbacks[i]; if (readback_due(r) && !SDL_QueryGPUFence(gpu(), r->fence)) { r->pinned = 1; fences[n++] = r->fence; } }
+ 	return n;
+ }
+@@ -5991,6 +6040,22 @@ void gfx_gpu_build_status(double *wait_ms, double *total_ms, int *inflight) {
  	pthread_mutex_lock(&bq_m); *inflight = bq_inflight - bq_low; pthread_mutex_unlock(&bq_m);   /* (the recipes' prebuilds aren't the game waiting) */
  }
  void gfx_gpu_draw(const GfxDraw *d) {
@@ -281,7 +346,15 @@ index 6d364ff..c0495a8 100644
  	if (!gpu() || !scene_entry) { if (!gpu() || scene_soft) gfx_soft_draw(d); return; }   /* (no target and no software scene: nothing begun to draw into -- dropped) */
  	disp_note(DISP_DRAWS);
  	if (ao_scene) ao_note_draw(d);   /* the main scene's camera, for its ambient occlusion */
-@@ -6827,6 +6872,18 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
+@@ -6760,6 +6825,7 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
+ 	render_scale_init();
+ 	hud_note_present(base);
+ 	if (gpu()) { batch_flush("present"); readbacks_complete_at_present(); vis_complete(0); }   /* normally empty: the scene's end flushed; the CPU reads its readbacks from the next frame on */
++	if (gpu()) frame_fence_present();
+ 	if (gpu() && fence_stats_on()) fence_stats_present();
+ 	if (stats) {
+ 		fprintf(stderr, "    gpu stats: frame %llu: %u draws on the GPU (%llu indices), %u on the software path this frame, %u skipped (building), %u readbacks, tables %d shaders %d pipelines", (unsigned long long)gpu_frame_no, n_gpu_draws, (unsigned long long)n_gpu_indices, n_fallback, n_async_skips, n_readbacks, nshaders, npipelines); n_readbacks = 0; n_gpu_indices = 0; if (!hitch_log()) n_async_skips = 0;
+@@ -6827,6 +6893,18 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
  		if (srgb_copy < 0) { extern int post_srgb_raw_ready(SDL_GPUDevice *); const char *dv = SDL_GetGPUDeviceDriver(gpu());
  			srgb_copy = getenv("RECOMP_GPU_SRGB_PRESENT_SYNC") ? 0 : (dv && !strcmp(dv, "vulkan")) || post_srgb_raw_ready(gpu()); }
  		const int via_gpu = e->gpu_dirty && !gfx_soft_shot_due() && format == 0 && window_active() && !no_gpu_present && (e->kind != TK_U8S || srgb_copy);
@@ -376,11 +449,96 @@ index ec2c905..592ec18 100644
  	finish_ctx = A0; finish_scenes = nscenes; finish_n++;
  	if (finish_ctx) finish_check("at its call, waits for");
  }
+diff --git i/runtime/gfx/post.c w/runtime/gfx/post.c
+index 1f5cae1..8940592 100644
+--- i/runtime/gfx/post.c
++++ w/runtime/gfx/post.c
+@@ -244,3 +244,46 @@ int post_present(SDL_GPUDevice *gpu, SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *
+ 	pass(cmd, swap, SDL_GPU_LOADOP_CLEAR, p_cas, out_tex, dx, dy, (float)ow, (float)oh, sharp);
+ 	return 1;
+ }
++
++/* window.c's RECOMP_WINDOW_ROTATE: the frame turned a quarter into a portrait swapchain (rot.frag), one full-window pass
++ * that also clears outside the picture. (dx, dy, dw, dh): the picture's rect in the landscape window (wh x ww); (px, py,
++ * pw, ph): its source rect in the frame (sw x sh); rot 1 as xrandr's left, 3 its right. Vulkan only (no MSL twin):
++ * 0 elsewhere or when a creation fails -- the caller then blits unturned. */
++int post_present_rot(SDL_GPUDevice *gpu, SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *src, uint32_t sw, uint32_t sh,
++                     float px, float py, float pw, float ph, SDL_GPUTexture *swap, SDL_GPUTextureFormat swap_fmt,
++                     uint32_t ww, uint32_t wh, float dx, float dy, float dw, float dh, int rot) {
++	static SDL_GPUShader *rv, *rf; static SDL_GPUGraphicsPipeline *rp_; static SDL_GPUTextureFormat rfmt = SDL_GPU_TEXTUREFORMAT_INVALID;
++	static SDL_GPUSampler *rs; static int bad;
++	if (bad || !src || !swap || !sw || !sh || !(SDL_GetGPUShaderFormats(gpu) & SDL_GPU_SHADERFORMAT_SPIRV)) return 0;
++	if (!rv) {
++		SDL_GPUShaderCreateInfo cv = { .code = (const Uint8 *)vk_post_vert, .code_size = sizeof vk_post_vert, .entrypoint = "main", .format = SDL_GPU_SHADERFORMAT_SPIRV, .stage = SDL_GPU_SHADERSTAGE_VERTEX };
++		SDL_GPUShaderCreateInfo cf = { .code = (const Uint8 *)vk_rot_frag, .code_size = sizeof vk_rot_frag, .entrypoint = "main", .format = SDL_GPU_SHADERFORMAT_SPIRV,
++			.stage = SDL_GPU_SHADERSTAGE_FRAGMENT, .num_samplers = 1, .num_uniform_buffers = 1 };
++		rv = SDL_CreateGPUShader(gpu, &cv); rf = SDL_CreateGPUShader(gpu, &cf);
++		SDL_GPUSamplerCreateInfo sci = {0};
++		sci.min_filter = sci.mag_filter = SDL_GPU_FILTER_LINEAR; sci.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
++		sci.address_mode_u = sci.address_mode_v = sci.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
++		rs = SDL_CreateGPUSampler(gpu, &sci);
++		if (!rv || !rf || !rs) { SDL_Log("post: turned present unavailable (%s): unturned blit", SDL_GetError()); bad = 1; return 0; }
++	}
++	if (rfmt != swap_fmt) {
++		if (rp_) SDL_ReleaseGPUGraphicsPipeline(gpu, rp_);
++		SDL_GPUColorTargetDescription ct = { .format = swap_fmt };
++		SDL_GPUGraphicsPipelineCreateInfo pi = {0};
++		pi.vertex_shader = rv; pi.fragment_shader = rf; pi.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
++		pi.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE; pi.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
++		pi.target_info.color_target_descriptions = &ct; pi.target_info.num_color_targets = 1;
++		rp_ = SDL_CreateGPUGraphicsPipeline(gpu, &pi); rfmt = swap_fmt;
++		if (!rp_) { SDL_Log("post: turned present pipeline unavailable (%s): unturned blit", SDL_GetError()); bad = 1; return 0; }
++	}
++	SDL_GPUColorTargetInfo ct = { .texture = swap, .load_op = SDL_GPU_LOADOP_DONT_CARE, .store_op = SDL_GPU_STOREOP_STORE };
++	SDL_GPURenderPass *rpass = SDL_BeginGPURenderPass(cmd, &ct, 1, NULL);
++	SDL_GPUViewport v = { 0, 0, (float)ww, (float)wh, 0.0f, 1.0f }; SDL_SetGPUViewport(rpass, &v);
++	SDL_BindGPUGraphicsPipeline(rpass, rp_);
++	SDL_GPUTextureSamplerBinding b = { .texture = src, .sampler = rs }; SDL_BindGPUFragmentSamplers(rpass, 0, &b, 1);
++	struct { float a[4], b[4], c[4]; } u = { { (float)ww, (float)wh, (float)rot, 0 }, { dx, dy, dw, dh }, { px / (float)sw, py / (float)sh, pw / (float)sw, ph / (float)sh } };
++	SDL_PushGPUFragmentUniformData(cmd, 0, &u, sizeof u);
++	SDL_DrawGPUPrimitives(rpass, 3, 1, 0, 0);
++	SDL_EndGPURenderPass(rpass);
++	return 1;
++}
+diff --git i/runtime/gfx/shaders/rot.frag w/runtime/gfx/shaders/rot.frag
+new file mode 100644
+index 0000000..af7efca
+--- /dev/null
++++ w/runtime/gfx/shaders/rot.frag
+@@ -0,0 +1,15 @@
++#version 450
++// post.c's post_present_rot: the game frame into a portrait swapchain, turned a quarter (window.c, RECOMP_WINDOW_ROTATE):
++// the X server then needn't rotate the whole screen itself -- on the Mali-G71 tablet that copy cost half the GPU
++// (Rayman Origins 15 -> 25-31 fps, 2026-11-29). a: swapchain width, height, rotation (1: like xrandr left, 3: right);
++// b: the picture's rect in the landscape window (x, y, w, h); c: its source rect in the frame, normalized (u, v, du, dv)
++layout(set = 2, binding = 0) uniform sampler2D t;
++layout(set = 3, binding = 0, std140) uniform RotU { vec4 a; vec4 b; vec4 c; } u;
++layout(location = 0) out vec4 o;
++void main() {
++	vec2 n = gl_FragCoord.xy / u.a.xy;                                   // 0-1 across the portrait swapchain
++	vec2 l = u.a.z < 2.0 ? vec2(1.0 - n.y, n.x) : vec2(n.y, 1.0 - n.x);   // the same point in the landscape window, 0-1
++	vec2 p = (l * u.a.yx - u.b.xy) / u.b.zw;                              // 0-1 across the picture
++	if (any(lessThan(p, vec2(0.0))) || any(greaterThanEqual(p, vec2(1.0)))) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
++	o = vec4(texture(t, u.c.xy + p * u.c.zw).rgb, 1.0);
++}
 diff --git i/runtime/gfx/usse_spirv.c w/runtime/gfx/usse_spirv.c
-index 0c487e9..34bc384 100644
+index 0c487e9..085e0d4 100644
 --- i/runtime/gfx/usse_spirv.c
 +++ w/runtime/gfx/usse_spirv.c
-@@ -1321,6 +1321,11 @@ static int ldst_pointer_sa(const UOp *code, int i) {
+@@ -297,6 +297,12 @@ static uint32_t half_to_float_spv(Spv *s, uint32_t h_u32) {
+  * screen. Denormals, flush-to-zero, overflow-to-infinity and NaN's quiet bit are all handled now,
+  * via OpSelect instead of real branches (this pass stays single-basic-block throughout). */
+ static uint32_t float_to_half_spv(Spv *s, uint32_t f) {
++	if (f16_mode() == 2) {   /* native: the GPU's conversion as it is, overflow and NaN included -- the high half packs the 0.0, so
++		                    * the word is already the half alone. The masked form's overflow/NaN selects cost ~10 instructions every
++		                    * F16 write: most of a 2D sprite program on the Mali-G71 (Rayman Origins, 2026-11-29) */
++		uint32_t vecid = result2(s, &s->func, SpvOpCompositeConstruct, t_vec(s, t_float(s), 2), f, c_float(s, 0.0f));
++		return result3(s, &s->func, SpvOpExtInst, t_uint(s), s->glsl_ext, 58 /*PackHalf2x16*/, vecid);
++	}
+ 	if (f16_mode()) {
+ 		uint32_t bits = result1(s, &s->func, SpvOpBitcast, t_uint(s), f), src = f;
+ 		uint32_t e = result3(s, &s->func, SpvOpBitFieldUExtract, t_uint(s), bits, c_uint(s, 23), c_uint(s, 8));
+@@ -1321,6 +1327,11 @@ static int ldst_pointer_sa(const UOp *code, int i) {
  		if (w->op == OP_VBW ? w->dst.bank != op->s0.bank || !vbw_writes_word(code, j, op->s0.num) : !writes_word(w, op->s0.bank, op->s0.num)) continue;
  		if (w->op == OP_I32MAD && w->sub2 == 2 && w->s2.bank == BK_SA) return w->s2.num;   /* a full-width addend from SA: the pointer */
  		if (w->op == OP_I32MAD2 && !w->sub2 && w->s2.bank == BK_SA && !(w->s2.negabs & 1)) return w->s2.num;   /* I32MAD2's addend is always whole (Killzone's quarter-res pass: (960y + x) * 32 + SA11) */
@@ -392,6 +550,143 @@ index 0c487e9..34bc384 100644
  		return -1;
  	}
  	return -1;
+diff --git i/runtime/gfx/vk_shaders.h w/runtime/gfx/vk_shaders.h
+index 86fca1d..6080b37 100644
+--- i/runtime/gfx/vk_shaders.h
++++ w/runtime/gfx/vk_shaders.h
+@@ -3103,3 +3103,132 @@ static const uint32_t vk_vis_query_frag[] = {
+ 0x00000006,0x00000017,0x00000014,0x00000015,
+ 0x00000016,0x00000015,0x000100fd,0x00010038,
+ };
++static const uint32_t vk_rot_frag[] = {
++0x07230203,0x00010300,0x000d000b,0x0000007b,
++0x00000000,0x00020011,0x00000001,0x0006000b,
++0x00000001,0x4c534c47,0x6474732e,0x3035342e,
++0x00000000,0x0003000e,0x00000000,0x00000001,
++0x0007000f,0x00000004,0x00000004,0x6e69616d,
++0x00000000,0x0000000c,0x00000057,0x00030010,
++0x00000004,0x00000007,0x00040047,0x0000000c,
++0x0000000b,0x0000000f,0x00030047,0x0000000f,
++0x00000002,0x00050048,0x0000000f,0x00000000,
++0x00000023,0x00000000,0x00050048,0x0000000f,
++0x00000001,0x00000023,0x00000010,0x00050048,
++0x0000000f,0x00000002,0x00000023,0x00000020,
++0x00040047,0x00000011,0x00000021,0x00000000,
++0x00040047,0x00000011,0x00000022,0x00000003,
++0x00040047,0x00000057,0x0000001e,0x00000000,
++0x00040047,0x0000005d,0x00000021,0x00000000,
++0x00040047,0x0000005d,0x00000022,0x00000002,
++0x00020013,0x00000002,0x00030021,0x00000003,
++0x00000002,0x00030016,0x00000006,0x00000020,
++0x00040017,0x00000007,0x00000006,0x00000002,
++0x00040017,0x0000000a,0x00000006,0x00000004,
++0x00040020,0x0000000b,0x00000001,0x0000000a,
++0x0004003b,0x0000000b,0x0000000c,0x00000001,
++0x0005001e,0x0000000f,0x0000000a,0x0000000a,
++0x0000000a,0x00040020,0x00000010,0x00000002,
++0x0000000f,0x0004003b,0x00000010,0x00000011,
++0x00000002,0x00040015,0x00000012,0x00000020,
++0x00000001,0x0004002b,0x00000012,0x00000013,
++0x00000000,0x00040020,0x00000014,0x00000002,
++0x0000000a,0x00040015,0x0000001a,0x00000020,
++0x00000000,0x0004002b,0x0000001a,0x0000001b,
++0x00000002,0x00040020,0x0000001c,0x00000002,
++0x00000006,0x0004002b,0x00000006,0x0000001f,
++0x40000000,0x00020014,0x00000020,0x0004002b,
++0x00000006,0x00000025,0x3f800000,0x0004002b,
++0x0000001a,0x0000002b,0x00000000,0x0004002b,
++0x00000012,0x0000003d,0x00000001,0x0004002b,
++0x00000006,0x00000047,0x00000000,0x0005002c,
++0x00000007,0x00000048,0x00000047,0x00000047,
++0x00040017,0x00000049,0x00000020,0x00000002,
++0x0005002c,0x00000007,0x00000050,0x00000025,
++0x00000025,0x00040020,0x00000056,0x00000003,
++0x0000000a,0x0004003b,0x00000056,0x00000057,
++0x00000003,0x0007002c,0x0000000a,0x00000058,
++0x00000047,0x00000047,0x00000047,0x00000025,
++0x00090019,0x0000005a,0x00000006,0x00000001,
++0x00000000,0x00000000,0x00000000,0x00000001,
++0x00000000,0x0003001b,0x0000005b,0x0000005a,
++0x00040020,0x0000005c,0x00000000,0x0000005b,
++0x0004003b,0x0000005c,0x0000005d,0x00000000,
++0x0004002b,0x00000012,0x0000005f,0x00000002,
++0x00050036,0x00000002,0x00000004,0x00000000,
++0x00000003,0x000200f8,0x00000005,0x000300f7,
++0x00000070,0x00000000,0x000300fb,0x0000002b,
++0x00000071,0x000200f8,0x00000071,0x0004003d,
++0x0000000a,0x0000000d,0x0000000c,0x0007004f,
++0x00000007,0x0000000e,0x0000000d,0x0000000d,
++0x00000000,0x00000001,0x00050041,0x00000014,
++0x00000015,0x00000011,0x00000013,0x0004003d,
++0x0000000a,0x00000016,0x00000015,0x0007004f,
++0x00000007,0x00000017,0x00000016,0x00000016,
++0x00000000,0x00000001,0x00050088,0x00000007,
++0x00000018,0x0000000e,0x00000017,0x00060041,
++0x0000001c,0x0000001d,0x00000011,0x00000013,
++0x0000001b,0x0004003d,0x00000006,0x0000001e,
++0x0000001d,0x000500b8,0x00000020,0x00000021,
++0x0000001e,0x0000001f,0x000300f7,0x00000024,
++0x00000000,0x000400fa,0x00000021,0x00000023,
++0x0000002f,0x000200f8,0x00000023,0x00050051,
++0x00000006,0x00000029,0x00000018,0x00000001,
++0x00050083,0x00000006,0x0000002a,0x00000025,
++0x00000029,0x00050051,0x00000006,0x0000002d,
++0x00000018,0x00000000,0x00050050,0x00000007,
++0x0000002e,0x0000002a,0x0000002d,0x000200f9,
++0x00000024,0x000200f8,0x0000002f,0x00050051,
++0x00000006,0x00000031,0x00000018,0x00000001,
++0x00050051,0x00000006,0x00000033,0x00000018,
++0x00000000,0x00050083,0x00000006,0x00000034,
++0x00000025,0x00000033,0x00050050,0x00000007,
++0x00000035,0x00000031,0x00000034,0x000200f9,
++0x00000024,0x000200f8,0x00000024,0x000700f5,
++0x00000007,0x0000007a,0x0000002e,0x00000023,
++0x00000035,0x0000002f,0x0007004f,0x00000007,
++0x0000003b,0x00000016,0x00000016,0x00000001,
++0x00000000,0x00050085,0x00000007,0x0000003c,
++0x0000007a,0x0000003b,0x00050041,0x00000014,
++0x0000003e,0x00000011,0x0000003d,0x0004003d,
++0x0000000a,0x0000003f,0x0000003e,0x0007004f,
++0x00000007,0x00000040,0x0000003f,0x0000003f,
++0x00000000,0x00000001,0x00050083,0x00000007,
++0x00000041,0x0000003c,0x00000040,0x0007004f,
++0x00000007,0x00000044,0x0000003f,0x0000003f,
++0x00000002,0x00000003,0x00050088,0x00000007,
++0x00000045,0x00000041,0x00000044,0x000500b8,
++0x00000049,0x0000004a,0x00000045,0x00000048,
++0x0004009a,0x00000020,0x0000004b,0x0000004a,
++0x000400a8,0x00000020,0x0000004c,0x0000004b,
++0x000300f7,0x0000004e,0x00000000,0x000400fa,
++0x0000004c,0x0000004d,0x0000004e,0x000200f8,
++0x0000004d,0x000500be,0x00000049,0x00000051,
++0x00000045,0x00000050,0x0004009a,0x00000020,
++0x00000052,0x00000051,0x000200f9,0x0000004e,
++0x000200f8,0x0000004e,0x000700f5,0x00000020,
++0x00000053,0x0000004b,0x00000024,0x00000052,
++0x0000004d,0x000300f7,0x00000055,0x00000000,
++0x000400fa,0x00000053,0x00000054,0x00000055,
++0x000200f8,0x00000054,0x0003003e,0x00000057,
++0x00000058,0x000200f9,0x00000070,0x000200f8,
++0x00000055,0x0004003d,0x0000005b,0x0000005e,
++0x0000005d,0x00050041,0x00000014,0x00000060,
++0x00000011,0x0000005f,0x0004003d,0x0000000a,
++0x00000061,0x00000060,0x0007004f,0x00000007,
++0x00000062,0x00000061,0x00000061,0x00000000,
++0x00000001,0x0007004f,0x00000007,0x00000066,
++0x00000061,0x00000061,0x00000002,0x00000003,
++0x00050085,0x00000007,0x00000067,0x00000045,
++0x00000066,0x00050081,0x00000007,0x00000068,
++0x00000062,0x00000067,0x00050057,0x0000000a,
++0x00000069,0x0000005e,0x00000068,0x00050051,
++0x00000006,0x0000006c,0x00000069,0x00000000,
++0x00050051,0x00000006,0x0000006d,0x00000069,
++0x00000001,0x00050051,0x00000006,0x0000006e,
++0x00000069,0x00000002,0x00070050,0x0000000a,
++0x0000006f,0x0000006c,0x0000006d,0x0000006e,
++0x00000025,0x0003003e,0x00000057,0x0000006f,
++0x000200f9,0x00000070,0x000200f8,0x00000070,
++0x000100fd,0x00010038,
++};
 diff --git i/runtime/platform/backtrace_compat.h w/runtime/platform/backtrace_compat.h
 new file mode 100644
 index 0000000..e9e4c73
@@ -817,10 +1112,121 @@ index f051b47..59e3b15 100644
  double plat_cpu_seconds(void) {
  	struct rusage ru; getrusage(RUSAGE_SELF, &ru);
 diff --git i/runtime/ui/window.c w/runtime/ui/window.c
-index 24f7e93..b524f02 100644
+index 24f7e93..d2ed174 100644
 --- i/runtime/ui/window.c
 +++ w/runtime/ui/window.c
-@@ -1515,7 +1515,12 @@ void window_run(void *(*fn)(void *), void *arg) {
+@@ -330,6 +330,22 @@ float window_aspect_widen(void) {
+  * any consistent unit (window points for mouse_to_touch's 960x544; actual texture pixels, which may
+  * be render-scaled, for the present loop's blit): the aspect ratio is the same either way (960:544),
+  * so both callers get the same rects as fractions of their own inputs. */
++/* RECOMP_WINDOW_ROTATE=left|right: the X screen stays unturned (portrait) and this window turns the picture itself, as
++ * xrandr's left/right would -- on the Mali-G71 tablet the X server's own rotation (glamor's shadow copy of the whole
++ * screen) cost half the GPU (Rayman Origins 15 -> 25-31 fps, 2026-11-29). Everything here then works in the landscape
++ * window: its size swapped (win_vsize), touch and mouse points turned into it (win_turn), the frame drawn turned
++ * (post.c post_present_rot). 1: left, 3: right, 0: off. */
++static int win_rotation(void) {
++	static int r = -1;
++	if (r < 0) { const char *e = getenv("RECOMP_WINDOW_ROTATE"); r = !e ? 0 : !strcmp(e, "left") ? 1 : !strcmp(e, "right") ? 3 : 0; }
++	return r;
++}
++static void win_vsize(int *w, int *h) { SDL_GetWindowSize(win, w, h); if (win_rotation()) { int t = *w; *w = *h; *h = t; } }
++static void win_turn(float *x, float *y, float pw, float ph) {   /* a point in the portrait window (pw x ph) into the landscape one */
++	if (!win_rotation() || pw <= 0 || ph <= 0) return;
++	const float nx = *x / pw, ny = *y / ph;
++	if (win_rotation() == 1) { *x = (1.0f - ny) * ph; *y = nx * pw; } else { *x = ny * ph; *y = (1.0f - nx) * pw; }
++}
+ static void present_rect(float ww, float wh, float sw, float sh,
+                           float *sx, float *sy, float *sw_out, float *sh_out,
+                           float *dx, float *dy, float *dw, float *dh) {
+@@ -358,7 +374,7 @@ static void present_rect(float ww, float wh, float sw, float sh,
+  * edge. present_rect's source rect is in 960x544 "screen" points; the touch panel is exactly double
+  * that in both axes (1920x1088), as the hardware's panel is to its screen. */
+ static int mouse_to_touch(float mx, float my, int clamp, int *tx, int *ty) {
+-	int w = 0, h = 0; SDL_GetWindowSize(win, &w, &h);
++	int w = 0, h = 0; win_vsize(&w, &h);
+ 	if (w <= 0 || h <= 0) return 0;
+ 	float sx, sy, sw, sh, dx, dy, dw, dh;
+ 	present_rect((float)w, (float)h, 960.f, 544.f, &sx, &sy, &sw, &sh, &dx, &dy, &dw, &dh);
+@@ -373,7 +389,7 @@ static int mouse_to_touch(float mx, float my, int clamp, int *tx, int *ty) {
+ /* the inverse, for drawing a touch where it lands: a panel point (front coordinates; the rear panel's
+  * are the same space) to window points */
+ static void touch_to_point(int tx, int ty, float *x, float *y) {
+-	int w = 0, h = 0; SDL_GetWindowSize(win, &w, &h);
++	int w = 0, h = 0; win_vsize(&w, &h);
+ 	float sx, sy, sw, sh, dx, dy, dw, dh;
+ 	present_rect((float)w, (float)h, 960.f, 544.f, &sx, &sy, &sw, &sh, &dx, &dy, &dw, &dh);
+ 	*x = dx + (tx * 0.5f - sx) / sw * dw; *y = dy + (ty * 0.5f - sy) / sh * dh;
+@@ -503,8 +519,9 @@ static void finger_script(void) {
+ }
+ static void screen_finger(const SDL_Event *e) {
+ 	if (!touch_any() && e->tfinger.touchID != SCRIPT_TOUCH_ID && SDL_GetTouchDeviceType(e->tfinger.touchID) != SDL_TOUCH_DEVICE_DIRECT) return;
+-	int w = 0, h = 0; SDL_GetWindowSize(win, &w, &h);
+-	const float mx = e->tfinger.x * (float)w, my = e->tfinger.y * (float)h;   /* (SDL's finger positions: 0-1 across the window) */
++	int w = 0, h = 0; win_vsize(&w, &h);
++	float fx = e->tfinger.x, fy = e->tfinger.y; win_turn(&fx, &fy, 1.0f, 1.0f);   /* (RECOMP_WINDOW_ROTATE: into the landscape window) */
++	const float mx = fx * (float)w, my = fy * (float)h;   /* (SDL's finger positions: 0-1 across the window) */
+ 	int k = -1, free_k = -1;
+ 	for (int i = 0; i < ST_FINGERS; i++) { if (st_down[i] && st_id[i] == e->tfinger.fingerID) k = i; else if (!st_down[i] && free_k < 0) free_k = i; }
+ 	if (e->type == SDL_EVENT_FINGER_UP || e->type == SDL_EVENT_FINGER_CANCELED) { if (k >= 0 && (e->type == SDL_EVENT_FINGER_CANCELED || hold_release(&hold_st[k]))) st_down[k] = 0; return; }
+@@ -628,7 +645,9 @@ void audio_output(int dev, const void *buf, uint32_t bytes) {
+ 	 * lips it was set to hide was NGS reporting a stereo voice's samples at half the hardware's count --
+ 	 * ngs.c h_voice_state -- and a fixed number went stale with every fix.) */
+ 	int extra = 0;
+-	{	int frame = (int)achan[dev - 1] * 2, q = SDL_GetAudioStreamQueued(s);
++	static int avs = -1; if (avs < 0) { const char *e = getenv("RECOMP_AV_SYNC"); avs = !(e && *e == '0'); }   /* RECOMP_AV_SYNC=0: no A/V delay, no silence top-up */
++	static uint64_t pad_b[8], put_b[8], pad_t0;   /* (RECOMP_AUDIO_RATE_LOG: the silence topped up against the game's own bytes, per port) */
++	if (avs) {	int frame = (int)achan[dev - 1] * 2, q = SDL_GetAudioStreamQueued(s);
+ 		static int dev_frames = -1; if (dev_frames < 0) dev_frames = getenv("RECOMP_AUDIO_FRAMES") ? atoi(getenv("RECOMP_AUDIO_FRAMES")) : 256;
+ 		{	/* this port's own latency for the new buffer, our delay excluded (av_auto_delay) */
+ 			float bpms = (float)afreq[dev - 1] / 1000.0f * (float)frame, held = av_applied[dev - 1] > 0 ? (float)av_applied[dev - 1] * bpms : 0;
+@@ -638,9 +657,13 @@ void audio_output(int dev, const void *buf, uint32_t bytes) {
+ 		}
+ 		int dms = av_auto_delay(dev - 1);
+ 		extra = (int)((uint64_t)dms * afreq[dev - 1] / 1000) * frame;
+-		if (extra && q < extra) { static uint8_t zero[8192]; for (int pad = (extra - q) / frame * frame; pad > 0;) { int n = pad < (int)sizeof zero ? pad : (int)sizeof zero; SDL_PutAudioStreamData(s, zero, n); pad -= n; } }
++		if (extra && q < extra) { static uint8_t zero[8192]; for (int pad = (extra - q) / frame * frame; pad > 0;) { int n = pad < (int)sizeof zero ? pad : (int)sizeof zero; SDL_PutAudioStreamData(s, zero, n); pad -= n; pad_b[dev - 1] += (uint64_t)n; } }
+ 	}
+-	SDL_PutAudioStreamData(s, buf, (int)bytes);
++	SDL_PutAudioStreamData(s, buf, (int)bytes); put_b[dev - 1] += bytes;
++	{	static int lg = -1; if (lg < 0) lg = getenv("RECOMP_AUDIO_RATE_LOG") != 0;
++		uint64_t t = SDL_GetTicksNS() / 1000; if (!pad_t0) pad_t0 = t;
++		if (lg && t - pad_t0 >= 5000000) { fprintf(stderr, "    audio out:"); for (int k = 0; k < nstreams; k++) fprintf(stderr, " dev %d game %.0f B/s silence %.0f B/s (extra %d B, queue %d B)", k + 1, put_b[k] * 1e6 / (double)(t - pad_t0), pad_b[k] * 1e6 / (double)(t - pad_t0), k == dev - 1 ? extra : -1, SDL_GetAudioStreamQueued(streams[k]));
++			fprintf(stderr, "\n"); memset(pad_b, 0, sizeof pad_b); memset(put_b, 0, sizeof put_b); pad_t0 = t; } }
+ 	{	uint32_t ms = 0;
+ 		for (int i = 0; i < nstreams; i++) { int q = SDL_GetAudioStreamQueued(streams[i]); uint32_t bps = achan[i] * 2 * (afreq[i] / 1000); if (bps) ms += (uint32_t)q / bps; }
+ 		metrics_set_audio(ms, (uint32_t)nstreams, underruns);
+@@ -652,11 +675,16 @@ void audio_output(int dev, const void *buf, uint32_t bytes) {
+ 	 * a slow machine crackles. The pacing sleep gives the guest thread's run slot up (RECOMP_SCHED). */
+ 	static int depth = -1;
+ 	if (depth < 0) { depth = getenv("RECOMP_AUDIO_QUEUE") ? atoi(getenv("RECOMP_AUDIO_QUEUE")) : settings_int("audio_buffers", 1); if (depth < 1) depth = 1; if (depth > 4) depth = 4; }
++	static uint64_t pace_us[8];   /* (RECOMP_AUDIO_RATE_LOG: the pacing wait, per port) */
+ 	if (SDL_GetAudioStreamQueued(s) > depth * (int)bytes + extra) {
+-		int b = sched_block_begin();
++		int b = sched_block_begin(); uint64_t w0 = SDL_GetTicksNS();
+ 		while (SDL_GetAudioStreamQueued(s) > depth * (int)bytes + extra) SDL_Delay(1);
++		pace_us[dev - 1] += (SDL_GetTicksNS() - w0) / 1000;
+ 		if (b) sched_block_end();
+ 	}
++	{	static int lg = -1; if (lg < 0) lg = getenv("RECOMP_AUDIO_RATE_LOG") != 0; static uint64_t t0;
++		uint64_t t = SDL_GetTicksNS() / 1000; if (!t0) t0 = t;
++		if (lg && t - t0 >= 5000000) { fprintf(stderr, "    audio pacing:"); for (int k = 0; k < nstreams; k++) fprintf(stderr, " dev %d waited %.0f ms/s", k + 1, pace_us[k] / 1e3 / ((t - t0) / 1e6)); fprintf(stderr, "\n"); memset(pace_us, 0, sizeof pace_us); t0 = t; } }
+ }
+ 
+ /* frame generation (runtime/gfx/framegen): a game drawing fewer frames than the display refreshes has each frame shown
+@@ -1122,6 +1150,12 @@ void window_run(void *(*fn)(void *), void *arg) {
+ 		SDL_Event e;
+ 		finger_script();
+ 		while (SDL_PollEvent(&e)) {
++			if (win_rotation() && (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP)) {
++				int pw0 = 0, ph0 = 0; SDL_GetWindowSize(win, &pw0, &ph0);   /* (the portrait window: its points into the landscape one) */
++				if (e.type == SDL_EVENT_MOUSE_MOTION) { float rx = e.motion.xrel, ry = e.motion.yrel; win_turn(&e.motion.x, &e.motion.y, (float)pw0, (float)ph0);
++					if (win_rotation() == 1) { e.motion.xrel = -ry; e.motion.yrel = rx; } else { e.motion.xrel = ry; e.motion.yrel = -rx; } }
++				else win_turn(&e.button.x, &e.button.y, (float)pw0, (float)ph0);
++			}
+ 			/* _exit, not SDL_Quit()+exit(): the game thread is still running and may be mid-call
+ 			 * into SDL (audio_output, window_present) or guest code; tearing down SDL subsystems
+ 			 * out from under it raced into a SIGSEGV at a null host function pointer. The OS
+@@ -1515,7 +1549,12 @@ void window_run(void *(*fn)(void *), void *arg) {
  		if (overlay_game_paused()) { extern void gfx_shader_prep_tick(void); gfx_shader_prep_tick(); }   /* (a paused game doesn't present: the shader warm-up steps on from here, its prep card's too) */
  		if (self_paced) {   /* no vsync wait paces this loop: a present once the game has a new frame, else once a refresh (menus, the overlay); spinning presented ~1200 times a second and slowed the game */
  			const SDL_DisplayMode *dm = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win));
@@ -834,7 +1240,7 @@ index 24f7e93..b524f02 100644
  			while (!__atomic_load_n(&gnew, __ATOMIC_ACQUIRE) && !__atomic_load_n(&new_frame, __ATOMIC_ACQUIRE) && now_us() - last_paced_us < period) SDL_DelayPrecise(250000);
  			last_paced_us = now_us();
  		}
-@@ -1544,8 +1549,10 @@ void window_run(void *(*fn)(void *), void *arg) {
+@@ -1544,8 +1583,10 @@ void window_run(void *(*fn)(void *), void *arg) {
  		 * host's lock itself; see gpulock.h. The pacing is what it was: the acquire's wait finds the
  		 * fence done and blocks only in nextDrawable, for vsync, as before. */
  		static SDL_GPUFence *frame_fence[3]; static int frame_fi;
@@ -845,7 +1251,7 @@ index 24f7e93..b524f02 100644
  		/* this loop's SDL_GPU calls under the renderer's lock (gfx_dispatch.c), with Vulkan: SDL's Vulkan backend (3.4.16) isn't
  		 * safe against this thread recording and submitting while the renderer creates, records and submits on others. With
  		 * GPU transfers and snapshots on (gfx_gpu.c), which make and copy more each frame, Killzone crashed inside SDL in this
-@@ -1555,7 +1562,9 @@ void window_run(void *(*fn)(void *), void *arg) {
+@@ -1555,7 +1596,9 @@ void window_run(void *(*fn)(void *), void *arg) {
  		extern void gfx_lock_enter(void), gfx_lock_leave(void);
  		static int wlock = -1; if (wlock < 0) { const char *e = getenv("RECOMP_WINDOW_LOCK"), *dv = SDL_GetGPUDeviceDriver(gpu); wlock = e && *e ? *e != '0' : dv && !strcmp(dv, "vulkan"); }
  		if (wlock) gfx_lock_enter();
@@ -855,7 +1261,28 @@ index 24f7e93..b524f02 100644
  		if (wlock && !self_paced) gfx_lock_leave();   /* (vsync: the acquire waits a refresh, outside the lock) */
  		SDL_GPUTexture *swap = 0;
  		uint32_t ww = 0, wh = 0;
-@@ -1643,9 +1652,25 @@ void window_run(void *(*fn)(void *), void *arg) {
+@@ -1596,14 +1639,18 @@ void window_run(void *(*fn)(void *), void *arg) {
+ 			 * overlay's Display page picked (present_rect, above: fit/stretch/fill) */
+ 			uint32_t sw = gsrc ? gw : stw, sh = gsrc ? gh : sth;
+ 			float px, py, pw2, ph2, dx, dy, dw, dh;
+-			present_rect((float)ww, (float)wh, (float)sw, (float)sh, &px, &py, &pw2, &ph2, &dx, &dy, &dw, &dh);
++			const int rot = win_rotation();
++			if (rot) present_rect((float)wh, (float)ww, (float)sw, (float)sh, &px, &py, &pw2, &ph2, &dx, &dy, &dw, &dh);   /* (the landscape window's rect) */
++			else present_rect((float)ww, (float)wh, (float)sw, (float)sh, &px, &py, &pw2, &ph2, &dx, &dy, &dw, &dh);
+ 			/* a frame with mip levels (window_present_gpu): the smallest level still at least the size it is
+ 			 * drawn at, so the last linear step shrinks by under 2x */
+ 			uint32_t lv = 0;
+ 			if (gsrc) while (lv + 1 < gl && ph2 / (float)(2u << lv) >= dh && pw2 / (float)(2u << lv) >= dw) lv++;
+ 			/* FXAA and sharpening (post.c), or else the plain scaled blit */
+ 			extern int post_present(SDL_GPUDevice *, SDL_GPUCommandBuffer *, SDL_GPUTexture *, uint32_t, uint32_t, uint32_t, float, float, float, float, SDL_GPUTexture *, SDL_GPUTextureFormat, float, float, float, float);
+-			if (!post_present(gpu, cmd, gsrc ? gsrc : src_tex, sw, sh, gsrc ? gl : 1, px, py, pw2, ph2, swap, SDL_GetGPUSwapchainTextureFormat(gpu, win), dx, dy, dw, dh)) {
++			extern int post_present_rot(SDL_GPUDevice *, SDL_GPUCommandBuffer *, SDL_GPUTexture *, uint32_t, uint32_t, float, float, float, float, SDL_GPUTexture *, SDL_GPUTextureFormat, uint32_t, uint32_t, float, float, float, float, int);
++			if (rot && post_present_rot(gpu, cmd, gsrc ? gsrc : src_tex, sw, sh, px, py, pw2, ph2, swap, SDL_GetGPUSwapchainTextureFormat(gpu, win), ww, wh, dx, dy, dw, dh, rot)) {}
++			else if (!post_present(gpu, cmd, gsrc ? gsrc : src_tex, sw, sh, gsrc ? gl : 1, px, py, pw2, ph2, swap, SDL_GetGPUSwapchainTextureFormat(gpu, win), dx, dy, dw, dh)) {
+ 				SDL_GPUBlitInfo blit = {
+ 					.source = { .texture = gsrc ? gsrc : src_tex, .mip_level = lv, .x = (Uint32)px >> lv, .y = (Uint32)py >> lv, .w = (Uint32)pw2 >> lv, .h = (Uint32)ph2 >> lv },
+ 					.destination = { .texture = swap, .x = (Uint32)dx, .y = (Uint32)dy, .w = (Uint32)dw, .h = (Uint32)dh },
+@@ -1643,9 +1690,25 @@ void window_run(void *(*fn)(void *), void *arg) {
  			if (rear_in_play) { float x0, y0, x1, y1; touch_to_point(0, REAR_Y0, &x0, &y0); touch_to_point(1920, REAR_Y1 + 1, &x1, &y1); rear[0] = x0; rear[1] = y0; rear[2] = x1 - x0; rear[3] = y1 - y0; }
  			overlay_marks(cmd, swap, ww, wh, dt, mk, nm, rear);
  		}
