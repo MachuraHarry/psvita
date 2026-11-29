@@ -54,6 +54,60 @@ mit `ATIV_DUMP=~/psvita/library`):
 nach einem Nativ-Update oder wenn das Spiel auf Code trifft, den die Analyse übersehen hat (Exit-Code 2,
 `missed_functions.txt`).
 
+## Verbindung zum Tablet
+
+Claude und die Skripte erreichen das Tablet per **SSH mit Schlüssel** (ohne Passwort). Der Benutzer auf dem Tablet
+heißt `user`.
+
+### Normalfall: WLAN
+
+```sh
+ssh user@tablet          # Tablet-IP im Heimnetz (Fritz!Box)
+```
+
+- **Feste IP:** In der Fritz!Box unter Heimnetz → Netzwerk → Tablet „Diesem Netzwerkgerät immer die gleiche
+  IPv4-Adresse zuweisen“ aktivieren. Sonst kann sich die IP ändern.
+- **Schnelltest:** `ssh -o BatchMode=yes -o ConnectTimeout=5 user@tablet uname -a`. Kommt eine Ausgabe, ist
+  das Tablet erreichbar.
+
+### Einmalige Einrichtung (wenn SSH noch nicht geht)
+
+Am Tablet (Terminal in XFCE oder serielle Konsole, siehe unten):
+
+```sh
+sudo apk add openssh
+sudo rc-update add sshd default && sudo rc-service sshd start
+ip -br addr show wlan0            # zeigt die WLAN-IP
+```
+
+Am Laptop den Schlüssel hinterlegen: `ssh-copy-id user@<IP>`. Danach am Tablet das Standardpasswort ändern
+(`passwd`) oder in `/etc/ssh/sshd_config` `PasswordAuthentication no` setzen.
+
+### Notfall: serielle Konsole über USB (IP vergessen, WLAN weg)
+
+Der 6.18-Kernel stellt über USB eine serielle Konsole bereit (Gadget Serial). Am Laptop erscheint sie als
+`/dev/ttyACM1`. `ttyACM0` ist das WWAN-Modem des Laptops. Prüfen mit
+`journalctl -k | grep -A3 'Gadget Serial'`.
+
+```sh
+sudo chmod a+rw /dev/ttyACM1      # einmalig bis zum Abstecken; dauerhaft: sudo usermod -aG uucp $USER (neu anmelden)
+picocom -b 115200 /dev/ttyACM1    # oder: screen /dev/ttyACM1 115200   (beenden: Strg-A Strg-X bzw. Strg-A k)
+```
+
+Dort einloggen und `ip -br addr show wlan0` ausführen, so findet man die IP wieder.
+
+### Später: USB-Netz
+
+Mit einem Kernel ohne `CONFIG_USB_G_SERIAL=y` (siehe Bekannte Probleme) legt postmarketOS wieder sein USB-Netz an.
+Dann geht es ohne WLAN: `ssh user@172.16.42.1`. Am Laptop erscheint dafür ein neues Netzwerkinterface (`usb0` bzw.
+`enp…u…`).
+
+### Bildschirm und Rechte
+
+- Programme mit Fenster brauchen per SSH `DISPLAY=:0 XAUTHORITY=$HOME/.Xauthority` (XFCE-Sitzung von `user`).
+- `sudo`/`doas` verlangen ein Passwort. Paketinstallationen (`apk add`) und Dinge wie `/sys/fs/pstore` muss deshalb
+  der Mensch am Tablet erledigen.
+
 ## Einrichtung (einmalig, Laptop)
 
 ```sh
