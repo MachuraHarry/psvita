@@ -18,6 +18,7 @@ Die Arbeitsteilung: **Der Laptop übersetzt und baut, das Tablet spielt.**
 | 2 Nativ auf dem Laptop | 🔶 Firmware 3.74 importiert, Homebrew osu!octave übersetzt |
 | 3 Port aarch64 + musl | 🔶 Runtime kompiliert und linkt, osu!octave-Build fürs Tablet läuft |
 | 4–7 | offen (Menü/Launcher fürs Tablet geplant, siehe unten) |
+| **Direkter Weg** (ohne Übersetzen) | 🔶 Vita-Code läuft nativ im 32-Bit-Modus an (`native32/`). **Mesa PanVK 26.3.1 als 32-Bit-Treiber: Vulkan 1.3 auf der G71, SDL3-Dreieck mit 60 fps** |
 
 Details und Messwerte: [`notes/phase3-x86-audit.md`](notes/phase3-x86-audit.md).
 
@@ -199,6 +200,28 @@ ssh user@tablet 'cd vita/gpuprobe && DISPLAY=:0 XAUTHORITY=~/.Xauthority \
 ```
 
 `vkfeat` listet die Vulkan-Features, die für SDL/Nativ zählen, `present` prüft die X11-Präsentation.
+
+## Direkter Weg: Vita-Code ohne Übersetzen (32 Bit)
+
+Vita-Code ist 32-Bit-ARM. Das Tablet führt ihn in einem 32-Bit-Prozess direkt aus (`CONFIG_COMPAT=y`). Damit Spiel,
+Runtime und Grafiktreiber im selben Prozess laufen und Sony-Aufrufe Nanosekunden statt 2,5 µs (Signal-Falle) kosten,
+braucht es den ganzen Grafik-Stack in 32 Bit. Alpine liefert PanVK für armv7 nicht, wir bauen ihn selbst:
+
+```sh
+scripts/setup-armv7-mesa.sh --deploy      # Mesa PanVK 26.3.1 + SDL 3.4.16 für armv7-musl, Laufzeitordner rt32/ aufs Tablet
+# auf dem Tablet (ohne root, ohne 32-Bit-Pakete im System):
+~/vita/rt32/run32 ./programm32           # musl-Lader + Bibliotheken aus rt32/, PanVK per VK_DRIVER_FILES
+```
+
+| Ergebnis (2026-11-29) | |
+|---|---|
+| `native32/loader32` | osu!octave läuft nativ durch Startcode und Libc-Init (400 Sony-Aufrufe in 4 ms) |
+| `native32/trapbench` | Signal-Falle 2,5 µs, Systemaufruf 0,18 µs, Funktionsaufruf 0,003 µs |
+| PanVK 26.3.1 armv7 | **Mali-G71 MC2, Vulkan 1.3**, 162 Extensions, `fragmentStoresAndAtomics` ja (25.2.7/64 Bit: Vulkan 1.0) |
+| gpuprobe 32 Bit | SDL3-GPU-Dreieck, 60 fps |
+
+Nächste Schritte: Nativs Runtime als armv7 bauen und mit `loader32` zusammenführen (Speicher ohne 4-GB-Reservierung,
+Rückrufe in echten ARM-Code, TLS-Register umschalten, Import-Stubs als direkte Sprünge).
 
 ## Patches
 

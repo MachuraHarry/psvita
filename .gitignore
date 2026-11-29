@@ -17,3 +17,5 @@ tests/gpuprobe/out/
 *.o
 *.spv
 native32/out/
+native32/rt32/
+tests/gpuprobe/out32/
