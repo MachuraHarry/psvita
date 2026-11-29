@@ -5,6 +5,7 @@
 #   native32/vita-native.sh <TITEL-ID>             schon aufgenommen: Abbilder + Tabelle neu, aufs Tablet
 #   Zusatz --run: danach auf dem Tablet starten
 #   Zusatz --refresh: neu einlesen und analysieren (nach einem Update: scripts/vita-update.py apply)
+#   Ziel: $TABLET oder TABLET= in local.conf (siehe local.conf.example), sonst user@tablet
 #
 # Braucht nur Nativs Analyse (Sekunden bis wenige Minuten), kein C, keinen Compiler. Auf dem Tablet:
 #   ~/vita/games/<ID>/start-native.sh   (vita32 + Abbilder + native.tbl + fs/, Tablet-Einstellungen aus start-native.osu.sh)
@@ -13,7 +14,7 @@ set -euo pipefail
 P=$(cd "$(dirname "$0")/.." && pwd)
 N=${NATIV:-$P/src/nativ}; PY=$N/.venv/bin/python
 export ATIV_DUMP=${ATIV_DUMP:-$P/library}
-TAB=${TABLET:-user@tablet}
+. "$P/scripts/tablet-target.sh"; TAB=$(tablet_target "$P")
 VR() { (cd "$N" && "$PY" pipeline/vitarecomp.py "$@"); }
 say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 run=0; refresh=0; arg=; for a in "$@"; do case $a in --run) run=1;; --refresh) refresh=1;; *) arg=$a;; esac; done

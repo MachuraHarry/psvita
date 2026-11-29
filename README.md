@@ -9,18 +9,19 @@ Die Arbeitsteilung: **Der Laptop übersetzt und baut, das Tablet spielt.**
 > In dieses Repo kommen weder Firmware noch Spiele, Lizenzen oder Fremdquellen (siehe `.gitignore`).
 > Spiele nur aus eigenen Dumps oder freie Homebrew.
 
+Der eigene Code steht unter der [GNU GPL, Version 2 oder später](LICENSE). Die Schrift Noto Sans steht gesondert unter der
+SIL OFL 1.1 (`dashboard/assets/LICENSE-Noto.txt`).
+
 ## Stand (2026-11-29)
 
 | Phase | Status |
 |---|---|
-| 0 Infrastruktur | ✅ SSH per WLAN (`user@tablet`), USB liefert nur Gadget Serial (siehe Probleme) |
+| 0 Infrastruktur | ✅ SSH per WLAN (`$TABLET`, Schlüssel), USB liefert nur Gadget Serial (siehe Probleme) |
 | 1 Vulkan auf der G71 | ✅ SDL3-GPU-Dreieck mit 60 fps über PanVK 25.2.7 (mit SDL-Patch und Flags) |
 | 2 Nativ auf dem Laptop | 🔶 Firmware 3.74 importiert, Homebrew osu!octave übersetzt |
 | 3 Port aarch64 + musl | 🔶 Runtime kompiliert und linkt, osu!octave-Build fürs Tablet läuft |
 | 4–7 | 🔶 Dashboard/Launcher läuft auf dem Tablet (Kacheln, Touch/Stick, Start + Rückkehr), Rest offen |
 | **Direkter Weg** (ohne Übersetzen) | 🔶 Vita-Code läuft nativ im 32-Bit-Modus an (`native32/`). **Mesa PanVK 26.3.1 als 32-Bit-Treiber: Vulkan 1.3 auf der G71, SDL3-Dreieck mit 60 fps** |
-
-Details und Messwerte: [`notes/phase3-x86-audit.md`](notes/phase3-x86-audit.md).
 
 ## Kurzfassung: ein Spiel übersetzen und bauen
 
@@ -57,19 +58,21 @@ nach einem Nativ-Update oder wenn das Spiel auf Code trifft, den die Analyse üb
 
 ## Verbindung zum Tablet
 
-Claude und die Skripte erreichen das Tablet per **SSH mit Schlüssel** (ohne Passwort). Der Benutzer auf dem Tablet
-heißt `user`.
-
-### Normalfall: WLAN
+Die Skripte erreichen das Tablet per **SSH mit Schlüssel** (ohne Passwort). Das Ziel steht in `TABLET`
+(`user@rechner` oder `user@192.168.x.x`). Ist die Variable leer, lesen die Skripte `TABLET=` aus `local.conf`
+im Repo-Root. Die Datei bleibt lokal (`.gitignore`); die Vorlage ist `local.conf.example`.
 
 ```sh
-ssh user@tablet          # Tablet-IP im Heimnetz (Fritz!Box)
+cp local.conf.example local.conf   # TABLET=user@192.168.x.x eintragen
+set -a; . ./local.conf; set +a     # für die Beispiele in dieser Anleitung
+ssh "$TABLET"
 ```
 
-- **Feste IP:** In der Fritz!Box unter Heimnetz → Netzwerk → Tablet „Diesem Netzwerkgerät immer die gleiche
-  IPv4-Adresse zuweisen“ aktivieren. Sonst kann sich die IP ändern.
-- **Schnelltest:** `ssh -o BatchMode=yes -o ConnectTimeout=5 user@tablet uname -a`. Kommt eine Ausgabe, ist
-  das Tablet erreichbar.
+- **Feste Adresse:** im Router eine feste DHCP-Zuweisung für das Tablet vergeben, sonst wechselt die IP.
+- **Schnelltest:** `ssh -o BatchMode=yes -o ConnectTimeout=5 "$TABLET" uname -a`. Kommt eine Ausgabe, ist das
+  Tablet erreichbar.
+
+Der Benutzer auf dem Tablet heißt in dieser Anleitung `user`.
 
 ### Einmalige Einrichtung (wenn SSH noch nicht geht)
 
@@ -145,8 +148,7 @@ Zum Begriff: Nativ **dekompiliert nicht** zu lesbarem Quellcode. Es **rekompilie
 wird automatisch in C übersetzt und dieses C neu kompiliert. Das C ist Maschinencode in C-Form und nicht zum Lesen
 gedacht.
 
-> ⚠️ Schritt 2–3 sind aus Nativs `vitarecomp run` abgeleitet und noch nicht mit einem echten Spiel auf dem Tablet
-> getestet (osu!octave ist der erste Test). Das Deploy-Werkzeug soll das später automatisieren.
+Kopieren und Starten übernimmt `scripts/vita-deploy.sh <TITEL-ID> --run`. Die Schritte darunter sind dasselbe von Hand.
 
 **1. Auf dem Laptop übersetzen und bauen** (siehe oben):
 
@@ -160,7 +162,7 @@ scripts/vita-build.sh ~/Downloads/spiel.vpk        # gibt am Ende die TITEL-ID a
 Auf dem Tablet gibt es kein rsync.
 
 ```sh
-T=OSU000001; TAB=user@tablet
+T=OSU000001; TAB=$TABLET
 O=~/psvita/library/decrypted/$T/recomp
 ssh $TAB "mkdir -p vita/games/$T"
 tar -C $O/aarch64 -c . | ssh $TAB "tar -C vita/games/$T -x"
@@ -194,8 +196,8 @@ vergrößert oder eine SD-Karte genutzt werden.
 ### GPU-Test (Phase-1-Abnahme)
 
 ```sh
-tests/gpuprobe/build.sh && scp tests/gpuprobe/out/* user@tablet:vita/gpuprobe/
-ssh user@tablet 'cd vita/gpuprobe && DISPLAY=:0 XAUTHORITY=~/.Xauthority \
+tests/gpuprobe/build.sh && scp tests/gpuprobe/out/* "$TABLET":vita/gpuprobe/
+ssh "$TABLET" 'cd vita/gpuprobe && DISPLAY=:0 XAUTHORITY=~/.Xauthority \
   PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1 SDL_GPU_VULKAN_ALLOW_NONCONFORMANT=1 PROBE_NOCLIP=1 ./gpuprobe 10'
 ```
 
@@ -261,11 +263,13 @@ Beide sind so gehalten, dass sie upstream gehen können (Nativ: aarch64/musl-Sup
 
 | Pfad | Inhalt | im Git |
 |---|---|---|
-| `scripts/` | `vita-build.sh`, `setup-aarch64-toolchain.sh`, `menu-deploy.sh` | ja |
-| `dashboard/` | Vollbild-Launcher, Touch-Wächter, Sitzungs-Wrapper, `.desktop`, Schrift (OFL) | ja |
+| `scripts/` | Bauen, Deploy, Toolchain, Tablet-Helfer | ja |
+| `native32/` | Direkter Modus: Loader, Import-Tabelle, Startskript | ja |
+| `home/` | NATIV Home, Qt-Quick-Startbildschirm | ja |
+| `dashboard/` | SDL-Launcher, Touch-Wächter, Sitzungs-Wrapper, Schrift (OFL) | ja |
 | `patches/` | Patches für Nativ und SDL | ja |
 | `tests/gpuprobe/` | Vulkan/SDL3-GPU-Tests fürs Tablet | ja |
-| `notes/` | Audit, Messwerte, Stand | ja |
+| `local.conf` | SSH-Ziel des eigenen Tablets (Vorlage: `local.conf.example`) | nein |
 | `src/nativ` | Nativ-Klon (Branch `aarch64-musl`) | nein |
 | `toolchain/`, `sysroot-aarch64/` | Cross-Toolchain, Alpine-Sysroot | nein |
 | `firmware/`, `library/`, `homebrew/`, `dumps/` | Firmware, Nativ-Bibliothek, Spiele | **nie** |
@@ -319,12 +323,12 @@ Hochformat und Tippen trifft daneben. Modus in `~/.config/nativ-rotation`: `land
 Querformat-Lagen), `auto` (alle vier) oder fest `left`/`right`/`normal`/`inverted`. `auto-rotate.sh --status` zeigt
 Sensor und Lage, `--once` wendet sie einmal an.
 
-    scp scripts/tablet/auto-rotate.sh user@tablet:.local/bin/
+    scp scripts/tablet/auto-rotate.sh "$TABLET":.local/bin/
 
 ### Handy als Gamepad (vita-pad)
 
 `scripts/tablet/vita-pad.py` + `vita-pad.html` (auf dem Tablet in `~/.local/bin/`, Autostart `~/.config/autostart/vita-pad.desktop`):
-das Handy öffnet **http://tablet:8080** im Browser (quer halten, „Vollbild“ antippen) und wird zum Gamepad.
+das Handy öffnet `http://<ip-des-tablets>:8080` im Browser (quer halten, „Vollbild“ antippen) und wird zum Gamepad.
 Die Eingaben kommen per WebSocket an und werden zu einem virtuellen Xbox-360-Controller (Linux uinput), den SDL
 und damit Nativ und alle Spiele erkennen. Einmalig als root: udev-Regel `/etc/udev/rules.d/70-vita-pad-uinput.rules`
 (`/dev/uinput` für die Gruppe `input`) und Firewall `/etc/nftables.d/61_vita-pad.nft` (TCP 8080).
@@ -332,7 +336,7 @@ Zuordnung: ✕ = A (unten), ○ = B (rechts), □ = X, △ = Y; L/R senden die T
 L und R legt (die Schultertasten LB/RB sind dort der Touch-Cursor, ui/padbind.h).
 Das Dashboard liest Gamepads selbst (home/src/gamepad_input.cpp, /dev/input): Steuerkreuz/Stick = Pfeile, ✕/Start = Spielen, ○ = Zurück.
 
-    scp scripts/tablet/vita-pad.py scripts/tablet/vita-pad.html user@tablet:.local/bin/
+    scp scripts/tablet/vita-pad.py scripts/tablet/vita-pad.html "$TABLET":.local/bin/
 
 ### Konsolenmodus (NATIV-Sitzung statt XFCE)
 
@@ -345,4 +349,4 @@ kein Desktop, kein Bildschirmschoner, keine Energieverwaltung (Gamepad-Eingaben 
 - Zum Desktop: `touch ~/vita/home/.to-desktop`, dann das Dashboard beenden → Anmeldebildschirm, dort „Xfce Session“
 - Zurück zur Konsole: abmelden oder neu starten; Protokoll `/data/vita/tmp/nativ-session.log`
 
-    scp scripts/tablet/nativ-session scripts/tablet/nativ-powerkey.py user@tablet:.local/bin/
+    scp scripts/tablet/nativ-session scripts/tablet/nativ-powerkey.py "$TABLET":.local/bin/

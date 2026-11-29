@@ -1,0 +1,3 @@
+# Kopieren nach local.conf (die Datei ist in .gitignore und wird nicht veröffentlicht).
+# SSH-Ziel des Tablets. Die Skripte lesen diese Zeile, wenn TABLET nicht schon gesetzt ist.
+TABLET=user@tablet

@@ -114,9 +114,22 @@ def cmd_apply(tid):
     return subprocess.run([os.path.join(P, "native32", "vita-native.sh"), tid, "--refresh"], env=env).returncode
 
 
+def tablet_host():
+    """$TABLET, sonst TABLET= in local.conf, sonst user@tablet"""
+    if os.environ.get("TABLET"):
+        return os.environ["TABLET"]
+    conf = os.path.join(P, "local.conf")
+    if os.path.isfile(conf):
+        for line in open(conf):
+            line = line.strip()
+            if line.startswith("TABLET="):
+                return line.split("=", 1)[1].strip().strip('"').strip("'")
+    return "user@tablet"
+
+
 def cmd_check_all(_):
     import json, re
-    tab = os.environ.get("TABLET", "user@tablet")
+    tab = tablet_host()
     ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", tab]
     ids = subprocess.run(ssh + ["ls ~/vita/games"], capture_output=True, text=True).stdout.split()
     for tid in ids:

@@ -3,10 +3,11 @@
 #
 #   home/build-on-tablet.sh          Quellen nach /data/vita/src/nativ-home, dort bauen
 #   home/build-on-tablet.sh --run    danach im Vollbild starten (ESC beendet)
-#   Umgebung: TABLET=user@tablet
+#   Ziel: $TABLET oder TABLET= in local.conf, sonst user@tablet
 set -euo pipefail
 H=$(cd "$(dirname "$0")" && pwd)
-TAB=${TABLET:-user@tablet}
+P=$(cd "$H/.." && pwd)
+. "$P/scripts/tablet-target.sh"; TAB=$(tablet_target "$P")
 run=0; [[ ${1:-} == --run ]] && run=1
 ssh_() { ssh -o BatchMode=yes -o ConnectTimeout=8 "$TAB" "$@"; }
 

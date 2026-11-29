@@ -4,10 +4,10 @@
 #   scripts/menu-deploy.sh            bauen und kopieren
 #   scripts/menu-deploy.sh --run      kopieren und Sitzung auf dem Tablet-Bildschirm starten
 #   scripts/menu-deploy.sh --no-build nur kopieren (nach dem letzten Build)
-#   Umgebung: TABLET=user@tablet
+#   Ziel: $TABLET oder TABLET= in local.conf, sonst user@tablet
 set -euo pipefail
 P=$(cd "$(dirname "$0")/.." && pwd)
-TAB=${TABLET:-user@tablet}
+. "$P/scripts/tablet-target.sh"; TAB=$(tablet_target "$P")
 run=0 build=1
 for a in "$@"; do case $a in --run) run=1;; --no-build) build=0;; *) echo "unbekannt: $a"; exit 1;; esac; done
 [[ $build == 1 ]] && bash "$P/dashboard/build.sh"

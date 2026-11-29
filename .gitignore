@@ -1,4 +1,6 @@
 # Nichts von Sony, keine Spiele, keine Lizenzen
+# SSH-Ziel des eigenen Tablets (Vorlage: local.conf.example)
+local.conf
 firmware/
 library/
 dumps/

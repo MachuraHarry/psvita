@@ -5,7 +5,7 @@
 #   scripts/vita-deploy.sh <TITEL-ID> --run      kopieren und auf dem Tablet-Bildschirm starten
 #   scripts/vita-deploy.sh <TITEL-ID> --run-only nur starten (schon kopiert)
 #   scripts/vita-deploy.sh <TITEL-ID> --log      session.log und missed_functions.txt zurückholen
-#   Umgebung: TABLET=user@tablet, VITA_ENV="RECOMP_GFX=soft ..." (zusätzliche Variablen beim Start)
+#   Umgebung: TABLET=user@tablet (oder local.conf), VITA_ENV="RECOMP_GFX=soft ..." (zusätzliche Variablen beim Start)
 #
 # Kopiert nur, was ein Spiel zum Laufen braucht: Binary + libSDL3.so.0 + entry, die Speicherabbilder (*.img) und fs/
 # (fs/app0 ist ein Link auf die Spieldateien: tar -h kopiert den Inhalt). Daten unter fs/ werden nur übertragen,
@@ -13,7 +13,7 @@
 set -euo pipefail
 P=$(cd "$(dirname "$0")/.." && pwd)
 export ATIV_DUMP=${ATIV_DUMP:-$P/library}
-TAB=${TABLET:-user@tablet}
+. "$P/scripts/tablet-target.sh"; TAB=$(tablet_target "$P")
 T=${1:?Aufruf: vita-deploy.sh <TITEL-ID> [--run|--run-only|--log|--fs]}; shift || true
 O=$ATIV_DUMP/decrypted/$T/recomp
 exe=$(echo "$T" | tr 'A-Z' 'a-z')

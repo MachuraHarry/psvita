@@ -3,7 +3,7 @@
 # mit dem 32-Bit-Programme auf dem (reinen 64-Bit-)postmarketOS ohne root laufen.
 #
 #   scripts/setup-armv7-mesa.sh            alles bauen: Sysroot, Wrapper, Mesa-Host-Werkzeuge, Mesa armv7, SDL armv7, rt32
-#   scripts/setup-armv7-mesa.sh --deploy   zusätzlich rt32/ aufs Tablet kopieren (TABLET=user@tablet)
+#   scripts/setup-armv7-mesa.sh --deploy   zusätzlich rt32/ aufs Tablet kopieren ($TABLET oder local.conf)
 #
 # Auf dem Tablet:  ~/vita/rt32/run32 <32-Bit-Programm>   (musl-Lader + Bibliotheken aus rt32/, PanVK über VK_DRIVER_FILES)
 # Voraussetzungen (Arch): clang llvm libclc spirv-llvm-translator spirv-tools meson ninja python-mako python-yaml
@@ -158,7 +158,7 @@ chmod +x "$R/run32"
 echo "rt32: $R ($(du -sh "$R" | cut -f1), $(ls "$R/lib" | wc -l) Bibliotheken)"
 
 if [[ $DEPLOY == 1 ]]; then
-  TAB=${TABLET:-user@tablet}
+  . "$P/scripts/tablet-target.sh"; TAB=$(tablet_target "$P")
   ssh "$TAB" 'rm -rf vita/rt32 && mkdir -p vita/rt32'
   tar -C "$R" -c . | ssh "$TAB" 'tar -C vita/rt32 -x'
   echo "auf dem Tablet: ~/vita/rt32/run32 <programm>"
