@@ -1,14 +1,9 @@
 #!/bin/sh
-# LightDM display-setup-script, root. Läuft sobald X steht, vor dem Greeter.
-# Hintergrund und Drehung wie der Framebuffer-Splash, dann der Vorhang darüber.
+# LightDM display-setup-script, root. Läuft sobald X steht, vor der Sitzung.
+# X hat beim Start das Bootbild übernommen (-background none, 80-nativ.conf; nativ-splash hat es in den fbdev-Puffer
+# gelegt) und steht noch hochkant. Reihenfolge, damit nichts aufblitzt: zuerst der Vorhang mit demselben Bild (er
+# zeichnet es hochkant gedreht wie der Bootloader), erst dahinter drehen und den Hintergrund färben.
 export DISPLAY="${DISPLAY:-:0}"
-xsetroot -solid "#01040f" 2>/dev/null
-i=0
-while [ "$i" -lt 30 ]; do
-	xrandr --output DSI-1 --rotate right 2>/dev/null && break
-	i=$((i + 1))
-	sleep 0.1
-done
 if [ ! -f /tmp/nativ-booted ]; then
 	CURTAIN=/data/vita/src/nativ-home/build/nativ-curtain
 	IMG=/data/vita/home/nativ-boot.png
@@ -19,6 +14,18 @@ if [ ! -f /tmp/nativ-booted ]; then
 			--ready-file /tmp/nativ-boot.ready \
 			--stop-file /tmp/nativ-boot.stop \
 			--timeout 120 >>/data/vita/tmp/nativ-boot-curtain.log 2>&1 &
+		i=0
+		while [ "$i" -lt 50 ] && [ ! -f /tmp/nativ-boot.ready ]; do
+			i=$((i + 1))
+			sleep 0.04
+		done
 	fi
 fi
+i=0
+while [ "$i" -lt 30 ]; do
+	xrandr --output DSI-1 --rotate right 2>/dev/null && break
+	i=$((i + 1))
+	sleep 0.1
+done
+xsetroot -solid "#01040f" 2>/dev/null
 exit 0

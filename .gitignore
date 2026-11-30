@@ -34,3 +34,5 @@ updates/
 __pycache__/
 # gebaute Messwerkzeuge
 tests/shaderstat/shaderstat
+# boot.img-Bau (scripts/kernel/make-bootimg.py)
+/out/

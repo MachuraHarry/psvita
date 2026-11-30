@@ -1,39 +1,56 @@
 #!/usr/bin/env python3
-# NATIV-Standbild auf /dev/fb0, solange X noch nicht da ist.
-# Die Rohdaten sind die Boot-PNG, 90° im Uhrzeigersinn (xrandr right) und BGRX
-# (exynos7885: Rot bei Bit 16). Erzeugt auf dem Laptop:
-#   magick home/assets/nativ-boot.png -rotate 90 -depth 8 bgra:nativ-boot.fb
+# NATIV: das Bootbild in den fbdev-Puffer legen und den fbdev-Modus einmal setzen (läuft einmal, aus nativ-splash).
+#
+# Bis hierher zeigt das Display noch das Logo des Bootloaders (param-Partition, scripts/tablet/param-logo.py): uniLoader
+# löscht es nicht mehr, fbcon ist an kein Display gebunden (fbcon=map:9), /dev/console ist ttynull -- es schreibt also
+# niemand darüber. Dieses Skript legt dasselbe Bild in den Puffer der fbdev-Emulation des DPU-Treibers und setzt dessen
+# Modus (FBIOPUT_VSCREENINFO mit FB_ACTIVATE_FORCE -> drm_fb_helper_set_par): das Display wechselt vom Bootloader-Puffer
+# auf ein gleiches Bild, unsichtbar. Danach kennt DRM das Bild, und X (-background none, 80-nativ.conf) übernimmt es
+# beim Start, statt schwarz zu beginnen. Beim Ausschalten zeigt fb0 wieder, was nativ-power hineinschreibt.
+#
+# Rohdaten: die Boot-PNG, 90° im Uhrzeigersinn (Panel hochkant) und BGRX (exynos7885: Rot bei Bit 16). Erzeugt auf dem
+# Laptop:   magick home/assets/nativ-boot.png -rotate 90 -depth 8 bgra:nativ-boot.fb
+# Früher schrieb es das Bild alle 250 ms neu, gegen den Text von fbcon -- der Text kam trotzdem durch.
+import fcntl
 import os
-import signal
+import struct
+import sys
 import time
 
 RAW = "/data/vita/home/nativ-boot.fb"
 FB = "/dev/fb0"
-READY = "/tmp/nativ-boot.ready"
-run = True
+FBIOGET_VSCREENINFO, FBIOPUT_VSCREENINFO = 0x4600, 0x4601
+FB_ACTIVATE_FORCE = 128
+VAR_SIZE, OFF_XOFFSET, OFF_YOFFSET, OFF_ACTIVATE = 160, 16, 20, 84   # struct fb_var_screeninfo
 
 
-def stop(signum, frame):
-	global run
-	run = False
+def write_all(fd, data):
+	os.lseek(fd, 0, os.SEEK_SET)
+	view = memoryview(data)
+	while view:
+		n = os.write(fd, view)
+		view = view[n:]
 
 
-signal.signal(signal.SIGTERM, stop)
-signal.signal(signal.SIGINT, stop)
-
-try:
-	data = open(RAW, "rb").read()
-except OSError:
-	raise SystemExit(0)
-
-deadline = time.monotonic() + 180
-while run and time.monotonic() < deadline:
-	if os.path.exists(READY) or os.path.exists("/tmp/.X11-unix/X0"):
-		break
+def main():
 	try:
-		fd = os.open(FB, os.O_WRONLY)
-		os.write(fd, data)
+		data = open(RAW, "rb").read()
+	except OSError as e:
+		sys.exit("nativ-splash: kein Bootbild (%s)" % e)
+	fd = os.open(FB, os.O_RDWR)
+	try:
+		write_all(fd, data)
+		time.sleep(0.05)   # (verzögerte Schreibvorgänge der fbdev-Emulation erst ausführen lassen)
+		var = bytearray(VAR_SIZE)
+		fcntl.ioctl(fd, FBIOGET_VSCREENINFO, var)
+		struct.pack_into("<I", var, OFF_XOFFSET, 0)
+		struct.pack_into("<I", var, OFF_YOFFSET, 0)
+		struct.pack_into("<I", var, OFF_ACTIVATE, FB_ACTIVATE_FORCE)
+		fcntl.ioctl(fd, FBIOPUT_VSCREENINFO, var)
+		write_all(fd, data)   # (falls der Modus den Puffer neu angelegt hat)
+	finally:
 		os.close(fd)
-	except OSError:
-		pass
-	time.sleep(0.25)
+
+
+if __name__ == "__main__":
+	main()

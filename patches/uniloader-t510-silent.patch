@@ -1,0 +1,38 @@
+uniLoader-t510 (Mollomm1, gta3xl): kein simplefb-Gerät -- das NATIV-Bootlogo des Bootloaders bleibt stehen, kein Text.
+Angewendet von scripts/kernel/make-bootimg.py (patch -p1 im uniLoader-Baum).
+
+--- a/board/samsung/board-gta3xl.c
++++ b/board/samsung/board-gta3xl.c
+@@ -23,24 +23,18 @@
+ 	return 0;
+ }
+ 
+-static struct video_info gta3xl_fb = {
+-	.format = FB_FORMAT_ARGB8888,
+-	.width = 1200,
+-	.height = 1920,
+-	.stride = 4,
+-	.address = (void *)0xec000000
+-};
+-
+-static const struct device gta3xl_devices[] = {
+-	{ "simplefb", &gta3xl_fb, "fb" },
+-};
+-
++/*
++ * NATIV: no simplefb device. Its probe wipes the framebuffer at 0xec000000 and
++ * registers the on-screen log, which drew the uniLoader banner over the boot
++ * logo. Without it the bootloader's picture stays until Linux takes over
++ * (the kernel's simple-framebuffer node and the DPU scan out the same memory).
++ */
+ struct board_data board_ops = {
+ 	.name = "samsung-gta3xl",
+ 	.ops = {
+ 		.early_init = gta3xl_init,
+ 	},
+-	.devices = gta3xl_devices,
+-	.num_devices = ARRAY_SIZE(gta3xl_devices),
++	.devices = NULL,
++	.num_devices = 0,
+ 	.quirks = 0
+ };

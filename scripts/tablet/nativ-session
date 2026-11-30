@@ -16,12 +16,11 @@ export XDG_CURRENT_DESKTOP=NATIV XDG_SESSION_DESKTOP=nativ
 pkill -f "^/bin/sh $B/auto-rotate.sh"; pkill -f "^python3 $B/vita-pad.py"; pkill -f "^python3 $B/nativ-powerkey.py"; pkill -x nativ-notify
 rm -f /tmp/auto-rotate-$(id -u).pid /tmp/auto-rotate-$(id -u).pause
 xinput enable "$(xinput list --id-only "pointer:fts1ba90a" 2>/dev/null || echo 7)" 2>/dev/null   # (falls ein Display-aus den Touch abgeschaltet zurückließ)
-xsetroot -solid "#01040f" 2>/dev/null
 # Bootscreen: ein Standbild, bis das Dashboard sein erstes Bild hat. Der Vorhang kommt schon aus
-# dem LightDM-Setup; fehlt er (älterer Start), hier nachziehen. /tmp/nativ-booted überlebt die Sitzung,
-# nicht den Neustart -- die Schleife darunter spielt den Übergang also nicht noch einmal.
+# dem LightDM-Setup; fehlt er (älterer Start), hier nachziehen -- vor dem Drehen und Färben, damit nichts aufblitzt.
+# /tmp/nativ-booted überlebt die Sitzung, nicht den Neustart -- die Schleife darunter spielt den Übergang also nicht
+# noch einmal.
 if [ ! -f /tmp/nativ-booted ]; then
-	xrandr --output DSI-1 --rotate right 2>/dev/null
 	CURTAIN=/data/vita/src/nativ-home/build/nativ-curtain
 	if [ -x "$CURTAIN" ] && ! pgrep -x nativ-curtain >/dev/null; then
 		rm -f /tmp/nativ-boot.ready /tmp/nativ-boot.stop
@@ -30,8 +29,10 @@ if [ ! -f /tmp/nativ-booted ]; then
 			>>/data/vita/tmp/nativ-boot-curtain.log 2>&1 &
 		n=0; while [ $n -lt 50 ] && [ ! -f /tmp/nativ-boot.ready ]; do usleep 40000; n=$((n+1)); done
 	fi
+	xrandr --output DSI-1 --rotate right 2>/dev/null
 	touch /tmp/nativ-boot.fade
 fi
+xsetroot -solid "#01040f" 2>/dev/null
 xset s off; xset s noblank; xset -dpms   # (die Power-Taste schaltet das Display, nicht ein Zeitgeber)
 pulseaudio --start 2>/dev/null
 xfwm4 --compositor=off --sm-client-disable &   # schlanker Fenstermanager: Vollbild und Fokus wie unter XFCE, ohne Compositing

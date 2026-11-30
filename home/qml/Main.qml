@@ -96,7 +96,7 @@ Window {
     }
 
     function route(k) {
-        if (launching) return true
+        if (launching || powering) return true
         if (display.brightness === 0 && display.maxBrightness > 0) { display.screenWake(); return true }   // Bildschirm aus: jede Taste weckt
         if (confirm.open) return confirm.key(k)
         if (crashCard.visible) { if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Escape || k === Qt.Key_Back) games.dismissLastRun(); return true }
@@ -379,7 +379,7 @@ Window {
         Component.onCompleted: if (source != "") play()
         onErrorOccurred: (error, text) => console.log("Musik:", text)
     }
-    readonly property real musicTarget: launching || mediaPage.playing ? 0.0 : audio.musicVolume
+    readonly property real musicTarget: launching || powering || mediaPage.playing ? 0.0 : audio.musicVolume
     NumberAnimation {
         id: musicIn
         target: musicOut; property: "volume"; from: 0.0; to: audio.musicVolume
@@ -575,13 +575,54 @@ Window {
         onLaunchGame: (id) => win.launch(id)
         onScreenOff: display.screenOff()
         onRestart: confirm.ask("Neustarten?", "Laufende Spiele werden beendet. Die Konsole startet danach neu.",
-                               "Neustarten", "Abbrechen", function() { consoleInfo.power("reboot") }, true)
+                               "Neustarten", "Abbrechen", function() { win.powerAction("reboot") }, true)
         onShutdown: confirm.ask("Ausschalten?", "Laufende Spiele werden beendet. Die Konsole fährt herunter.",
-                                "Ausschalten", "Abbrechen", function() { consoleInfo.power("off") }, true)
+                                "Ausschalten", "Abbrechen", function() { win.powerAction("off") }, true)
     }
     Connections {
         target: consoleInfo
-        function onPowerFailed(message) { confirm.ask("Nicht geschaltet", message, "OK", "") }
+        function onPowerFailed(message) {
+            win.powering = ""; powerFade.stop(); powerCover.opacity = 0
+            confirm.ask("Nicht geschaltet", message, "OK", "")
+        }
+    }
+
+    // ---- Ausschalten/Neustart wie bei einer Konsole: erst das Abschlussbild, dann schalten. Neustart: das Bootbild
+    // (dasselbe wie danach das Logo des Bootloaders), Ausschalten: "Wird ausgeschaltet …" auf Schwarz. Was nach dem
+    // Ende von X zu sehen ist, legt nativ-power in den fbdev-Puffer (scripts/tablet/nativ-power) ----
+    property string powering: ""
+    function powerAction(action) {
+        if (powering) return
+        powering = action
+        powerFade.restart()
+    }
+    Rectangle {
+        id: powerCover
+        z: 9500
+        anchors.fill: parent
+        color: "black"
+        opacity: 0
+        visible: opacity > 0
+        Image {
+            anchors.fill: parent
+            visible: win.powering === "reboot"
+            source: win.powering === "reboot" ? games.bootImage() : ""
+            fillMode: Image.PreserveAspectCrop
+        }
+        Text {
+            anchors.centerIn: parent
+            visible: win.powering === "off"
+            text: "Wird ausgeschaltet …"
+            color: Theme.textMuted
+            font { family: Theme.font; pixelSize: 34; weight: Font.Light }
+        }
+        MouseArea { anchors.fill: parent }   // (keine Eingaben mehr)
+    }
+    NumberAnimation {
+        id: powerFade
+        target: powerCover; property: "opacity"; to: 1
+        duration: Theme.slow; easing.type: Easing.InOutQuad
+        onFinished: consoleInfo.power(win.powering)
     }
     SettingsPage {
         id: settingsPage

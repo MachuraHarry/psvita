@@ -760,9 +760,33 @@ LightDM meldet beim Start automatisch in die Sitzung **NATIV** an (`/etc/lightdm
 Compositing, auto-rotate, vita-pad, KDE Connect, Power-Taste und das Dashboard in einer Endlosschleife -- kein Panel,
 kein Desktop, kein Bildschirmschoner, keine Energieverwaltung (Gamepad-Eingaben zählen für X nicht als Aktivität).
 
-Beim Kaltstart liegt `home/assets/nativ-boot.png` auf dem Framebuffer (`scripts/tablet/nativ-splash`), dann als
-Vorhang über X (`nativ-display-setup`). Sobald das Dashboard sein erstes Bild ausgegeben hat, blendet es dasselbe
-Bild in 700 ms aus. Ein Neustart des Dashboards in derselben Sitzung zeigt den Übergang nicht noch einmal.
+**Bootkette ohne Text** (vom Einschalten bis zum Dashboard ein Bild, `home/assets/nativ-boot.png`):
+
+1. **Bootloader (S-Boot):** zeigt `logo.jpg` aus der param-Partition -- ersetzt durch das NATIV-Bild, ebenso der
+   Hinweis „bootloader is unlocked“ (`svb_orange.jpg`) und das Ladebild (`lpm.jpg`). Werkzeug:
+   `scripts/tablet/param-logo.py` (baut aus der Sicherung `out/param/param-nativ.img`; Reihenfolge, Rechte und der
+   Parameterblock von S-Boot bei 7 MiB bleiben unverändert).
+2. **uniLoader:** löscht das Bild nicht mehr und schreibt keinen Text (`patches/uniloader-t510-silent.patch`, kein
+   simplefb-Gerät).
+3. **Kernel:** Bootargs im eingebetteten DTB (`scripts/kernel/konsole-bootargs.txt`): `console=ttynull` als letzte
+   Konsole (OpenRC schreibt ins Leere), `fbcon=map:9` (fbcon bindet sich an kein Display), `logo.nologo`, `quiet`,
+   `panic=10`. Kernelmeldungen weiter auf der seriellen USB-Konsole (`console=ttyGS0`), das Bootprotokoll von OpenRC
+   in `/var/log/rc.log` (`rc_logger`), keine gettys auf tty1-6.
+4. **nativ-splash** (Bootrunlevel): legt dasselbe Bild einmal in den fbdev-Puffer und setzt dessen Modus
+   (`scripts/tablet/nativ-splash-hold`); X startet mit `-nocursor -background none` und übernimmt es.
+5. **X:** `nativ-display-setup` zeigt zuerst den Vorhang (dasselbe Bild), dreht erst dahinter; das Dashboard blendet
+   es nach seinem ersten Bild in 700 ms aus. Ein Neustart des Dashboards in derselben Sitzung zeigt den Übergang nicht
+   noch einmal.
+
+Beim Ausschalten blendet das Dashboard auf „Wird ausgeschaltet …“, `nativ-power` legt Schwarz (Neustart: das
+Bootbild) in den fbdev-Puffer -- das bleibt stehen, wenn X endet.
+
+**boot.img bauen** (`scripts/kernel/make-bootimg.py`): uniLoader-t510 (`~/Projects/kernel/uniLoader-t510`,
+`gta3xl_defconfig`) mit eingebettetem Image, DTB und Initramfs aus seinem `blob/`, darüber ein Android-Kopf v0.
+`--verify` baut unverändert und muss bytegleich mit dem laufenden boot.img sein (Sicherung in
+`library/backup/2026-11-30-vor-konsole/`); ohne Option die Konsolen-Fassung nach `out/bootimg/boot.img`.
+Schreiben auf dem Tablet (root): `scripts/tablet/flash-partition.sh boot|param <abbild> <sha256>` (liest zurück und
+vergleicht). Rückweg: die Sicherung genauso schreiben, notfalls im Download-Modus mit heimdall.
 
 - **Übergänge Dashboard ↔ Spiel:** `nativ-curtain` (`home/src/curtain_main.cpp`) legt einen Vorhang mit Spiel-Icon
   und Titel über den Fensterwechsel und die Bildschirmdrehung. Das Dashboard öffnet ihn, `session.sh` nimmt ihn weg,
@@ -777,8 +801,14 @@ Bild in 700 ms aus. Ein Neustart des Dashboards in derselben Sitzung zeigt den �
 
     scp scripts/tablet/nativ-session scripts/tablet/nativ-powerkey.py "$TABLET":.local/bin/
 
-Systemdateien (als root auf dem Tablet ablegen): `scripts/tablet/80-nativ.conf` → `/etc/lightdm/lightdm.conf.d/`
-(Autologin, `display-setup-script`), `nativ-display-setup` und `nativ-splash-hold` → `/usr/local/bin/`, `nativ-splash`
-→ `/etc/init.d/` (`rc-update add nativ-splash boot`), `nativ-power` → `/usr/local/sbin/`. Das Framebuffer-Rohbild
-`~/vita/home/nativ-boot.fb` entsteht mit `magick home/assets/nativ-boot.png -rotate 90 -depth 8 bgra:nativ-boot.fb`
-(nicht im Git).
+Systemdateien: `scripts/tablet/konsole-system.sh` spielt sie als root ein (`--check` zeigt vorher die Unterschiede;
+ersetzte Dateien bleiben als `*.vor-konsole`): inittab (keine gettys), rc.conf (`rc_logger`), `80-nativ.conf` →
+`/etc/lightdm/lightdm.conf.d/` (Autologin, X ohne Zeiger), `90-nativ-xorg.conf` → `/etc/X11/xorg.conf.d/` (keine
+VT-Wechsel, kein Bildschirmschoner), `nativ-display-setup` und `nativ-splash-hold` → `/usr/local/bin/`, `nativ-splash`
+→ `/etc/init.d/` (Bootrunlevel), `nativ-power` → `/usr/local/sbin/`.
+
+    scp -r scripts/tablet "$TABLET":/data/vita/tmp/konsole
+    ssh "$TABLET" doas sh /data/vita/tmp/konsole/konsole-system.sh --check
+
+Das Framebuffer-Rohbild `~/vita/home/nativ-boot.fb` entsteht mit
+`magick home/assets/nativ-boot.png -rotate 90 -depth 8 bgra:nativ-boot.fb` (nicht im Git).

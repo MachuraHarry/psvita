@@ -1,8 +1,20 @@
 #!/bin/sh
 # Nur diese beiden Aktionen. doas erlaubt der Konsole genau dieses Programm, ohne Passwort.
+# Vorher das Abschlussbild in den fbdev-Puffer: endet X beim Herunterfahren, stellt DRM diesen Puffer wieder her --
+# dann steht dort das Bild statt einer Textkonsole (die ohnehin nirgends angezeigt wird, fbcon=map:9).
+# Ausschalten: schwarz. Neustart: das Bootbild, dasselbe wie das Logo des Bootloaders danach.
+fb() {
+	[ -w /dev/fb0 ] || return 0
+	if [ "$1" = boot ] && [ -r /data/vita/home/nativ-boot.fb ]; then
+		cat /data/vita/home/nativ-boot.fb > /dev/fb0 2>/dev/null
+	else
+		head -c 9216000 /dev/zero > /dev/fb0 2>/dev/null
+	fi
+	return 0
+}
 case "$1" in
-	off) exec /sbin/poweroff ;;
-	reboot) exec /sbin/reboot ;;
+	off) fb black; exec /sbin/poweroff ;;
+	reboot) fb boot; exec /sbin/reboot ;;
 	check) exit 0 ;;
 esac
 echo "unbekannt" >&2

@@ -1,0 +1,12 @@
+pmos.nosplash exynos7885.dispaud=1 cma=128M rootdelay=15 g_serial.use_acm=1 console=ttyGS0,115200 console=ttynull quiet logo.nologo fbcon=map:9 vt.global_cursor_default=0 consoleblank=0 panic=10
+# Kernel-Kommandozeile der NATIV-Konsole (landet per fdtput in /chosen/bootargs des eingebetteten DTB, make-bootimg.py).
+# Gegenüber dem Bring-up (… console=ttyGS0,115200 console=tty0):
+#   console=tty0 raus, console=ttynull zuletzt  /dev/console verwirft alles: OpenRC schreibt nicht mehr auf den Bildschirm
+#                                              (Kernelmeldungen weiter auf der seriellen USB-Konsole ttyGS0)
+#   fbcon=map:9                                fbcon bindet sich an kein vorhandenes fb (es gibt kein fb9): nie Text auf
+#                                              dem Display, auch nicht bei VT-Wechseln; fb0 zeigt nur, was man hineinschreibt
+#   logo.nologo                                kein Tux (CONFIG_LOGO=y im laufenden Kernel)
+#   quiet                                      weniger Meldungen auf der seriellen Konsole
+#   vt.global_cursor_default=0 consoleblank=0  kein Cursor, kein Abschalten der (unsichtbaren) Textkonsole
+#   panic=10                                   nach einem Kernel-Panic nach 10 s neu starten statt stehen zu bleiben
+# Nur die erste Zeile zählt; alles ab "#" ist Kommentar.

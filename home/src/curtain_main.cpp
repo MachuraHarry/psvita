@@ -48,8 +48,9 @@ public:
 	int rotation() const {   // 0, -90 (left), 90 (right): wie das Spiel sein Bild dreht
 		if (width() >= height()) return 0;
 		QFile f("/tmp/nativ-game-rotate");
-		if (!f.open(QIODevice::ReadOnly)) return 0;
-		const QByteArray r = f.readAll().trimmed();
+		QByteArray r;
+		if (f.open(QIODevice::ReadOnly)) r = f.readAll().trimmed();
+		else if (boot) r = "right";   // (X startet hochkant: das Bootbild steht wie beim Bootloader, 90° im Uhrzeigersinn)
 		return r == "left" ? -90 : r == "right" ? 90 : 0;
 	}
 protected:
