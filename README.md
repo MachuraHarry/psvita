@@ -332,6 +332,17 @@ einzelne `LOAD.i32` (Bifrost v6 bündelt nur bei beweisbarer 16-Byte-Ausrichtung
   Die Jobs überlappen tatsächlich (Vertex/Tiler + Fragment 135–154 % statt ~100 %), aber **ohne Gewinn**: Konzert 9,8 → 9,1 fps,
   Kampf 10,9 → 9,1 fps. Vertex- und Fragment-Jobs teilen die Shader-Kerne der G71; sind die ausgelastet, verteilt Überlappen
   dieselbe Arbeit nur anders (bei Rayman war noch Luft: −12 % GPU-Zeit). Für FFX-2 kein Weg.
+- **Uniforms in die FAU-Register (`patches/mesa-0002-panvk-push-dyn-ubo.patch`, experimentell, FEHLERHAFT, nicht
+  eingespielt).** Mesa (`tests/shaderstat`) zeigt: Die übersetzten Shader laden alle Uniforms (Matrizen, Konstanten) bei
+  jedem Vertex/Pixel aus dem Speicher, weil PanVK UBO-Bereiche nie in die FAU legt (nur der GL-Treiber Panfrost tut das,
+  `pushable_ubos`); `spirv-opt -O` vor dem Treiber ändert am Maschinencode nichts. Der Patch macht SDLs dynamische UBOs
+  pushbar und füllt die FAU beim Aufzeichnen aus dem Puffer (`PANVK_PUSH_DYN_UBO=1|v|f`, `PANVK_PUSH_DYN_UBO_LOG=1`).
+  Offline: Vertex-Shader 12/15 → 5/11 und 69/114 → 56/89 Takte. **Im Spiel falsch:** ohne IDVS falsche Vertex-Ausgaben
+  (Farben), mit IDVS fehlen in manchen Bildern Draws (Flackern). Ausgeschlossen: FAU-Tabelle vs. Code (Disassembly passt),
+  gelesene Adresse vs. UBO-Deskriptor (identisch), SDL-Pufferwiederverwendung (erst nach dem Fence), übersprungene
+  Pipelines. Nächster Schritt: ein Vulkan-Test, der mit und ohne Push rendert und die Bilder vergleicht (reproduzierbar ohne
+  Spiel). Der Quellbaum `src/mesa/mesa-26.3.1` enthält den Patch; ohne die Variablen verhält sich der Treiber wie zuvor,
+  auf dem Tablet läuft trotzdem wieder die Fassung davor (`libvulkan_panfrost.so.vor-push`).
 
 
 ### Leistungsanalyse auf der Mali-G71
@@ -437,6 +448,7 @@ parallel und die GPU-Zeit sinkt.
 | Datei | Wofür |
 |---|---|
 | `patches/nativ-aarch64-musl-panvk.patch` | Alles an Nativ (v0.1.6 + Fork-Stand), erzeugt mit `git -C src/nativ diff HEAD` (neue Dateien vorher `git add -N`). musl ohne `execinfo.h` → `backtrace_compat.h`; `shaderClipDistance` abgewählt; Homebrew-Titel-IDs. **Direkter Modus** `native_arm32.c` (Übergänge Gast/Host, Stub-Tabelle, CPU-Eigenheiten, Module zur Laufzeit), `sceKernel*Module`, `sceAppMgrLoadExec`, `sceSas*` (`sas.c`), Mali-Optimierungen in `gfx_gpu.c`/`usse_spirv.c` (F16, sRGB-Varianten, Vertex-Fetch), GPU-Statistiken, Fensterdrehung. |
+| `patches/mesa-0002-panvk-push-dyn-ubo.patch` | Experimentell, fehlerhaft: SDLs dynamische Uniform-Puffer in die FAU-Register (`PANVK_PUSH_DYN_UBO`), siehe Leistungsanalyse FFX-2. Wird von `setup-armv7-mesa.sh` nicht angewendet. |
 | `patches/mesa-0001-panvk-jm-overlap.patch` | PanVK (JM/v6): `PANVK_OVERLAP` (1–3), `PANVK_OVERLAP_FILE`, `PANVK_OVERLAP_STATS` (siehe Leistungsanalyse); ohne Variablen wie upstream. `setup-armv7-mesa.sh` wendet ihn an. |
 | `patches/sdl-0001-allow-nonconformant-vulkan.patch` | SDL lehnt nicht-konforme Vulkan-Treiber ab. Mit `SDL_GPU_VULKAN_ALLOW_NONCONFORMANT=1` wird PanVK trotzdem genutzt. |
 

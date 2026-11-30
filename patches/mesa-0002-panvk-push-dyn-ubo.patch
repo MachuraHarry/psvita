@@ -1,0 +1,343 @@
+--- a/src/panfrost/vulkan/panvk_buffer.h
++++ b/src/panfrost/vulkan/panvk_buffer.h
+@@ -11,9 +11,15 @@
+ #include "vk_buffer.h"
+ 
+ struct panvk_priv_bo;
++struct panvk_device_memory;
+ 
+ struct panvk_buffer {
+    struct vk_buffer vk;
++
++   /* The memory it is bound to and where (PANVK_PUSH_DYN_UBO: a dynamic uniform buffer's words, read on the CPU when a
++    * draw is recorded, go to the shader's FAU) */
++   struct panvk_device_memory *mem;
++   uint64_t mem_offset;
+ };
+ 
+ VK_DEFINE_NONDISP_HANDLE_CASTS(panvk_buffer, vk.base, VkBuffer,
+--- a/src/panfrost/vulkan/panvk_buffer.c
++++ b/src/panfrost/vulkan/panvk_buffer.c
+@@ -89,6 +89,8 @@
+          *bind_status->pResult = VK_SUCCESS;
+ 
+       buffer->vk.device_address = mem->addr.dev + pBindInfos[i].memoryOffset;
++      buffer->mem = mem;
++      buffer->mem_offset = pBindInfos[i].memoryOffset;
+ 
+       panvk_address_binding_report(device, &buffer->vk.base,
+                                    buffer->vk.device_address, buffer->vk.size,
+--- a/src/panfrost/vulkan/panvk_descriptor_set.h
++++ b/src/panfrost/vulkan/panvk_descriptor_set.h
+@@ -54,6 +54,9 @@
+    struct {
+       uint64_t dev_addr;
+       uint64_t size;
++      /* PANVK_PUSH_DYN_UBO: the buffer behind it and the offset into it (NULL: none) */
++      const struct panvk_buffer *buf;
++      uint64_t buf_offset;
+    } dyn_bufs[MAX_DYNAMIC_BUFFERS];
+ 
+    /* Includes adjustment for variable-sized descriptors */
+--- a/src/panfrost/vulkan/panvk_vX_descriptor_set.c
++++ b/src/panfrost/vulkan/panvk_vX_descriptor_set.c
+@@ -221,12 +221,14 @@
+    /* Default to memory sink (OOB address) */
+    uint64_t dev_addr = 0x8ull << 60;
+    uint64_t range = 0;
++   const struct panvk_buffer *buf = NULL;
+ 
+    if (info->buffer != VK_NULL_HANDLE) {
+       VK_FROM_HANDLE(panvk_buffer, buffer, info->buffer);
+ 
+       dev_addr = panvk_buffer_gpu_ptr(buffer, info->offset);
+       range = panvk_buffer_range(buffer, info->offset, info->range);
++      buf = buffer;
+    }
+ 
+    const struct panvk_descriptor_set_binding_layout *binding_layout =
+@@ -238,6 +240,8 @@
+ 
+    set->dyn_bufs[dyn_buf_idx].dev_addr = dev_addr;
+    set->dyn_bufs[dyn_buf_idx].size = range;
++   set->dyn_bufs[dyn_buf_idx].buf = buf;
++   set->dyn_bufs[dyn_buf_idx].buf_offset = buf ? info->offset : 0;
+ }
+ 
+ static void
+--- a/src/panfrost/vulkan/panvk_device_memory.h
++++ b/src/panfrost/vulkan/panvk_device_memory.h
+@@ -20,6 +20,9 @@
+       void *host;
+    } addr;
+ 
++   /* PANVK_PUSH_DYN_UBO: the driver's own read mapping, when the application has none (addr.host) */
++   void *push_map;
++
+    struct {
+       /* Don't use this pointer, it's only to have user memory dumped when
+        * PANVK_DEBUG=dump. */
+--- a/src/panfrost/vulkan/panvk_device_memory.c
++++ b/src/panfrost/vulkan/panvk_device_memory.c
+@@ -266,6 +266,9 @@
+       assert(!ret);
+    }
+ 
++   if (mem->push_map)
++      os_munmap(mem->push_map, pan_kmod_bo_size(mem->bo));
++
+    panvk_address_binding_report(device, &mem->vk.base, mem->addr.dev,
+                                 pan_kmod_bo_size(mem->bo),
+                                 VK_DEVICE_ADDRESS_BINDING_TYPE_UNBIND_EXT);
+--- a/src/panfrost/vulkan/panvk_vX_shader.c
++++ b/src/panfrost/vulkan/panvk_vX_shader.c
+@@ -1037,9 +1037,32 @@
+    input.fau.reserved = shader->fau.total_count * 2;
+    input.fau.promote_immediates = true;
+ 
++#if PAN_ARCH < 9
++   /* PANVK_PUSH_DYN_UBO=1: the dynamic uniform buffers' constant-offset words go to the FAU like push constants
++    * (prepare_push_uniforms copies them from the buffer when a draw is recorded) instead of a memory load in every
++    * vertex and fragment. A dynamic UBO's contents at its bound offset can't change between recording and execution
++    * for an application that writes each draw's uniforms to a fresh offset before recording it, as SDL3's GPU
++    * backend does -- not a Vulkan guarantee, hence a switch. Measured on a Mali-G71 with translated PS Vita shaders:
++    * vertex shaders 13-58 % fewer cycles. */
++   if (((panvk_push_dyn_ubo() & 1) && nir->info.stage == MESA_SHADER_VERTEX) ||
++       ((panvk_push_dyn_ubo() & 2) && nir->info.stage == MESA_SHADER_FRAGMENT)) {
++      const uint32_t first = desc_info->others.count[PANVK_BIFROST_DESC_TABLE_UBO];
++      for (uint32_t i = 0; i < desc_info->dyn_ubos.count && first + i < 32; i++)
++         input.fau.pushable_ubos |= BITFIELD_BIT(first + i);
++   }
++#endif
++
+    struct util_dynarray binary = UTIL_DYNARRAY_INIT;
+    pan_shader_compile(nir, &input, &binary, &shader->info);
+ 
++   if (getenv("PANVK_PUSH_DYN_UBO_LOG") && shader->info.fau.count > shader->info.fau.reserved) {   /* the compiled FAU layout */
++      fprintf(stderr, "panvk push: compiled stage %d: reserved %u count %u:", nir->info.stage, shader->info.fau.reserved, shader->info.fau.count);
++      for (unsigned i = shader->info.fau.reserved; i < shader->info.fau.count; i++) {
++         if (BITSET_TEST(shader->info.fau.is_const, i)) fprintf(stderr, " [%u]=#%#x", i, shader->info.fau.words[i].constant);
++         else fprintf(stderr, " [%u]=u%u+%u", i, shader->info.fau.words[i].relocation.ubo, shader->info.fau.words[i].relocation.offset);
++      }
++      fprintf(stderr, "\n");
++   }
+    /* Propagate potential additional FAU values into the panvk info struct. */
+    /* FAU consts are pushed as 32bit values, but total_count is for 64bit
+     * ones. */
+--- a/src/panfrost/vulkan/panvk_vX_cmd_push_constant.c
++++ b/src/panfrost/vulkan/panvk_vX_cmd_push_constant.c
+@@ -3,15 +3,70 @@
+  * SPDX-License-Identifier: MIT
+  */
+ 
++#include <stdio.h>
++#include <stdlib.h>
++#include <sys/mman.h>
++
++#include "panvk_buffer.h"
+ #include "panvk_cmd_alloc.h"
++#include "panvk_descriptor_set.h"
++#include "panvk_device_memory.h"
+ #include "panvk_cmd_buffer.h"
+ #include "panvk_entrypoints.h"
+ 
++/* PANVK_PUSH_DYN_UBO: the CPU address of a pushed word of a dynamic UBO (UBO table index ubo, byte offset off) as bound
++ * now, or NULL. The buffer's memory: the application's mapping, else one of the driver's own (a read mapping, kept). */
++static const uint32_t *
++dyn_ubo_word(const struct panvk_descriptor_state *desc_state,
++             const struct panvk_shader_variant *shader, unsigned ubo, unsigned off)
++{
++#if PAN_ARCH < 9
++   /* (the variant's shader: vertex, fragment and compute shaders have one variant on Bifrost, variants[0]) */
++   STATIC_ASSERT(PANVK_VS_VARIANTS == 1);
++   const struct panvk_shader *parent =
++      (const struct panvk_shader *)((const char *)shader - offsetof(struct panvk_shader, variants));
++   const struct panvk_shader_desc_info *di = &parent->desc_info;
++   const uint32_t first = di->others.count[PANVK_BIFROST_DESC_TABLE_UBO];
++   if (!desc_state || ubo < first || ubo - first >= di->dyn_ubos.count)
++      return NULL;
++   const uint32_t h = di->dyn_ubos.map[ubo - first];
++   const uint32_t set_idx = COPY_DESC_HANDLE_EXTRACT_TABLE(h), dyn = COPY_DESC_HANDLE_EXTRACT_INDEX(h);
++   const struct panvk_descriptor_set *set = set_idx < MAX_SETS ? desc_state->sets[set_idx] : NULL;
++   if (!set || !set->dyn_bufs[dyn].buf || !set->dyn_bufs[dyn].buf->mem || off + 4 > set->dyn_bufs[dyn].size)
++      return NULL;
++   struct panvk_device_memory *mem = set->dyn_bufs[dyn].buf->mem;
++   uint8_t *host = mem->addr.host;
++   if (!host) {
++      if (!mem->push_map) {
++         void *m = pan_kmod_bo_mmap(mem->bo, PROT_READ, MAP_SHARED, NULL);
++         mem->push_map = m == MAP_FAILED ? NULL : m;
++      }
++      host = mem->push_map;
++   }
++   if (!host)
++      return NULL;
++   static int chk = -1;
++   if (chk < 0) { const char *e = getenv("PANVK_PUSH_DYN_UBO_LOG"); chk = e && *e == '1'; }
++   if (chk) {
++      const uint64_t via_mem = mem->addr.dev + set->dyn_bufs[dyn].buf->mem_offset + set->dyn_bufs[dyn].buf_offset;
++      static unsigned bad;
++      if (via_mem != set->dyn_bufs[dyn].dev_addr && bad++ < 8)
++         fprintf(stderr, "panvk push: MISMATCH set %u dyn %u: descriptor %#llx, memory+offsets %#llx\n", set_idx, dyn,
++                 (unsigned long long)set->dyn_bufs[dyn].dev_addr, (unsigned long long)via_mem);
++   }
++   return (const uint32_t *)(host + set->dyn_bufs[dyn].buf->mem_offset + set->dyn_bufs[dyn].buf_offset +
++                             desc_state->dyn_buf_offsets[set_idx][dyn] + off);
++#else
++   return NULL;
++#endif
++}
++
+ static VkResult
+ prepare_push_uniforms(struct panvk_cmd_buffer *cmdbuf,
+                       const struct panvk_shader_variant *shader,
+                       struct pan_ptr *push_uniforms, uint32_t repeat_count,
+-                      uint64_t *sysvals)
++                      uint64_t *sysvals,
++                      const struct panvk_descriptor_state *desc_state)
+ {
+    struct panvk_device *dev = to_panvk_device(cmdbuf->vk.base.device);
+ 
+@@ -72,6 +127,65 @@
+             (repeat_faus[idx] & ((uint64_t)UINT32_MAX << (32 * !hi))) |
+             ((uint64_t)fau->words[i].constant << (32 * hi));
+       }
++
++      /* PANVK_PUSH_DYN_UBO: the pushed words of the dynamic UBOs, as bound for this draw */
++      static int dlog = -1;   /* PANVK_PUSH_DYN_UBO_LOG=1: unresolved words counted, each shader's first words shown */
++      if (dlog < 0) { const char *e = getenv("PANVK_PUSH_DYN_UBO_LOG"); dlog = e && *e == '1'; }
++      static unsigned n_fill, n_null, n_shown, n_draws[64];
++      static const void *shown[64];
++      bool show = false;
++      if (dlog && r == 0) {
++         int seen = -1;
++         for (unsigned k = 0; k < n_shown && k < 64; k++) if (shown[k] == shader) seen = k;
++         if (seen < 0 && n_shown < 4) { seen = n_shown; shown[n_shown++] = shader; }
++         if (seen >= 0 && n_draws[seen]++ < 8) {
++            show = true;
++#if PAN_ARCH < 9
++            const struct panvk_shader *parent =
++               (const struct panvk_shader *)((const char *)shader - offsetof(struct panvk_shader, variants));
++            if (parent->desc_info.dyn_ubos.count) {
++               uint32_t h = parent->desc_info.dyn_ubos.map[0];
++               uint32_t si = COPY_DESC_HANDLE_EXTRACT_TABLE(h), di = COPY_DESC_HANDLE_EXTRACT_INDEX(h);
++               fprintf(stderr, "panvk push: -- shader %p stage %d draw %u: set %u dyn %u dynoff %u set %p\n", (const void *)shader,
++                       shader->info.stage, n_draws[seen], si, di, desc_state ? desc_state->dyn_buf_offsets[si][di] : 0,
++                       desc_state ? (const void *)desc_state->sets[si] : NULL);
++            }
++#endif
++         }
++      }
++      unsigned nshow = 0;
++      pan_fau_foreach_reloc(fau, i) {
++         bool hi = (i & 1) != 0;
++         unsigned idx = i / 2;
++         const uint32_t *src = dyn_ubo_word(desc_state, shader, fau->words[i].relocation.ubo,
++                                            fau->words[i].relocation.offset);
++         uint32_t v = src ? *src : 0;
++         if (dlog && src) {   /* did a word read when recording change later? (the GPU would have read the later value) */
++            static struct { const uint32_t *p; uint32_t v; unsigned at; } ring[64];
++            static unsigned rpos, ncall, nchg;
++            ncall++;
++            unsigned old = (rpos + 1) % 64;
++            if (ring[old].p && *ring[old].p != ring[old].v && nchg++ < 12)
++               fprintf(stderr, "panvk push: CHANGED after recording: %p was %#x, now %#x (%u reads later)\n",
++                       (const void *)ring[old].p, ring[old].v, *ring[old].p, ncall - ring[old].at);
++            ring[rpos].p = src; ring[rpos].v = v; ring[rpos].at = ncall; rpos = (rpos + 1) % 64;
++            if ((ncall & 0xffff) == 0) fprintf(stderr, "panvk push: %u reads, %u changed later\n", ncall, nchg);
++         }
++         if (dlog) {
++            n_fill++; if (!src) n_null++;
++            if (show && nshow++ < 6)
++               fprintf(stderr, "panvk push: shader %p stage %d word %u (slot %u%s): ubo %u off %u -> %s %#x (reserved %u count %u)\n",
++                       (const void *)shader, shader->info.stage, i, idx, hi ? " hi" : "", fau->words[i].relocation.ubo,
++                       fau->words[i].relocation.offset, src ? "" : "UNRESOLVED", v, fau->reserved, fau->count);
++            if ((n_fill & 0xfffff) == 0)
++               fprintf(stderr, "panvk push: %u words filled, %u unresolved\n", n_fill, n_null);
++         }
++         assert(idx < shader->fau.total_count);
++
++         repeat_faus[idx] =
++            (repeat_faus[idx] & ((uint64_t)UINT32_MAX << (32 * !hi))) |
++            ((uint64_t)v << (32 * hi));
++      }
+    }
+ 
+    return VK_SUCCESS;
+@@ -83,7 +197,8 @@
+    struct pan_ptr *push_uniforms, uint32_t repeat_count)
+ {
+    return prepare_push_uniforms(cmdbuf, shader, push_uniforms, repeat_count,
+-                                (uint64_t *)&cmdbuf->state.gfx.sysvals);
++                                (uint64_t *)&cmdbuf->state.gfx.sysvals,
++                                &cmdbuf->state.gfx.desc_state);
+ }
+ 
+ VkResult
+@@ -92,7 +207,8 @@
+    struct pan_ptr *push_uniforms)
+ {
+    return prepare_push_uniforms(cmdbuf, shader, push_uniforms, 1,
+-                                (uint64_t *)&cmdbuf->state.compute.sysvals);
++                                (uint64_t *)&cmdbuf->state.compute.sysvals,
++                                &cmdbuf->state.compute.desc_state);
+ }
+ 
+ VKAPI_ATTR void VKAPI_CALL
+--- a/src/panfrost/vulkan/panvk_shader.h
++++ b/src/panfrost/vulkan/panvk_shader.h
+@@ -345,6 +345,18 @@
+ #define COPY_DESC_HANDLE_EXTRACT_INDEX(handle) ((handle) & BITFIELD_MASK(28))
+ #define COPY_DESC_HANDLE_EXTRACT_TABLE(handle) ((handle) >> 28)
+ 
++/* PANVK_PUSH_DYN_UBO=1: dynamic uniform buffers' constant-offset words in the FAU (panvk_vX_shader.c, prepare_push_uniforms) */
++static inline bool
++panvk_push_dyn_ubo(void)
++{
++   static int v = -1;
++   if (v < 0) {
++      const char *e = getenv("PANVK_PUSH_DYN_UBO");
++      v = !e ? 0 : *e == '1' ? 3 : *e == 'v' ? 1 : *e == 'f' ? 2 : 0;   /* 1: both stages, v: vertex only, f: fragment only */
++   }
++   return v;
++}
++
+ #define MAX_COMPUTE_SYSVAL_FAUS                                                \
+    (sizeof(struct panvk_compute_sysvals) / FAU_WORD_SIZE)
+ #define MAX_GFX_SYSVAL_FAUS                                                    \
+--- a/src/panfrost/compiler/bifrost/bi_opt_push_ubo.c
++++ b/src/panfrost/compiler/bifrost/bi_opt_push_ubo.c
+@@ -153,7 +153,10 @@
+    struct pan_fau_layout *fau = ctx->info.fau;
+ 
+    /* We first pick the blend constants, those cannot be reordered */
+-   if (ctx->stage == MESA_SHADER_FRAGMENT)
++   /* (Gallium's blend constants, from its sysval UBO 1. PanVK pushing dynamic UBOs (PANVK_PUSH_DYN_UBO) reserves its
++    * sysvals and push constants at the start of the FAU and has no such UBO.) */
++   if (ctx->stage == MESA_SHADER_FRAGMENT && !fau->reserved &&
++       (ctx->inputs->fau.pushable_ubos & BITFIELD_BIT(1)))
+       bi_pick_blend_constants(ctx, &analysis);
+ 
+    ctx->ubo_reloc.start = fau->count;
+--- a/src/panfrost/compiler/bifrost/bifrost_compile.c
++++ b/src/panfrost/compiler/bifrost/bifrost_compile.c
+@@ -885,7 +885,9 @@
+ static void
+ bi_emit_load_push_constant(bi_builder *b, nir_intrinsic_instr *instr)
+ {
+-   assert(!b->shader->inputs->fau.pushable_ubos &&
++   /* Push constants (the driver's reserved FAU words) and pushed UBO words (after them) can share the FAU when the
++    * driver reserved the push constants' range (PanVK, PANVK_PUSH_DYN_UBO) */
++   assert((!b->shader->inputs->fau.pushable_ubos || b->shader->inputs->fau.reserved) &&
+           "can't mix push constant forms");
+ 
+    nir_src *offset = &instr->src[0];
+@@ -4357,7 +4359,7 @@
+       bi_opt_dce(ctx, false);
+       bi_opt_cse(ctx);
+       bi_opt_dce(ctx, false);
+-      if (ctx->inputs->fau.pushable_ubos)
++      if (ctx->inputs->fau.pushable_ubos && !(ctx->inputs->fau.reserved && getenv("PANVK_PUSH_NOREORDER")))
+          bi_opt_reorder_push(ctx);
+       bi_validate(ctx, "Optimization passes");
+    }

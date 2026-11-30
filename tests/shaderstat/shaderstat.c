@@ -44,7 +44,7 @@ static int bindings(const uint32_t *w, size_t n, Bind *out, int max) {
 	for (int id = 0; id < MAXID && k < max; id++) {
 		if (set[id] < 0 || bnd[id] < 0 || !var_ptr[id]) continue;
 		int sc = ptr_sc[var_ptr[id]];
-		VkDescriptorType t = sc == 2 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : sc == 12 ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+		VkDescriptorType t = sc == 2 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC : sc == 12 ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 		if (sc == 0 && !is_img[ptr_type[var_ptr[id]]]) continue;
 		out[k++] = (Bind){ (uint32_t)set[id], (uint32_t)bnd[id], t };
 	}
