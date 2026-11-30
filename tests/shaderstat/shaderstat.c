@@ -86,7 +86,8 @@ int main(int argc, char **argv) {
 		for (int i = 0; i < nb; i++) if (b[i].set < 4 && nlb[b[i].set] < 32)
 			lb[b[i].set][nlb[b[i].set]++] = (VkDescriptorSetLayoutBinding){ b[i].binding, b[i].type, 1, VK_SHADER_STAGE_ALL_GRAPHICS, 0 };
 		for (int s = 0; s < 4; s++) { VkDescriptorSetLayoutCreateInfo lci = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = nlb[s], .pBindings = lb[s] }; vkCreateDescriptorSetLayout(dev, &lci, 0, &sl[s]); }
-		VkPipelineLayoutCreateInfo plci = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 4, .pSetLayouts = sl };
+		VkPushConstantRange pcr = { VK_SHADER_STAGE_ALL_GRAPHICS, 0, 256 };   /* (ubo2push.py's experiments: the uniform block as push constants) */
+		VkPipelineLayoutCreateInfo plci = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 4, .pSetLayouts = sl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pcr };
 		VkPipelineLayout pl; vkCreatePipelineLayout(dev, &plci, 0, &pl);
 		VkPipelineShaderStageCreateInfo st[2] = {
 			{ .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = mod[0], .pName = "main" },
