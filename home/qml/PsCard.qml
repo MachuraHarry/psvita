@@ -8,6 +8,7 @@ import Nativ
 Item {
     id: c
     property url image: ""
+    property url icon: ""                // ohne Bild: Icon mittig auf dunkler Fläche (nicht beschnitten)
     property string glyph: ""            // Symbol (IconButton-Glyphe) statt Bild
     property string title: ""
     property string subtitle: ""
@@ -61,6 +62,16 @@ Item {
                 opacity: visible ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: Theme.normal } }
             }
+            Image {
+                visible: c.image == "" && c.icon != ""
+                anchors.centerIn: parent
+                anchors.verticalCenterOffset: c.captionBelow ? 0 : -16
+                width: Math.min(c.artWidth, c.artHeight) * 0.62; height: width
+                source: c.image == "" ? c.icon : ""
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+                smooth: true; mipmap: true
+            }
             IconButton {
                 visible: c.glyph !== "" && pic.status !== Image.Ready
                 anchors.centerIn: parent
@@ -70,7 +81,7 @@ Item {
                 glyphSize: 46
             }
             Text {
-                visible: c.glyph === "" && pic.status !== Image.Ready && c.image == ""
+                visible: c.glyph === "" && pic.status !== Image.Ready && c.image == "" && c.icon == ""
                 anchors.centerIn: parent
                 text: c.title.length ? c.title.charAt(0).toUpperCase() : ""
                 color: Qt.rgba(1, 1, 1, 0.4)

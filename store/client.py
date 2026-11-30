@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 import sys
+import time
 import urllib.error
 import urllib.request
 from urllib.parse import quote
@@ -63,7 +64,7 @@ class Store:
         self.token = token
         self._opener = urllib.request.build_opener(_NoRedirect)
 
-    def get(self, path, dest=None, resume=0):
+    def get(self, path, dest=None, resume=0, on_chunk=None):
         req = urllib.request.Request(self.url + path, headers={"Authorization": "Bearer " + self.token})
         if resume:
             req.add_header("Range", "bytes=%d-" % resume)
@@ -72,12 +73,16 @@ class Store:
             return resp.read()
         mode = "ab" if resume and resp.status == 206 else "wb"
         os.makedirs(os.path.dirname(dest), exist_ok=True)
+        written = resume if mode == "ab" else 0
         with open(dest, mode) as out:
             while True:
-                chunk = resp.read(1024 * 1024)
+                chunk = resp.read(256 * 1024)
                 if not chunk:
                     break
                 out.write(chunk)
+                written += len(chunk)
+                if on_chunk:
+                    on_chunk(written)
         return resp.status
 
 
@@ -177,6 +182,17 @@ def download_package(store, prefix, incoming):
         sys.exit("Zu wenig freier Speicher (noch %d MB nötig)" % ((remain + 64 * 1024 * 1024) // (1024 * 1024)))
     done = 0
     total = max(need, 1)
+    last = [0.0]
+
+    def report(now_bytes, force=False):
+        # Fortschritt auch innerhalb großer Dateien, höchstens fünfmal pro Sekunde
+        t = time.monotonic()
+        if not force and t - last[0] < 0.2:
+            return
+        last[0] = t
+        say("progress %.4f" % (min(now_bytes, total) / total))
+        say("bytes %d %d" % (min(now_bytes, total), total))
+
     os.makedirs(incoming, exist_ok=True)
     expected = set()
     for item in files:
@@ -189,12 +205,12 @@ def download_package(store, prefix, incoming):
         if have == item["size"] and sha256_file(dest) == item["sha256"]:
             os.chmod(dest, item.get("mode", 0o644))
             done += item["size"]
-            say("progress %.4f" % (done / total))
+            report(done)
             continue
         resume_at = have if 0 <= have < item["size"] else 0
         for attempt in (1, 2):
             say("status %s" % rel)
-            store.get(prefix + "/files/" + url_rel(rel), dest, resume_at)
+            store.get(prefix + "/files/" + url_rel(rel), dest, resume_at, lambda n, base=done: report(base + n))
             if sha256_file(dest) == item["sha256"] and os.path.getsize(dest) == item["size"]:
                 break
             if attempt == 2:
@@ -204,7 +220,7 @@ def download_package(store, prefix, incoming):
             resume_at = 0
         os.chmod(dest, item.get("mode", 0o644))
         done += item["size"]
-        say("progress %.4f" % (done / total))
+        report(done, True)
     for dirpath, dirnames, filenames in os.walk(incoming, topdown=False):
         for name in filenames:
             full = os.path.join(dirpath, name)

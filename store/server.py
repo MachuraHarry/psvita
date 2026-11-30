@@ -61,6 +61,55 @@ def ensure_token(root):
     return token
 
 
+def sfo_fields(path):
+    """TITLE, CATEGORY, PARENTAL_LEVEL, CONTENT_ID ... from a param.sfo (strings and 32-bit numbers)."""
+    out = {}
+    try:
+        data = open(path, "rb").read()
+    except OSError:
+        return out
+    if len(data) < 20 or data[:4] != b"\0PSF":
+        return out
+    _, _, key_off, data_off, count = struct.unpack_from("<4sIIII", data, 0)
+    for i in range(count):
+        if 20 + 16 * (i + 1) > len(data):
+            break
+        koff, fmt, ln, _, doff = struct.unpack_from("<HHIII", data, 20 + 16 * i)
+        k0 = key_off + koff
+        if k0 >= len(data):
+            continue
+        end = data.find(b"\0", k0)
+        name = data[k0:end if end >= 0 else len(data)].decode("latin-1")
+        raw = data[data_off + doff:data_off + doff + ln]
+        if fmt == 0x0404 and len(raw) >= 4:
+            out[name] = struct.unpack_from("<I", raw)[0]
+        else:
+            out[name] = raw.split(b"\0", 1)[0].decode("utf-8", "replace")
+    return out
+
+
+# Region aus dem Präfix der Titel-ID (PCSB = Europa, PCSE/PCSA = Amerika, PCSG/PCSC = Japan, PCSH/PCSD = Asien)
+REGIONS = {"PCSB": "Europa", "PCSF": "Europa", "PCSE": "Amerika", "PCSA": "Amerika", "PCSG": "Japan",
+           "PCSC": "Japan", "PCSH": "Asien", "PCSD": "Asien"}
+
+
+def load_info(root, tid):
+    """Optionale Angaben, von Hand gepflegt: <root>/info/<ID>.json (description, genre, publisher, year)."""
+    path = os.path.join(root, "info", tid + ".json")
+    if not os.path.isfile(path):
+        return {}
+    try:
+        info = json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    keep = {}
+    for key in ("description", "genre", "publisher", "year"):
+        v = info.get(key)
+        if isinstance(v, (str, int)) and str(v).strip():
+            keep[key] = str(v).strip()[:4000]
+    return keep
+
+
 def build_catalog(root):
     games = []
     packages = os.path.join(root, "packages")
@@ -81,13 +130,22 @@ def build_catalog(root):
                     continue
                 dm = json.load(open(mp, encoding="utf-8"))
                 dlcs.append({"id": name, "title": dm.get("title") or name, "bytes": dm.get("bytes") or 0})
-        games.append({
+        sfo = sfo_fields(os.path.join(packages, tid, "base", "files", "fs", "app0", "sce_sys", "param.sfo"))
+        entry = {
             "id": tid,
             "title": meta.get("title") or tid,
             "version": meta.get("version") or "",
             "bytes": manifest.get("bytes") or 0,
             "dlcs": dlcs,
-        })
+            "added": int(os.path.getmtime(base)),
+            "region": REGIONS.get(tid[:4], ""),
+            "category": sfo.get("CATEGORY", ""),
+            "contentId": sfo.get("CONTENT_ID", ""),
+        }
+        if isinstance(sfo.get("PARENTAL_LEVEL"), int):
+            entry["parental"] = sfo["PARENTAL_LEVEL"]
+        entry.update(load_info(root, tid))
+        games.append(entry)
     return {"games": games}
 
 
@@ -358,15 +416,19 @@ def main(argv):
         bind = args[args.index("--bind") + 1]
     if "--trust-loopback" in args:
         trust = True
+    port = PORT
+    if "--port" in args:
+        port = int(args[args.index("--port") + 1])
     if not bind or (not is_private(bind) and not (trust and bind == "127.0.0.1")):
         sys.exit("refusing to listen on %r (not a private LAN address)" % (bind,))
     if not is_private(bind) and not trust:
         sys.exit("refusing to listen on %r" % (bind,))
     os.makedirs(root, exist_ok=True)
     token = ensure_token(root)
-    httpd = serve(root, bind, token, trust_loopback=trust)
-    threading.Thread(target=advertise, args=(bind,), daemon=True).start()
-    print("store http://%s:%d  (%s)" % (bind, PORT, root), flush=True)
+    httpd = serve(root, bind, token, trust_loopback=trust, port=port)
+    if port == PORT:
+        threading.Thread(target=advertise, args=(bind,), daemon=True).start()
+    print("store http://%s:%d  (%s)" % (bind, port, root), flush=True)
     print("token file %s" % os.path.join(root, "token"), flush=True)
     try:
         httpd.serve_forever()

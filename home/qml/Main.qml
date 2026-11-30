@@ -62,7 +62,7 @@ Window {
     function openApp(name) { barFocus = false; app = name; sfx.play("open") }
     function closeApp() { app = ""; keys.forceActiveFocus() }
     function openStore(id) { openApp("store"); if (id) storePage.showProduct(id) }
-    function openSearch() { openApp("library"); search.show() }
+    function openSearch() { openApp("library"); search.showFor(libraryView) }
     function askQuit() {
         confirm.ask("Dashboard beenden?", "Die NATIV-Sitzung startet es danach neu. Zum Desktop geht es über das Schnellmenü.",
                     "Beenden", "Abbrechen", function() { Qt.quit() })
@@ -336,17 +336,18 @@ Window {
                 active: win.app === "library"
                 onLaunchGame: (id) => win.launch(id)
                 onOptions: (id) => options.show(id)
-                onSearch: search.show()
+                onSearch: search.showFor(libraryView)
                 onAddInfo: win.addInfo()
             }
         }
         AppSlot {
             name: "store"
-            StorePage {
+            StoreApp {
                 id: storePage
                 anchors.fill: parent
                 topInset: 40
                 active: win.app === "store"
+                onSearch: search.showFor(storePage, "Spiel im Store suchen")
                 onLaunchGame: (id) => win.launch(id)
                 onConfirmRemove: (id, title, dlc) => confirm.ask(
                     dlc ? "DLC löschen?" : "Spiel löschen?",
@@ -553,6 +554,16 @@ Window {
         function onBusyChanged() { if (!saves.busy && saves.message) notifications.send("Spielstände", saves.message, "Spielstände") }
     }
     SearchOverlay { id: search }
+    // Store: fertige Downloads als Benachrichtigung (Toast über allem, bleibt im Verlauf), wie bei der PS5
+    Connections {
+        target: store
+        function onFinished(id, dlc, op, ok, title, message) {
+            if (op.indexOf("install") !== 0) return
+            const icon = ("" + (store.byId(id).icon || "")).replace(/^file:\/\//, "")
+            if (ok) notifications.send(title, dlc ? "Erweiterung installiert" : "Bereit zum Spielen", "Store", icon)
+            else notifications.send(title, "Download fehlgeschlagen: " + message, "Store", icon)
+        }
+    }
     QuickMenu {
         id: quickMenu
         onSettings: win.settingsOpen = true

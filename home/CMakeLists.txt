@@ -45,7 +45,7 @@ qt_add_qml_module(nativ-home
         qml/ConfirmDialog.qml
         qml/HomePage.qml
         qml/LibraryPage.qml
-        qml/StorePage.qml
+        qml/StoreApp.qml
         qml/MediaPage.qml
         qml/GameOptions.qml
         qml/SavesPage.qml

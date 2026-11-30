@@ -9,6 +9,8 @@ static QUrl existingFile(const QString &path) {
 	return QFileInfo::exists(path) ? QUrl::fromLocalFile(path) : QUrl();
 }
 
+static bool isDownload(const QString &op) { return op == QLatin1String("install") || op == QLatin1String("install-dlc"); }
+
 StoreClient::StoreClient(const QString &gamesRoot, QObject *parent) : QAbstractListModel(parent), m_root(gamesRoot) {
 	connect(&m_proc, &QProcess::readyReadStandardOutput, this, &StoreClient::onOut);
 	connect(&m_proc, &QProcess::finished, this, &StoreClient::onFinished);
@@ -24,7 +26,7 @@ int StoreClient::rowCount(const QModelIndex &parent) const { return parent.isVal
 QHash<int, QByteArray> StoreClient::roleNames() const {
 	return {{IdRole, "gameId"}, {TitleRole, "title"}, {VersionRole, "version"}, {BytesRole, "bytes"},
 	        {InstalledRole, "installed"}, {DlcsRole, "dlcs"}, {IconRole, "icon"}, {BackgroundRole, "background"},
-	        {KeyartRole, "keyart"}};
+	        {KeyartRole, "keyart"}, {AddedRole, "added"}};
 }
 
 QVariant StoreClient::data(const QModelIndex &index, int role) const {
@@ -40,6 +42,7 @@ QVariant StoreClient::data(const QModelIndex &index, int role) const {
 	case IconRole: return e.icon;
 	case KeyartRole: return e.keyart;
 	case BackgroundRole: return e.background;
+	case AddedRole: return static_cast<double>(e.added);
 	default: return {};
 	}
 }
@@ -51,13 +54,41 @@ QVariantMap StoreClient::get(int row) const {
 	m.insert("id", e.id);
 	m.insert("title", e.title);
 	m.insert("version", e.version);
-	m.insert("bytes", e.bytes);
+	m.insert("bytes", static_cast<double>(e.bytes));
 	m.insert("installed", e.installed);
 	m.insert("dlcs", e.dlcs);
 	m.insert("icon", e.icon);
 	m.insert("keyart", e.keyart);
 	m.insert("background", e.background);
+	m.insert("added", static_cast<double>(e.added));
+	m.insert("parental", e.parental);
+	m.insert("region", e.region);
+	m.insert("category", e.category);
+	m.insert("contentId", e.contentId);
+	m.insert("description", e.description);
+	m.insert("genre", e.genre);
+	m.insert("publisher", e.publisher);
+	m.insert("year", e.year);
 	return m;
+}
+
+QVariantMap StoreClient::byId(const QString &id) const {
+	for (int i = 0; i < m_entries.size(); ++i)
+		if (m_entries[i].id == id) return get(i);
+	return {};
+}
+
+QString StoreClient::titleOf(const QString &id, const QString &dlc) const {
+	for (const StoreEntry &e : m_entries) {
+		if (e.id != id) continue;
+		if (dlc.isEmpty()) return e.title.isEmpty() ? id : e.title;
+		for (const QVariant &d : e.dlcs) {
+			const QVariantMap m = d.toMap();
+			if (m.value("id").toString() == dlc) return m.value("title").toString().isEmpty() ? dlc : m.value("title").toString();
+		}
+		return dlc;
+	}
+	return dlc.isEmpty() ? id : dlc;
 }
 
 void StoreClient::fillArt(StoreEntry &e) const {
@@ -110,6 +141,15 @@ void StoreClient::applyCatalog(const QByteArray &json) {
 		e.title = o.value("title").toString();
 		e.version = o.value("version").toString();
 		e.bytes = o.value("bytes").toInteger();
+		e.added = o.value("added").toInteger();
+		e.parental = o.contains("parental") ? o.value("parental").toInt(-1) : -1;
+		e.region = o.value("region").toString();
+		e.category = o.value("category").toString();
+		e.contentId = o.value("contentId").toString();
+		e.description = o.value("description").toString();
+		e.genre = o.value("genre").toString();
+		e.publisher = o.value("publisher").toString();
+		e.year = o.value("year").toVariant().toString();
 		for (const QJsonValue &d : o.value("dlcs").toArray())
 			e.dlcs.push_back(d.toObject().toVariantMap());
 		next.push_back(e);
@@ -122,16 +162,48 @@ void StoreClient::applyCatalog(const QByteArray &json) {
 	touch();
 }
 
-void StoreClient::start(const QStringList &args) {
-	if (m_proc.state() != QProcess::NotRunning) {
-		// Ein laufender Katalog darf Laden oder Löschen nicht verschlucken.
-		if (m_catalog && !args.isEmpty() && args.at(0) != QLatin1String("catalog"))
-			m_queued = args;
-		return;
+QVariantList StoreClient::queue() const {
+	QVariantList out;
+	for (const QStringList &j : m_jobs) {
+		const QString id = j.value(1), dlc = j.value(2);
+		out << QVariantMap{{"op", j.value(0)}, {"id", id}, {"dlc", dlc}, {"title", titleOf(id, dlc)}};
 	}
+	return out;
+}
+
+bool StoreClient::queued(const QString &id, const QString &dlc) const {
+	for (const QStringList &j : m_jobs)
+		if (j.value(1) == id && j.value(2) == dlc) return true;
+	return false;
+}
+
+double StoreClient::eta() const {
+	if (!m_busy || m_speed <= 1 || m_total <= 0) return -1;
+	return double(m_total - m_done) / m_speed;
+}
+
+// Aufträge reihen sich ein (wie die Download-Warteschlange der PS5); der Katalog läuft danach
+void StoreClient::enqueue(const QStringList &args) {
+	if (args.size() < 2) return;
+	if (m_busy && m_activeId == args.at(1) && m_activeDlc == args.value(2) && m_operation == args.at(0)) return;
+	for (const QStringList &j : m_jobs)
+		if (j == args) return;
+	m_jobs << args;
+	if (m_proc.state() == QProcess::NotRunning) next();
+	else emit stateChanged();
+}
+
+void StoreClient::next() {
+	if (m_proc.state() != QProcess::NotRunning) return;
+	if (!m_jobs.isEmpty()) { start(m_jobs.takeFirst()); return; }
+	if (m_catalogPending) { m_catalogPending = false; start({"catalog"}); }
+}
+
+void StoreClient::start(const QStringList &args) {
 	const QString script = QDir::homePath() + "/vita/store-client.py";
 	if (!QFileInfo::exists(script)) {
 		m_error = "Store-Client fehlt auf dem Tablet";
+		m_jobs.clear();
 		emit stateChanged();
 		return;
 	}
@@ -141,30 +213,39 @@ void StoreClient::start(const QStringList &args) {
 	m_cancel = false;
 	m_operation = args.value(0);
 	m_catalog = m_operation == QLatin1String("catalog");
-	m_activeId = (!m_catalog && args.size() >= 2) ? args.at(1) : QString();
+	m_activeId = m_catalog ? QString() : args.value(1);
+	m_activeDlc = m_catalog ? QString() : args.value(2);
 	// Der Katalog darf Spielen nicht sperren. busy gilt nur für Laden und Löschen.
 	m_busy = !m_catalog;
-	if (!m_catalog) m_progress = 0;
+	if (!m_catalog) { m_progress = 0; m_done = 0; m_total = 0; m_lastBytes = -1; m_speed = 0; m_clock.restart(); }
 	emit stateChanged();
 	m_proc.start("python3", QStringList{script} + args);
 }
 
 void StoreClient::cancel() {
-	m_queued.clear();
 	if (m_catalog || m_proc.state() == QProcess::NotRunning) return;
-	if (m_operation != QLatin1String("install") && m_operation != QLatin1String("install-dlc")) return;
+	if (!isDownload(m_operation)) return;
 	m_cancel = true;
 	m_proc.kill();
 }
 
-void StoreClient::refresh() { start({"catalog"}); }
-void StoreClient::install(const QString &id) { start({"install", id}); }
-void StoreClient::remove(const QString &id) { start({"remove", id}); }
-void StoreClient::installDlc(const QString &id, const QString &dlc) { start({"install-dlc", id, dlc}); }
-void StoreClient::removeDlc(const QString &id, const QString &dlc) { start({"remove-dlc", id, dlc}); }
+void StoreClient::dequeue(const QString &id, const QString &dlc) {
+	for (int i = 0; i < m_jobs.size(); ++i)
+		if (m_jobs[i].value(1) == id && m_jobs[i].value(2) == dlc) { m_jobs.removeAt(i); emit stateChanged(); return; }
+}
+
+void StoreClient::refresh() {
+	if (m_proc.state() != QProcess::NotRunning) { m_catalogPending = true; return; }
+	start({"catalog"});
+}
+void StoreClient::install(const QString &id) { enqueue({"install", id}); }
+void StoreClient::remove(const QString &id) { enqueue({"remove", id}); }
+void StoreClient::installDlc(const QString &id, const QString &dlc) { enqueue({"install-dlc", id, dlc}); }
+void StoreClient::removeDlc(const QString &id, const QString &dlc) { enqueue({"remove-dlc", id, dlc}); }
 
 void StoreClient::onOut() {
 	m_buf += m_proc.readAllStandardOutput();
+	bool changed = false;
 	while (true) {
 		const int nl = m_buf.indexOf('\n');
 		if (nl < 0) break;
@@ -190,39 +271,58 @@ void StoreClient::onOut() {
 			}
 			continue;
 		}
-		if (text.startsWith("progress ")) m_progress = text.mid(9).toDouble();
-		else if (text.startsWith("status ")) m_label = text.mid(7);
-		emit stateChanged();
+		if (text.startsWith(QLatin1String("progress "))) { m_progress = text.mid(9).toDouble(); changed = true; }
+		else if (text.startsWith(QLatin1String("status "))) { m_label = text.mid(7); changed = true; }
+		else if (text.startsWith(QLatin1String("bytes "))) {
+			const QStringList f = text.split(' ');
+			if (f.size() == 3) {
+				m_done = f[1].toLongLong();
+				m_total = f[2].toLongLong();
+				const qint64 now = m_clock.elapsed();
+				if (m_lastBytes >= 0 && now > m_lastMs) {
+					const double inst = double(m_done - m_lastBytes) * 1000.0 / double(now - m_lastMs);
+					// Bereits vorhandene Dateien springen sofort weiter: solche Sprünge zählen nicht als Tempo
+					if (inst >= 0 && inst < 500.0 * 1024 * 1024)
+						m_speed = m_speed <= 0 ? inst : 0.85 * m_speed + 0.15 * inst;
+				}
+				m_lastBytes = m_done;
+				m_lastMs = now;
+				changed = true;
+			}
+		}
 	}
+	if (changed) emit stateChanged();
 }
 
 void StoreClient::onFinished(int code, QProcess::ExitStatus) {
+	const QString id = m_activeId, dlc = m_activeDlc, op = m_operation;
+	const bool wasCatalog = m_catalog;
+	m_busy = false;
+	m_activeId.clear();
+	m_activeDlc.clear();
+	m_operation.clear();
+	m_label.clear();
+	m_speed = 0;
 	if (m_cancel) {
 		m_cancel = false;
-		m_busy = false;
-		m_activeId.clear();
-		m_operation.clear();
-		m_label.clear();
 		m_progress = 0;
 		emit stateChanged();
+		next();
 		return;
 	}
 	const QString err = QString::fromUtf8(m_proc.readAllStandardError()).trimmed();
-	m_busy = false;
-	m_activeId.clear();
-	m_operation.clear();
-	if (code != 0) m_error = err.isEmpty() ? QString("Store-Fehler %1").arg(code) : err;
-	else {
+	if (code != 0) {
+		m_error = err.isEmpty() ? QString("Store-Fehler %1").arg(code) : err.section('\n', -1);
+		if (!wasCatalog) emit finished(id, dlc, op, false, titleOf(id, dlc), m_error);
+	} else {
 		m_error.clear();
-		m_label.clear();
 		m_progress = 1;
 		markInstalled();
-		if (!m_catalog) emit libraryChanged();
+		if (!wasCatalog) {
+			emit libraryChanged();
+			emit finished(id, dlc, op, true, titleOf(id, dlc), QString());
+		}
 	}
 	emit stateChanged();
-	if (!m_queued.isEmpty()) {
-		const QStringList next = m_queued;
-		m_queued.clear();
-		start(next);
-	}
+	next();
 }

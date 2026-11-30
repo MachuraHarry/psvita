@@ -20,6 +20,9 @@ inline void runCmd(QObject *parent, const QString &prog, const QStringList &args
 		p->deleteLater();
 		done(code, out, err);
 	};
+	// Beim Beenden zerstört Qt noch laufende Prozesse erst nach dem Besitzer (dessen Felder sind dann schon weg) und
+	// meldet dabei "finished": der Rückruf darf dann nicht mehr laufen. destroyed kommt vor dem Löschen der Kinder.
+	QObject::connect(parent, &QObject::destroyed, p, [once] { *once = true; });
 	QObject::connect(p, &QProcess::finished, p, [call](int code, QProcess::ExitStatus) { call(code); });
 	QObject::connect(p, &QProcess::errorOccurred, p, [call](QProcess::ProcessError e) {
 		if (e == QProcess::FailedToStart) call(127);
