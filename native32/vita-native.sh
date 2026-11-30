@@ -89,6 +89,13 @@ tar -C "$O" -c . | ssh "$TAB" "tar -C $G -x"
 "$P/native32/deploy-runtime.sh" >/dev/null   # (die Runtime für alle Spiele, zentral)
 APP=$W/app0; [[ -d $W/app0_patched ]] && APP=$W/app0_patched   # (mit Update: die zusammengeführten Spieldaten)
 tar -C "$APP" -ch --exclude='*.elf' . | ssh "$TAB" "tar -C $G/fs/app0 -x"
+# DLC (Zusatzinhalte) aus dem eigenen Dump: library/decrypted/<ID>/addcont/<DLC-ID>/ -> fs/addcont0/<DLC-ID>/ (auf der Vita
+# ux0:addcont/<ID>/<DLC-ID>/). Ein DLC gilt im Spiel nur als gekauft, wenn sein Ordner dort liegt (apputil.c h_drm_open).
+if [[ -d $W/addcont ]] && ls "$W/addcont" | grep -q .; then
+  say "$T: DLC $(ls "$W/addcont" | tr '\n' ' ')"
+  ssh -o BatchMode=yes "$TAB" "mkdir -p $G/fs/addcont0"
+  tar -C "$W/addcont" -ch --exclude='*.elf' . | ssh "$TAB" "tar -C $G/fs/addcont0 -x"
+fi
 # sa0: (Schriften) aus Sonys systemdata-PUP, einmal gemeinsam, je Spiel ein Link. libpgf liest sa0:data/font/.
 sa0=$(ls -d "$ATIV_DUMP"/firmware/*-systemdata/sa0 "$P"/firmware/*-systemdata/sa0 2>/dev/null | sort | tail -1 || true)
 if [[ -n ${sa0:-} && -d $sa0 ]]; then

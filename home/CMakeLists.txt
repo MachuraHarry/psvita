@@ -23,6 +23,7 @@ qt_add_executable(nativ-home
     src/save_manager.cpp src/save_manager.h
     src/media_library.cpp src/media_library.h
     src/notification_store.cpp src/notification_store.h
+    src/store_client.cpp src/store_client.h
 )
 
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -44,6 +45,7 @@ qt_add_qml_module(nativ-home
         qml/ConfirmDialog.qml
         qml/HomePage.qml
         qml/LibraryPage.qml
+        qml/StorePage.qml
         qml/MediaPage.qml
         qml/GameOptions.qml
         qml/SavesPage.qml

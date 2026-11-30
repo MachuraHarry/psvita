@@ -2,15 +2,16 @@ import QtQuick
 import QtQuick.Layouts
 import Nativ
 
-// Obere Leiste im Stil der PS5: links die Reiter (Spiele / Medien / Bibliothek), rechts Suche, Einstellungen, Profil
+// Obere Leiste im Stil der PS5: links die Reiter (Spiele / Medien / Bibliothek / Store), rechts Suche, Einstellungen, Profil
 // (öffnet das Schnellmenü) und Uhr. Mit dem Controller ist die Leiste eine eigene Zone: focusIndex 0-2 Reiter,
 // 3 Suche, 4 Benachrichtigungen, 5 Einstellungen, 6 Strom, 7 Profil; -1 = Fokus woanders.
 Item {
     id: bar
     property real fps: 0
-    property int section: 0          // 0 = Spiele, 1 = Medien, 2 = Bibliothek
+    property int section: 0          // 0 = Spiele, 1 = Medien, 2 = Bibliothek, 3 = Store
     property int focusIndex: -1
-    readonly property var tabs: ["Spiele", "Medien", "Bibliothek"]
+    readonly property var tabs: ["Spiele", "Medien", "Bibliothek", "Store"]
+    readonly property int icons: tabs.length   // Suche, Glocke, Einstellungen, Strom, Profil folgen den Reitern
     signal sectionPicked(int index)
     signal searchTapped()
     signal settingsTapped()
@@ -63,11 +64,11 @@ Item {
             color: Theme.textMuted
             font { family: Theme.font; pixelSize: Theme.fontSmall }
         }
-        IconButton { glyph: "search"; onTapped: bar.searchTapped(); FocusFrame { shown: bar.focusIndex === 3; baseRadius: 26 } }
+        IconButton { glyph: "search"; onTapped: bar.searchTapped(); FocusFrame { shown: bar.focusIndex === bar.icons; baseRadius: 26 } }
         IconButton {   // Benachrichtigungen, mit Zähler der ungelesenen
             glyph: "bell"
             onTapped: bar.bellTapped()
-            FocusFrame { shown: bar.focusIndex === 4; baseRadius: 26 }
+            FocusFrame { shown: bar.focusIndex === bar.icons + 1; baseRadius: 26 }
             Rectangle {
                 visible: notifications.unread > 0
                 anchors { right: parent.right; top: parent.top; rightMargin: -4; topMargin: -2 }
@@ -84,11 +85,11 @@ Item {
                 Connections { target: notifications; function onUnreadChanged() { pop.restart() } }
             }
         }
-        IconButton { glyph: "settings"; onTapped: bar.settingsTapped(); FocusFrame { shown: bar.focusIndex === 5; baseRadius: 26 } }
-        IconButton { glyph: "power"; onTapped: bar.powerTapped(); FocusFrame { shown: bar.focusIndex === 6; baseRadius: 26 } }
+        IconButton { glyph: "settings"; onTapped: bar.settingsTapped(); FocusFrame { shown: bar.focusIndex === bar.icons + 2; baseRadius: 26 } }
+        IconButton { glyph: "power"; onTapped: bar.powerTapped(); FocusFrame { shown: bar.focusIndex === bar.icons + 3; baseRadius: 26 } }
         Rectangle {   // Profil: runder Avatar mit Initiale (öffnet das Schnellmenü)
             width: 52; height: 52; radius: 26
-            FocusFrame { shown: bar.focusIndex === 7; baseRadius: 26 }
+            FocusFrame { shown: bar.focusIndex === bar.icons + 4; baseRadius: 26 }
             TapHandler { onTapped: bar.profileTapped() }
             gradient: Gradient {
                 GradientStop { position: 0; color: Theme.accentSoft }

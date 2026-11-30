@@ -254,6 +254,29 @@ Die Umstellung der vorhandenen Spiele machte `native32/migrate-start-scripts.py`
 `vita32.vor-zentral`). Dabei bekamen PKGj, Pingo, osu!, PCSB00560 und Left Seat `RECOMP_GPU_F16_TYPES=1` dazu, das ihren
 älteren Skripten fehlte.
 
+### DLC (Zusatzinhalte)
+
+Ein DLC gilt nur als gekauft, wenn sein Ordner da ist, wie auf der Vita: im Spielordner `fs/addcont0/<DLC-ID>/` (auf der
+Vita `ux0:addcont/<Titel-ID>/<DLC-ID>/`). Sonst antwortet `sceAppUtilDrmOpen` mit `SCE_APPUTIL_ERROR_DRM_NO_ENTITLEMENT`
+(`0x80100660`) und das Spiel spielt ohne. Vorher galt jedes DLC als gekauft: Valhalla Knights 3 meldete „Downloaded Content
+has been added“. DLCs aus dem eigenen Dump: `library/decrypted/<ID>/addcont/<DLC-ID>/` -- `vita-native.sh` kopiert sie mit.
+`RECOMP_ADDCONT_ALL=1` im Startskript: alle DLCs gekauft (altes Verhalten). Protokoll: `addcont: <ID> -> licensed / not
+installed`.
+
+### Hänger untersuchen (seit 2026-11-30)
+
+`kill -USR1 <pid>` (Prozess `.../rt32/vita32 game.img`) schreibt ins Spielprotokoll: jeden Thread mit letztem Systemaufruf
+und Rücksprungadressen auf seinem Gast-Stack, die Zahl aller Systemaufrufe (zwei Aufnahmen nebeneinander zeigen, was eine
+Warteschleife aufruft) und wer welche Sperre hält. Dazu `RECOMP_CALLER_HIST=<import>,...` (von wo im Spielcode, gezählt) und
+`RECOMP_STRCMP_LR=0x<adresse>` (welche Zeichenketten dort verglichen werden). `RECOMP_RTC_DATE=JJJJ-MM-TT` stellt die Uhr
+des Spiels auf einen anderen Tag.
+
+**Valhalla Knights 3 (PCSB00432), offen:** Nach „New Game“ bleibt es in „Now Loading“. Ausgeschlossen: DLC (behoben, s. o.),
+Datum, `sceRtcGetAccumulativeTime` (war ein Platzhalter mit 0, jetzt echt), unvollständige Kopie (902 MB ≈ Europa-Fassung),
+Spielstand. Befund: Nach dem Kartenwechsel-Skript liest das Spiel nichts mehr aus `masterPSP2/GxArchivedFile000.dat`; die
+Arbeits-Threads 12/13 schlafen, der Hauptthread läuft im Bildtakt weiter. Verdacht: ein verlorenes Wecksignal bei
+`sceKernelSignalLwCond`/`WaitLwCond` -- als Nächstes die Weckrufe dieser Bedingungen verfolgen.
+
 ### Weitere Spiele im direkten Modus: `native32/vita-native.sh <vpk>`
 
 Ein Befehl, **ohne Rekompilieren** (Nativs Analyse genügt, Sekunden bis 2 Minuten): aufnehmen, Abbilder + Tabelle,

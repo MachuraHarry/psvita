@@ -15,7 +15,9 @@
 #include "save_manager.h"
 #include "media_library.h"
 #include "notification_store.h"
+#include "store_client.h"
 #include <QDir>
+#include <QTimer>
 #include <QFile>
 #include <QUrl>
 
@@ -43,6 +45,9 @@ int main(int argc, char *argv[]) {
 	LibraryProxy libraryView(&library, "recent");  // Bibliotheksraster: Sortierung und Suche wählbar
 	SaveManager saves(games_root);
 	NotificationStore notifications;   // Verlauf des Dienstes nativ-notify
+	StoreClient store(games_root);
+	QObject::connect(&store, &StoreClient::libraryChanged, &library, &GameLibrary::rescan);
+	QTimer::singleShot(400, &store, &StoreClient::refresh);
 	// Medien: NATIV_MEDIA, sonst ~/vita/media (musik, videos, bilder)
 	MediaLibrary media(qEnvironmentVariableIsSet("NATIV_MEDIA") ? qEnvironmentVariable("NATIV_MEDIA") : QDir::homePath() + "/vita/media");
 	QQmlApplicationEngine engine;
@@ -58,6 +63,7 @@ int main(int argc, char *argv[]) {
 	engine.rootContext()->setContextProperty("saves", &saves);
 	engine.rootContext()->setContextProperty("media", &media);
 	engine.rootContext()->setContextProperty("notifications", &notifications);
+	engine.rootContext()->setContextProperty("store", &store);
 	// Hintergrundmusik des Menüs: NATIV_MUSIC, sonst ~/vita/home/menu-music.mp3 (liegt nur auf dem Tablet, nicht im Repo)
 	const QString music = qEnvironmentVariableIsSet("NATIV_MUSIC") ? qEnvironmentVariable("NATIV_MUSIC") : QDir::homePath() + "/vita/home/menu-music.mp3";
 	engine.rootContext()->setContextProperty("menuMusic", QFile::exists(music) ? QUrl::fromLocalFile(music) : QUrl());

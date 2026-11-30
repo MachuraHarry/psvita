@@ -258,11 +258,37 @@ index aa2039a..3ea041b 100644
          "ssao fsr/fsr framegen/framegen net np http sha1 ssl_local online/m2_server online/m2_wire online/m2_rooms online/m2_proxy online/discovery online/basic_msg online/stun online/overlay online/dht online/upnp online/aes128 online/status online/crypto").split()]
      # the game's own host code (vitarecomp: every .c in packs/<title>/), in this game's build alone
 diff --git c/runtime/core/apputil.c w/runtime/core/apputil.c
-index 2d855c3..fd70721 100644
+index 2d855c3..6fe119c 100644
 --- c/runtime/core/apputil.c
 +++ w/runtime/core/apputil.c
-@@ -60,6 +60,10 @@ static void h_drm_open(Cpu *c) {   /* every add-on licensed; RECOMP_NP_LOG names
- 	RET(0);
+@@ -54,12 +54,32 @@ static void h_net_dlg_result(Cpu *c) {
+  * did. Answered "nothing new to accept" (kind 2): there is no PSN to show terms for. */
+ static void h_eula_dlg_result(Cpu *c) { if (A0) { for (int i = 0; i < 0x2c; i += 4) WR32(A0 + i, 0); WR32(A0 + 4, 2); } RET(0); }
+ static void h_zero(Cpu *c) { RET(0); }
+-static void h_drm_open(Cpu *c) {   /* every add-on licensed; RECOMP_NP_LOG names the ones the game asks for (Killzone's Botzone: P000000000001957) */
+-	static int log = -1; if (log < 0) log = getenv("RECOMP_NP_LOG") != 0;
+-	if (log && A0) { char id[18]; memcpy(id, G(A0), 17); id[17] = 0; fprintf(stderr, "    np: add-on licence %s -> licensed\n", id); }
+-	RET(0);
++/* sceAppUtilDrmOpen(SceAppUtilDrmAddcontId *, mount point): an add-on is licensed when it is installed, as on the console --
++ * its folder addcont0:<id>/ (the game's fs/addcont0/<id>/, the console's ux0:addcont/<title>/<id>/), from the player's own
++ * dump. Otherwise SCE_APPUTIL_ERROR_DRM_NO_ENTITLEMENT (0x80100660, vitasdk's apputil.h), and the game goes on without it:
++ * licensing every add-on made Valhalla Knights 3 announce all its downloadable content and then wait in a loading screen
++ * for files that aren't there. RECOMP_ADDCONT_ALL=1 (or a pack's RECOMP_ADDCONT_MARKERS): every add-on licensed, as before
++ * (Killzone's Botzone, Unit 13's Network Pass). RECOMP_NP_LOG names the ones the game asks for. */
++static void h_drm_open(Cpu *c) {
++	static int log = -1, all = -1;
++	if (log < 0) log = getenv("RECOMP_NP_LOG") != 0;
++	if (all < 0) { const char *e = getenv("RECOMP_ADDCONT_ALL"); all = (e && *e == '1') || getenv("RECOMP_ADDCONT_MARKERS"); }
++	char id[18] = ""; if (A0 >= 0x10000u) { memcpy(id, G(A0), 17); id[17] = 0; }
++	int have = all;
++	if (!have && id[0]) {
++		extern const char *host_path_str(const char *p, char *buf, size_t n);
++		char vp[64], hp[1024]; struct stat st;
++		snprintf(vp, sizeof vp, "addcont0:%s", id);
++		have = stat(host_path_str(vp, hp, sizeof hp), &st) == 0 && S_ISDIR(st.st_mode);
++	}
++	static int said; if (log || said++ < 16) fprintf(stderr, "    addcont: %s -> %s\n", id[0] ? id : "(none)", have ? "licensed" : "not installed (no entitlement)");
++	RET(have ? 0 : 0x80100660u);
  }
  static void h_is_game(Cpu *c) { RET(1); }
 +/* sceAppMgrGetBudgetInfo: the shell fills a budget block; a game's call fails. vita2d treats a
@@ -272,7 +298,7 @@ index 2d855c3..fd70721 100644
  
  /* ---- save data (SceAppUtil): savedata0: is <RECOMP_FS>/savedata0/. A slot exists once created or
   * saved: a file .slot<N> there holding its SceAppUtilSaveDataSlotParam, 0x34c bytes -- status +0,
-@@ -808,7 +812,55 @@ static void h_app_param_string(Cpu *c) {
+@@ -808,7 +828,55 @@ static void h_app_param_string(Cpu *c) {
  	const char *t = getenv("RECOMP_TITLE"); snprintf((char *)G(A2), A3, "%s", t ? t : "");
  	RET(0);
  }
@@ -328,7 +354,7 @@ index 2d855c3..fd70721 100644
  	{"sceAppMgrAppParamGetString", h_app_param_string},
  	{"sceAppMgrReceiveSystemEvent", h_receive_system_event},
  	{"sceAppUtilSystemParamGetInt", h_system_param_int}, {"_sceAppMgrGetAppState", h_app_state}, {"sceSysmoduleIsLoaded", h_zero_ok},
-@@ -854,6 +906,7 @@ const HleEntry hle_apputil[] = {
+@@ -854,6 +922,7 @@ const HleEntry hle_apputil[] = {
  	{"SceCommonDialog_D1858A78", h_eula_dlg_result}, {"SceCommonDialog_BEBAEF25", h_eula_dlg_term}, {"SceCommonDialog_B55CF0E3", h_eula_dlg_term},
  	{"sceCommonDialogUpdate", h_zero},
  	{"sceAppMgrIsGameProgram", h_is_game},   /* 1: a game -- libfios2 picks its default file mode by it */
@@ -474,10 +500,108 @@ index 3c64695..eaa39b7 100644
  	{"sceKernelGetStdin", h_stdin}, {"sceKernelGetStdout", h_stdout}, {"sceKernelGetStderr", h_stderr},
  	{"sceKernelCreateSema", h_create_sema}, {"sceKernelCreateSema_16XX", h_create_sema},
 diff --git c/runtime/core/main.c w/runtime/core/main.c
-index 07b1817..ef5b5f8 100644
+index 07b1817..9f97ea1 100644
 --- c/runtime/core/main.c
 +++ w/runtime/core/main.c
-@@ -197,9 +197,29 @@ static const char *import_name_any(uint32_t a) {
+@@ -94,7 +94,7 @@ static int by_n(const void *a, const void *b) {
+ 	const Count *x = a, *y = b; return x->n < y->n ? 1 : x->n > y->n ? -1 : 0;
+ }
+ /* each host thread's last import (where it is when a run ends) */
+-typedef struct { pthread_t th; const char *name; uint32_t lr, r0, r1; uint64_t n, at; } Last;
++typedef struct { pthread_t th; const char *name; uint32_t lr, r0, r1, sp; uint64_t n, at; } Last;   /* sp: the guest stack at that call */
+ static Last lasts[64];
+ static int nlasts;
+ static __thread Last *my_last;
+@@ -174,6 +174,88 @@ static void summary(const char *why) {
+ #endif
+ }
+ void host_summary(const char *why) { summary(why); }
++/* RECOMP_CALLER_HIST=<import>[,<import>...]: where in guest code those imports are called from, counted -- printed by
++ * kill -USR1 (below). A game looping in a loading screen calls something tens of thousands of times a second; its most
++ * frequent caller is the loop. */
++#define CH_SLOTS 4096
++static struct { const char *name; uint32_t lr; uint32_t n; } ch_tab[CH_SLOTS];
++static char ch_names[256]; static int ch_on = -1;
++static void caller_hist_note(const char *name, uint32_t lr) {
++	if (ch_on < 0) { const char *e = getenv("RECOMP_CALLER_HIST"); ch_on = e && *e; if (ch_on) snprintf(ch_names, sizeof ch_names, ",%s,", e); }
++	if (!ch_on || !name) return;
++	char key[72]; snprintf(key, sizeof key, ",%s,", name); if (!strstr(ch_names, key)) return;
++	uint32_t h = (lr * 2654435761u ^ (uint32_t)(uintptr_t)name) & (CH_SLOTS - 1);
++	for (int k = 0; k < 64; k++, h = (h + 1) & (CH_SLOTS - 1)) {
++		if (ch_tab[h].name == name && ch_tab[h].lr == lr) { __atomic_fetch_add(&ch_tab[h].n, 1, __ATOMIC_RELAXED); return; }
++		if (!ch_tab[h].name) { ch_tab[h].lr = lr; ch_tab[h].name = name; __atomic_fetch_add(&ch_tab[h].n, 1, __ATOMIC_RELAXED); return; }   /* (a benign race: a slot counted twice at worst) */
++	}
++}
++static void caller_hist_print(void) {
++	if (ch_on <= 0) return;
++	fprintf(stderr, "== callers (RECOMP_CALLER_HIST), since the last dump:\n");
++	for (int pass = 0; pass < 12; pass++) {   /* the twelve most frequent, then cleared */
++		int best = -1; uint32_t bn = 0;
++		for (int i = 0; i < CH_SLOTS; i++) if (ch_tab[i].name && __atomic_load_n(&ch_tab[i].n, __ATOMIC_RELAXED) > bn) { bn = __atomic_load_n(&ch_tab[i].n, __ATOMIC_RELAXED); best = i; }
++		if (best < 0) break;
++		fprintf(stderr, "  %9u  %s from %#x\n", bn, ch_tab[best].name, ch_tab[best].lr);
++		__atomic_store_n(&ch_tab[best].n, 0, __ATOMIC_RELAXED);
++	}
++	for (int i = 0; i < CH_SLOTS; i++) __atomic_store_n(&ch_tab[i].n, 0, __ATOMIC_RELAXED);
++}
++#define SP_SLOTS 1024
++static struct { char a[48], b[48]; uint32_t h, n; } sp_tab[SP_SLOTS];
++static pthread_mutex_t sp_lock = PTHREAD_MUTEX_INITIALIZER;
++static void strcmp_pair_note(const char *x, const char *y) {
++	uint32_t h = 2166136261u; for (const char *q = x; *q; q++) h = (h ^ (uint8_t)*q) * 16777619u; h ^= 0x9e37; for (const char *q = y; *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
++	pthread_mutex_lock(&sp_lock);
++	for (uint32_t k = 0, i = h & (SP_SLOTS - 1); k < 32; k++, i = (i + 1) & (SP_SLOTS - 1)) {
++		if (sp_tab[i].n && sp_tab[i].h == h) { sp_tab[i].n++; break; }
++		if (!sp_tab[i].n) { sp_tab[i].h = h; sp_tab[i].n = 1; snprintf(sp_tab[i].a, 48, "%s", x); snprintf(sp_tab[i].b, 48, "%s", y); break; }
++	}
++	pthread_mutex_unlock(&sp_lock);
++}
++static void strcmp_pairs_print(void) {
++	pthread_mutex_lock(&sp_lock);
++	int any = 0; for (int i = 0; i < SP_SLOTS; i++) if (sp_tab[i].n) any = 1;
++	if (any) fprintf(stderr, "== strcmp pairs (RECOMP_STRCMP_LR), since the last dump:\n");
++	for (int pass = 0; any && pass < 16; pass++) {
++		int best = -1; for (int i = 0; i < SP_SLOTS; i++) if (sp_tab[i].n && (best < 0 || sp_tab[i].n > sp_tab[best].n)) best = i;
++		if (best < 0) break;
++		fprintf(stderr, "  %8u  \"%s\" vs \"%s\"\n", sp_tab[best].n, sp_tab[best].a, sp_tab[best].b); sp_tab[best].n = 0;
++	}
++	memset(sp_tab, 0, sizeof sp_tab);
++	pthread_mutex_unlock(&sp_lock);
++}
++/* kill -USR1 <pid>: every thread's last system call (what it waits for) and who holds what the waiting threads want, into
++ * the log -- a game hanging in a loading screen, while it keeps running. The handler only sets a flag (it may interrupt guest
++ * code, whose thread pointer is the guest's); a host thread of its own does the printing. */
++static volatile sig_atomic_t dump_req;
++static void on_usr1(int s) { (void)s; dump_req = 1; }
++static void *dump_thread(void *a) {
++	(void)a;
++	for (;;) {
++		usleep(200000);
++		if (!dump_req) continue;
++		dump_req = 0;
++		fprintf(stderr, "\n== SIGUSR1: threads now\n");
++		summary("SIGUSR1");   /* (the import histogram too: two of these side by side show what a hang keeps calling) */
++		caller_hist_print();
++		strcmp_pairs_print();
++#ifdef RECOMP_NATIVE
++		/* each thread's call chain in guest code: the return addresses on its guest stack at its last import */
++		{ extern void native_stack_scan(uint32_t sp, FILE *f);
++		  for (int i = 0; i < nlasts; i++) if (lasts[i].sp) { fprintf(stderr, "  -- thread %d (%s), guest stack %#x:\n", i, lasts[i].name ? lasts[i].name : "?", lasts[i].sp); native_stack_scan(lasts[i].sp, stderr); } }
++#endif
++		{ extern void kernel_report_locks(void); kernel_report_locks(); }
++		fflush(stderr);
++	}
++	return 0;
++}
++static void dump_on_usr1(void) {
++	struct sigaction sa; memset(&sa, 0, sizeof sa); sa.sa_handler = on_usr1; sa.sa_flags = SA_RESTART; sigemptyset(&sa.sa_mask);
++	sigaction(SIGUSR1, &sa, 0);
++	pthread_t t; pthread_create(&t, 0, dump_thread, 0); pthread_detach(t);
++}
+ 
+ /* each import stub address -> its implementation, resolved once (hle_find searches by name) */
+ /* ---- modules loaded with the program (recomp.py --module: their tables register here before
+@@ -197,9 +279,29 @@ static const char *import_name_any(uint32_t a) {
  }
  static struct { uint32_t addr; char name[60]; } *exports;   /* every loaded module's (images' EXPT records) */
  static uint32_t nexports;
@@ -509,7 +633,7 @@ index 07b1817..ef5b5f8 100644
  }
  uint32_t module_export_addr(const char *name) { return export_addr(name); }   /* a loaded module's export by name (0: none) */
  /* GXM is Sony's own code (MODULES="... libgxm_es4 libgpu_es4"): every GXM call of the game goes to
-@@ -288,6 +308,27 @@ static unsigned name_flags(const char *n) {
+@@ -288,6 +390,27 @@ static unsigned name_flags(const char *n) {
  	if (!strncmp(n, "sceGxm", 6)) f |= RF_GXM;
  	return f;
  }
@@ -537,7 +661,7 @@ index 07b1817..ef5b5f8 100644
  /* an import: the host's implementation, or (*target) a loaded module's export -- which with a host
   * function as well (the GXM boundary's observers) runs after it; *flags: its name's RF_ bits */
  static HleFn hle_resolve(uint32_t addr, const char *name, uint32_t *target, unsigned *flags, Resolved **slot) {
-@@ -296,10 +337,9 @@ static HleFn hle_resolve(uint32_t addr, const char *name, uint32_t *target, unsi
+@@ -296,10 +419,9 @@ static HleFn hle_resolve(uint32_t addr, const char *name, uint32_t *target, unsi
  	for (uint32_t k = 0; k < RESOLVE_SLOTS; k++, h = (h + 1) & (RESOLVE_SLOTS - 1)) {
  		if (__atomic_load_n(&resolved[h].known, __ATOMIC_ACQUIRE) && resolved[h].addr == addr) { *target = resolved[h].target; *flags = resolved[h].flags; if (resolved[h].name == name) *slot = &resolved[h]; return resolved[h].fn; }   /* acquire: pairs with the release below, so addr/fn/target are seen filled */
  		if (!resolved[h].known) {   /* benign race: two threads may both resolve the same import */
@@ -551,7 +675,23 @@ index 07b1817..ef5b5f8 100644
  				static int said; if (!said) { said = 1; fprintf(stderr, "%s: GXM is Sony's code -- add libgxm_es4 libgpu_es4 to the game's MODULES (packs/<title>/pack.toml)\n", name); }
  			}
  			resolved[h].addr = addr; resolved[h].fn = fn; resolved[h].target = t; resolved[h].flags = name_flags(name); resolved[h].name = name;
-@@ -590,7 +630,7 @@ void recomp_unimplemented(Cpu *c, uint32_t addr) {
+@@ -506,7 +628,14 @@ void recomp_call_external(Cpu *c, uint32_t addr) {
+ 	else { pthread_mutex_lock(&host_lock); count(name); pthread_mutex_unlock(&host_lock); }
+ 	static __thread int my_last_tried;
+ 	if (!my_last_tried) { my_last_tried = 1; pthread_mutex_lock(&host_lock); if (nlasts < 64) my_last = &lasts[nlasts++]; pthread_mutex_unlock(&host_lock); }
+-	if (my_last) { my_last->name = name; my_last->lr = c->r[14]; my_last->r0 = c->r[0]; my_last->r1 = c->r[1]; my_last->n++; my_last->at = k; }
++	if (my_last) { my_last->name = name; my_last->lr = c->r[14]; my_last->r0 = c->r[0]; my_last->r1 = c->r[1]; my_last->sp = c->r[13]; my_last->n++; my_last->at = k; }
++	caller_hist_note(name, c->r[14]);
++	{	/* RECOMP_STRCMP_LR=0x<return address>: the string pairs strcmp is called with from there, counted -- the most frequent
++		 * printed by kill -USR1 (strcmp_pairs_print): what a lookup loop keeps looking for, and in what */
++		static int on = -1; static uint32_t lr;
++		if (on < 0) { const char *e = getenv("RECOMP_STRCMP_LR"); on = e && *e; if (on) lr = (uint32_t)strtoul(e, 0, 0); }
++		if (on && c->r[14] == lr && !strcmp(name, "strcmp") && c->r[0] >= 0x10000u && c->r[1] >= 0x10000u) strcmp_pair_note((const char *)G(c->r[0]), (const char *)G(c->r[1]));
++	}
+ 	if ((k <= nlog || (log_from && k >= log_from)) && log_frame_ok()) {
+ 		pthread_mutex_lock(&host_lock);
+ 		fprintf(stderr, "%6llu t%d %-40s %08x %08x %08x %08x lr %08x%s\n", (unsigned long long)k, my_last ? (int)(my_last - lasts) : -1,
+@@ -590,7 +719,7 @@ void recomp_unimplemented(Cpu *c, uint32_t addr) {
   * function's code, finds the instruction -- the first time each place does it, with the frame and the thread. */
  #ifndef _WIN32
  #include <dlfcn.h>
@@ -560,7 +700,7 @@ index 07b1817..ef5b5f8 100644
  #include <stdatomic.h>
  /* (where the compiler kept a helper out of line -- NANCHK, FZF, RSQRTS_F32 -- the recompiled function is a frame or two
   * further up: frame pointers are always kept on arm64 Apple and Linux) */
-@@ -678,6 +718,9 @@ static void load_image(const char *path) {
+@@ -678,6 +807,9 @@ static void load_image(const char *path) {
  	for (uint32_t i = 0; i < n; i++) {
  		uint32_t h[3];
  		if (fread(h, 4, 3, f) != 3) { fprintf(stderr, "%s: truncated\n", path); exit(1); }
@@ -570,7 +710,7 @@ index 07b1817..ef5b5f8 100644
  		if (h[2] && fread(G(h[0]), 1, h[1], f) != h[1]) { fprintf(stderr, "%s: truncated\n", path); exit(1); }
  		fprintf(stderr, "loaded %#010x %#9x%s\n", h[0], h[1], h[2] ? "" : " (zero)");
  		if (nseg < 64) { seg_lo[nseg] = h[0]; seg_hi[nseg] = h[0] + h[1]; nseg++; }
-@@ -901,13 +944,21 @@ int main(int argc, char **argv) {
+@@ -901,13 +1033,22 @@ int main(int argc, char **argv) {
  	if (argc > 3) budget = strtoull(argv[3], 0, 0);
  	if (getenv("RECOMP_LOG")) nlog = strtoull(getenv("RECOMP_LOG"), 0, 0);
  	if (getenv("RECOMP_LOG_FROM")) log_from = strtoull(getenv("RECOMP_LOG_FROM"), 0, 0);   /* and every call from #n on */
@@ -589,9 +729,49 @@ index 07b1817..ef5b5f8 100644
 +#ifdef RECOMP_NATIVE
 +	native_patch_stubs();   /* each import stub of every image: into the runtime */
 +#endif
++	dump_on_usr1();
  	game_entry = strtoul(argv[2], 0, 16);
  	if (!guest_lookup(game_entry & ~1u)) { fprintf(stderr, "%#x is not a recompiled function\n", game_entry); return 1; }
  	window_run(game, 0);   /* window.c: on its own thread with a window, or right here headless */
+diff --git c/runtime/core/sysmem.c w/runtime/core/sysmem.c
+index df6ffc8..e0dbc40 100644
+--- c/runtime/core/sysmem.c
++++ w/runtime/core/sysmem.c
+@@ -133,10 +133,24 @@ static void h_free_mem_size(Cpu *c) {
+ #define RTC_EINVAL 0x80251000u   /* SCE_RTC_ERROR_INVALID_VALUE */
+ #define RTC_EPTR 0x80251001u     /* SCE_RTC_ERROR_INVALID_POINTER */
+ #define RTC_EPARSE 0x80251080u   /* SCE_RTC_ERROR_BAD_PARSE; YEAR..MICROSECOND follow it (0x81..0x87) */
++static int64_t days_from_civil(int64_t y, int64_t m, int64_t d);   /* (below) */
++/* RECOMP_RTC_DATE=YYYY-MM-DD: the console's clock starts on that day (the time of day and its running on stay real) -- a game
++ * that changes with the date (seasonal events, a holiday version of a town) tried on another day */
++static int64_t rtc_shift_us(int64_t now_s) {
++	static int done; static int64_t shift;
++	if (!done) {
++		done = 1; int y, m, d; const char *e = getenv("RECOMP_RTC_DATE");
++		if (e && sscanf(e, "%d-%d-%d", &y, &m, &d) == 3) {
++			shift = (days_from_civil(y, m, d) - now_s / 86400) * 86400 * 1000000ll;
++			fprintf(stderr, "    rtc: the date is %04d-%02d-%02d (RECOMP_RTC_DATE)\n", y, m, d);
++		}
++	}
++	return shift;
++}
+ static uint64_t rtc_now(void) {
+ 	if (guest_clock_fixed()) return FIXED_EPOCH_S * 1000000 + guest_time_us() + TICK_UNIX;
+ 	struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts);
+-	return (uint64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000 + TICK_UNIX;
++	return (uint64_t)((int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000 + rtc_shift_us(ts.tv_sec)) + TICK_UNIX;
+ }
+ /* days since 1970-01-01 of a Gregorian date, and back (H. Hinnant's era arithmetic: exact for any
+  * year, no tables); month/day outside their range just carry, as mktime's normalisation needs */
+@@ -415,6 +429,8 @@ static void h_libc_mktime(Cpu *c) {
+ }
+ const HleEntry hle_sysmem[] = {
+ 	{"sceKernelGetProcessTimeWide", h_time_wide},
++	{"sceRtcGetAccumulativeTime", h_time_wide},   /* SceUInt64 (void): microseconds the system has run -- the stub's 0 stopped
++	                                                * time for Valhalla Knights 3's loading screen (2026-11-30) */
+ 	{"sceKernelGetProcessTimeLow", h_time_low},
+ 	{"sceKernelGetProcessTime", h_time},
+ 	{"sceKernelAllocMemBlock", h_alloc_block}, {"sceKernelFreeMemBlock", h_free_block}, {"sceKernelGetFreeMemorySize", h_free_mem_size},
 diff --git c/runtime/gfx/display.c w/runtime/gfx/display.c
 index 0b73988..d0c3147 100644
 --- c/runtime/gfx/display.c

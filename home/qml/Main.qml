@@ -5,7 +5,7 @@ import QtMultimedia
 import QtQuick.Particles
 import Nativ
 
-// NATIV Home: Startbildschirm im Stil der PS5 mit drei Reitern (Spiele, Medien, Bibliothek), oberer Leiste und
+// NATIV Home: Startbildschirm im Stil der PS5 mit vier Reitern (Spiele, Medien, Bibliothek, Store), oberer Leiste und
 // Overlays (Spiel-Optionen, Spielstände, Schnellmenü, Suche, Rückfragen). Bedienung mit Controller und Touch:
 // Alle Tasten (auch vom Gamepad, gamepad_input.cpp) laufen durch route(): zuerst das oberste offene Overlay, dann die
 // obere Leiste (wenn sie den Fokus hat), dann die aktuelle Seite. Eine Seite, die eine Taste nicht braucht (↑ an
@@ -36,25 +36,25 @@ Window {
     }
     Timer { interval: 1000; running: true; repeat: true; onTriggered: { win.fps = win.frames; win.frames = 0 } }
 
-    property int tab: 0                  // 0 Spiele, 1 Medien, 2 Bibliothek
+    property int tab: 0                  // 0 Spiele, 1 Medien, 2 Bibliothek, 3 Store
     property bool barFocus: false        // Controller-Fokus in der oberen Leiste
     property int barIdx: 0
     property bool settingsOpen: false
-    readonly property var pages: [homePage, mediaPage, libraryPage]
+    readonly property var pages: [homePage, mediaPage, libraryPage, storePage]
     // Motiv im Hintergrund: das gewählte Spiel der Start- bzw. Bibliotheksseite
     readonly property var heroGame: tab === 0 ? homePage.current : tab === 2 ? libraryPage.current : ({})
 
     function setTab(t) {
-        t = Math.max(0, Math.min(2, t))
+        t = Math.max(0, Math.min(pages.length - 1, t))
         if (t === tab) return
         tab = t
     }
     function barActivate(i) {
-        if (i <= 2) { setTab(i); barFocus = false }
-        else if (i === 3) openSearch()
-        else if (i === 4) { barFocus = false; notificationCenter.show() }
-        else if (i === 5) settingsOpen = true
-        else if (i === 6) { barFocus = false; powerMenu.show() }
+        if (i <= 3) { setTab(i); barFocus = false }
+        else if (i === 4) openSearch()
+        else if (i === 5) { barFocus = false; notificationCenter.show() }
+        else if (i === 6) settingsOpen = true
+        else if (i === 7) { barFocus = false; powerMenu.show() }
         else quickMenu.show()
     }
     function openSearch() { barFocus = false; setTab(2); search.show() }
@@ -106,7 +106,7 @@ Window {
         if (k === Qt.Key_PageDown) { setTab(tab + 1); return true }
         if (barFocus) {
             if (k === Qt.Key_Left) { barIdx = Math.max(0, barIdx - 1); return true }
-            if (k === Qt.Key_Right) { barIdx = Math.min(7, barIdx + 1); return true }
+            if (k === Qt.Key_Right) { barIdx = Math.min(8, barIdx + 1); return true }
             if (k === Qt.Key_Down || k === Qt.Key_Escape || k === Qt.Key_Back) { barFocus = false; return true }
             if (k === Qt.Key_Return || k === Qt.Key_Enter) { barActivate(barIdx); return true }
             return true
@@ -143,7 +143,7 @@ Window {
         anchors.fill: parent
         source: win.heroGame.background || ""
         fallbackIcon: win.heroGame.icon || ""
-        opacity: win.tab === 1 ? 0 : win.tab === 2 ? 0.35 : 1   // (Bibliothek: Motiv nur angedeutet, das Raster steht im Vordergrund)
+        opacity: win.tab === 1 || win.tab === 3 ? 0 : win.tab === 2 ? 0.35 : 1   // Bibliothek nur angedeutet, Medien und Store ohne Motiv
         Behavior on opacity { NumberAnimation { duration: Theme.normal } }
     }
 
@@ -230,6 +230,22 @@ Window {
                 onLaunchGame: (id) => win.launch(id)
                 onOptions: (id) => options.show(id)
                 onSearch: win.openSearch()
+            }
+        }
+        PageSlot {
+            index: 3
+            StorePage {
+                id: storePage
+                anchors.fill: parent
+                topInset: topBar.height
+                active: win.tab === 3 && !win.barFocus
+                onConfirmRemove: (id, title, dlc) => confirm.ask(
+                    dlc ? "DLC löschen?" : "Spiel löschen?",
+                    dlc ? (title + " wird vom Tablet genommen. Das Spiel bleibt.")
+                        : (title + " wird vom Tablet genommen. Spielstände bleiben unter vita/saves."),
+                    "Löschen", "Abbrechen",
+                    function() { if (dlc) store.removeDlc(id, dlc); else store.remove(id) },
+                    true)
             }
         }
     }
