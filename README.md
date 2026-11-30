@@ -332,6 +332,14 @@ einzelne `LOAD.i32` (Bifrost v6 bündelt nur bei beweisbarer 16-Byte-Ausrichtung
   Die Jobs überlappen tatsächlich (Vertex/Tiler + Fragment 135–154 % statt ~100 %), aber **ohne Gewinn**: Konzert 9,8 → 9,1 fps,
   Kampf 10,9 → 9,1 fps. Vertex- und Fragment-Jobs teilen die Shader-Kerne der G71; sind die ausgelastet, verteilt Überlappen
   dieselbe Arbeit nur anders (bei Rayman war noch Luft: −12 % GPU-Zeit). Für FFX-2 kein Weg.
+- **Bild-Zusammensetzung:** Die drei „kleinen Szenen“ `0x1bb00000`/`0x1be00000`/`0x1c100000` sind die Anzeigepuffer
+  (Hauptbild + Oberfläche + Farbtabelle, je 2–3 Vollbild-Draws mit 1–2 Takten pro Pixel); weglassen
+  (`RECOMP_GPU_SKIP_TARGET=…`, umschaltbar mit `RECOMP_GPU_SKIP_FILE`) friert das Bild ein, spart aber ~3 fps -- teuer war
+  die Kopie des Hauptbildes davor: eine gefilterte 1:1-View wurde als RGBA32F angelegt (16 statt 4 Byte pro Texel).
+  `RECOMP_GPU_VIEW_NARROW_FILTERED` (im direkten Modus Standard; A/B per `RECOMP_GPU_VIEW_NARROW_FILE`) erlaubt schmale
+  Formate auch für gefilterte Identitäts-/Byte-Views: Anzeigeszene 15,8 → 11,2 ms, ~4,6 ms pro Bild (~4 %), ohne
+  sichtbaren Unterschied (die Vita filtert selbst RGBA8-Texel). `RECOMP_GPU_SKIP_LOG=1` zeigt, was in übersprungenen
+  Szenen gezeichnet wird.
 - **Uniforms in die FAU-Register (`patches/mesa-0002-panvk-push-dyn-ubo.patch`, experimentell, FEHLERHAFT, nicht
   eingespielt).** Mesa (`tests/shaderstat`) zeigt: Die übersetzten Shader laden alle Uniforms (Matrizen, Konstanten) bei
   jedem Vertex/Pixel aus dem Speicher, weil PanVK UBO-Bereiche nie in die FAU legt (nur der GL-Treiber Panfrost tut das,
