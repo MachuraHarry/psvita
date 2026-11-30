@@ -14,7 +14,7 @@ INC+=(-I"$N/recompiler" -I"$N" -I"$X/SDL3/include")
 CFLAGS=(-O2 -marm -ffp-contract=off -w -DRECOMP_NATIVE -DRECOMP_CURL -DRECOMP_AVCODEC -I"$X/ffmpeg/include" "${INC[@]}")   # (RECOMP_AVCODEC: H.264-Videos und AAC/MP3 über FFmpeg)   # (RECOMP_CURL: echtes HTTP/HTTPS für Spiele, net/http.c)
 J=$(nproc)
 
-host="main hle libc io sysmem apputil trophy fios psarc gxp_index kernel gpu video audiodec audioin display gesture gxm_sony
+host="main hle libc io sysmem apputil trophy fios psarc gxp_index kernel gpu video audiodec audioin sas display gesture gxm_sony
 usse usse_spirv gfx_soft gfx_gpu gfx_dispatch gfx_coverage gfx_capture guestwatch metrics settings hooks motion window gpulock
 ngs stallprof waitstats memscan jpeg camera post ssao fsr/fsr framegen/framegen net np http sha1 ssl_local online/m2_server
 online/m2_wire online/m2_rooms online/m2_proxy online/discovery online/basic_msg online/stun online/overlay online/dht

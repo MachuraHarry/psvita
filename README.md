@@ -12,7 +12,7 @@ Die Arbeitsteilung: **Der Laptop übersetzt und baut, das Tablet spielt.**
 Der eigene Code steht unter der [GNU GPL, Version 2 oder später](LICENSE). Die Schrift Noto Sans steht gesondert unter der
 SIL OFL 1.1 (`dashboard/assets/LICENSE-Noto.txt`).
 
-## Stand (2026-11-29)
+## Stand (2026-11-30)
 
 | Phase | Status |
 |---|---|
@@ -21,7 +21,7 @@ SIL OFL 1.1 (`dashboard/assets/LICENSE-Noto.txt`).
 | 2 Nativ auf dem Laptop | 🔶 Firmware 3.74 importiert, Homebrew osu!octave übersetzt |
 | 3 Port aarch64 + musl | 🔶 Runtime kompiliert und linkt, osu!octave-Build fürs Tablet läuft |
 | 4–7 | 🔶 Dashboard/Launcher läuft auf dem Tablet (Kacheln, Touch/Stick, Start + Rückkehr), Rest offen |
-| **Direkter Weg** (ohne Übersetzen) | 🔶 Vita-Code läuft nativ im 32-Bit-Modus an (`native32/`). **Mesa PanVK 26.3.1 als 32-Bit-Treiber: Vulkan 1.3 auf der G71, SDL3-Dreieck mit 60 fps** |
+| **Direkter Weg** (ohne Übersetzen) | ✅ Vita-Code läuft nativ im 32-Bit-Modus (`native32/`), Mesa PanVK 26.3.1 als 32-Bit-Treiber (Vulkan 1.3 auf der G71). Spielbar: Rayman Origins, osu!octave, Pingo, Final Fantasy X-2 HD (bis ins Intro-Video); NFS Most Wanted startet |
 
 ## Kurzfassung: ein Spiel übersetzen und bauen
 
@@ -190,8 +190,8 @@ export RECOMP_TITLE=OSU000001
   `take_missed`) und `scripts/vita-build.sh --rebuild <ID>` ausführen. Das soll das Deploy-Werkzeug automatisieren.
 - Absturz oder schwarzes Bild: `session.log` und `dmesg` ansehen.
 
-**Speicherplatz:** Das Root-Dateisystem des Tablets hat nur 3,4 GB (2 GB frei). Für große Spiele muss die Partition
-vergrößert oder eine SD-Karte genutzt werden.
+**Speicherplatz:** Das Root-Dateisystem des Tablets hat nur 3,4 GB. Spiele liegen deshalb auf der userdata-Partition
+(24 GB, als `/data` eingehängt; `~/vita` ist ein Link auf `/data/vita`). Pakete mit `apk --no-cache` installieren.
 
 ### GPU-Test (Phase-1-Abnahme)
 
@@ -248,11 +248,57 @@ aufs Tablet, Startskript. Komprimierte FSELFs gehen über `fself2elf`, verschieb
 | Pingo (GRZB00003) | läuft auf Anhieb, 19–29 fps (CPU-gebunden) |
 | Left Seat (SKYH00001) | stürzt in libgxm ab: braucht `sceSharedFb*`, fehlt in Nativ (libpgf + sa0-Schriften laufen schon) |
 | Need for Speed Most Wanted (PCSB00183) | startet, Intro und Rennen mit richtigen Farben, aber nur 4–7 fps (GPU-gebunden, siehe unten) |
+| Final Fantasy X-2 HD (PCSB00394) | läuft: Launcher, Titelstart (`sceAppMgrLoadExec`), Magic-Plugins zur Laufzeit, Intro-Video (H.264) mit Bild und Ton, ~27 fps (siehe unten) |
 
 **NFS Most Wanted, blauer Film (behoben):** SNCs Farbumrechner (`0x81158462`) nutzt `vzip` mit gleichem Quell- und
 Zielregister, laut ARM „UNPREDICTABLE“. Der A9 der Vita liefert das Gewünschte, auf dem Tablet ergibt Weiß beim A53
 (0, 0, 1, 1) = blauer Film und beim A73 (0, 0, 0, 0) = fehlende Elemente. `native_arm32.c` ersetzt die Folge beim Laden
 durch eine gleich lange, definierte (Tabelle `cpu_fixes`, greift für jedes Spiel mit dieser Bytefolge).
+
+**Final Fantasy X-2 HD (PCSB00394): zwei Programme, Plugins zur Laufzeit, Filme (behoben 2026-11-30).**
+
+Das Spiel besteht aus dem Launcher (`eboot.bin` = `ffx2_GameLauncher`, Einsprung `0x81006900`) und dem eigentlichen
+Spiel `ffx2_phyreApp.self` (Einsprung `0x810008d4`), das der Launcher per `sceAppMgrLoadExec` startet. Die Runtime
+ersetzt dann den Prozess durch das vorbereitete Abbild `exec/<datei.self>/{game.img,native.tbl,entry}` neben `vita32`
+(`apputil.c`). Last Mission (`SideStory.self`) ist noch nicht vorbereitet (gleicher Weg).
+
+```sh
+native32/vita-native.sh PCSB00394                       # Launcher, Module, Spieldaten (einmal)
+native32/vita-native-exec.sh PCSB00394 ffx2_phyreApp.self --patch 2cb772:1e:9e   # phyre: Analyse, Abbild, Tabelle, Patch
+src/nativ/.venv/bin/python native32/mkplugin.py library/decrypted/PCSB00394/app0/FFX-2_Data/GameData/PSVitaData/magic/Release
+# die .nmod-Dateien neben die .suprx aufs Tablet (843 Stück, 496 MB, gepackt ~15 s):
+R=library/decrypted/PCSB00394/app0/FFX-2_Data/GameData/PSVitaData/magic/Release
+tar -C $R -c $(cd $R; ls *.nmod) | gzip -1 | ssh "$TABLET" "gzip -d | tar -C vita/games/PCSB00394/fs/app0/${R#*app0/} -x"
+```
+
+Drei Stellen waren zu lösen:
+
+1. **Effektzeiger (Byte-Patch):** `0x812cb75c` führt `bfc r5, #28, #3` aus und löscht damit Markierungsbits über der
+   Adresse. Auf der Vita liegen Heap-Adressen über `0x80000000`, hier bei `0x1xxxxxxx`: Bit 28 gehört zur Adresse,
+   der Zugriff landete ungemappt. Im phyre-Abbild wird daraus `bfc r5, #30, #1` (Dateioffset `0x2cb772`: `0x1e` → `0x9e`,
+   `vita-native-exec.sh --patch`).
+2. **Magic-Plugins (`sceKernelLoadStartModule`):** Für jeden Zauber lädt phyre ein eigenes `magic_NNNN.suprx`
+   (843 Stück, Modul `MagicScript`, ELF-Typ `0xfe04`, alle bei `0x81000000` gelinkt, also auf phyres Adresse). Jedes
+   exportiert `DynamicLibrary_396E80E1` und `DynamicLibrary_6D5C7788`; phyre importiert genau diese und ruft über das
+   zurückgegebene Objekt auf. Ohne Lader kam 0 zurück → Absturz bei `ldr r1, [r7]` (`0x8123cae4`).
+   - `native32/mkplugin.py` wandelt jedes entschlüsselte `*.suprx.elf` in eine verschiebbare `*.suprx.nmod`
+     (Segmente, absolute Relokationen mit Zielwert relativ zur Basis, Import-Stubs, Exporte, `module_start/stop`).
+     Verträgt die Relokationstypen ABS32/TARGET1 und ARM/Thumb MOVW/MOVT; PC-relative bleiben, wie sie sind.
+   - Die Runtime (`native_arm32.c`, `native_module_load`) legt das Modul in den ersten freien Bereich zwischen
+     `0x98000000` und `0xa0000000` (innerhalb der Abbild-Abbildung, bis 32 Module zugleich), trägt die Relokationen
+     ein, lenkt die Stubs in die Runtime, meldet die Exporte an (das neueste Modul gewinnt) und löst alle schon
+     aufgelösten Importe neu auf (`hle_refresh_resolved` in `main.c`). Beim Entladen wird alles zurückgenommen und
+     der Speicher freigegeben.
+   - `kernel.c` (nur direkter Modus): `sceKernelLoadStartModule`, `sceKernelLoadModule`, `sceKernelStartModule`,
+     `sceKernelStopUnloadModule`, `sceKernelStopModule`, `sceKernelUnloadModule`. Ohne `.nmod` neben der Datei:
+     `0x8002d01c` (Modul nicht gefunden).
+3. **Schwarzes Bild nach „New Game“:** Das Intro `Video/OPA_us_v1.mp4` lief über die Ersatz-`SceAvPlayer`-Funktionen
+   der Runtime, die jede Quelle ablehnen; das Spiel wartete dann ewig auf den Film (10 fps, schwarz). Jetzt stehen
+   Sonys `libscemp4` und `libsceavplayer` aus der Firmware in `MODULES` (`library/packs/PCSB00394/pack.toml`, ohne
+   `GENERATED`, sonst überschreibt ein neuer Import die Liste); H.264 dekodiert `runtime/media/video.c` per FFmpeg.
+
+`sceSas*` (Klänge des Launchers) kommt aus `runtime/audio/sas.c` (HEVAG/VAG-Stimmen, 48 kHz).
+
 
 ### Leistungsanalyse auf der Mali-G71
 
@@ -353,7 +399,7 @@ parallel und die GPU-Zeit sinkt.
 
 | Datei | Wofür |
 |---|---|
-| `patches/nativ-aarch64-musl-panvk.patch` | musl hat kein `execinfo.h` → `backtrace_compat.h` (`_Unwind_Backtrace` + `dladdr`). `shaderClipDistance` wird abgewählt (G71 hat es nicht, Nativ nutzt es nicht), dazu ein Fallback ohne Extras. Titel-IDs von Homebrew (`[A-Z0-9]{9}`) werden akzeptiert. |
+| `patches/nativ-aarch64-musl-panvk.patch` | Alles an Nativ (v0.1.6 + Fork-Stand), erzeugt mit `git -C src/nativ diff HEAD` (neue Dateien vorher `git add -N`). musl ohne `execinfo.h` → `backtrace_compat.h`; `shaderClipDistance` abgewählt; Homebrew-Titel-IDs. **Direkter Modus** `native_arm32.c` (Übergänge Gast/Host, Stub-Tabelle, CPU-Eigenheiten, Module zur Laufzeit), `sceKernel*Module`, `sceAppMgrLoadExec`, `sceSas*` (`sas.c`), Mali-Optimierungen in `gfx_gpu.c`/`usse_spirv.c` (F16, sRGB-Varianten, Vertex-Fetch), GPU-Statistiken, Fensterdrehung. |
 | `patches/mesa-0001-panvk-jm-overlap.patch` | PanVK (JM/v6): `PANVK_OVERLAP` (1–3), `PANVK_OVERLAP_FILE`, `PANVK_OVERLAP_STATS` (siehe Leistungsanalyse); ohne Variablen wie upstream. `setup-armv7-mesa.sh` wendet ihn an. |
 | `patches/sdl-0001-allow-nonconformant-vulkan.patch` | SDL lehnt nicht-konforme Vulkan-Treiber ab. Mit `SDL_GPU_VULKAN_ALLOW_NONCONFORMANT=1` wird PanVK trotzdem genutzt. |
 
@@ -364,7 +410,7 @@ Beide sind so gehalten, dass sie upstream gehen können (Nativ: aarch64/musl-Sup
 | Pfad | Inhalt | im Git |
 |---|---|---|
 | `scripts/` | Bauen, Deploy, Toolchain, Tablet-Helfer | ja |
-| `native32/` | Direkter Modus: Loader, Import-Tabelle, Startskript | ja |
+| `native32/` | Direkter Modus: `vita32` bauen, Spiele vorbereiten (`vita-native.sh`, `vita-native-exec.sh`), Tabelle (`mktable.py`), Laufzeit-Module (`mkplugin.py`), Startskript | ja |
 | `home/` | NATIV Home, Qt-Quick-Startbildschirm | ja |
 | `dashboard/` | SDL-Launcher, Touch-Wächter, Sitzungs-Wrapper, Schrift (OFL) | ja |
 | `patches/` | Patches für Nativ und SDL | ja |
@@ -379,9 +425,9 @@ Beide sind so gehalten, dass sie upstream gehen können (Nativ: aarch64/musl-Sup
 
 - **USB-Netz fehlt:** Der 6.18-Kernel hat `CONFIG_USB_G_SERIAL=y`. Das legacy-Gadget belegt den USB-Controller, sodass
   postmarketOS kein NCM/RNDIS anlegen kann. Abhilfe: im Kernel `=n` setzen (configfs-ACM/NCM bleiben an).
-- **Mesa:** Auf dem Tablet läuft Alpines Mesa 25.2.7. PanVK auf der G71 ist dort Vulkan 1.0 und nicht konform. Es fehlen
-  `shaderClipDistance`, `fragmentStoresAndAtomics` und BC-Texturen (Nativ hat einen BC-Fallback). Mesa 26.3 (Vulkan 1.3
-  für Bifrost v6) ist noch zu testen.
+- **Mesa:** Das System-Mesa (Alpine 25.2.7, 64 Bit) hat PanVK auf der G71 nur als Vulkan 1.0, nicht konform, ohne
+  `shaderClipDistance`, `fragmentStoresAndAtomics` und BC-Texturen. Der direkte Modus nutzt deshalb das selbst gebaute
+  Mesa 26.3.1 (armv7, Vulkan 1.3) aus `~/vita/rt32`; der rekompilierte 64-Bit-Weg hängt weiter am System-Mesa.
 - **RAM:** 2-GB-Modell (1891 MB) + 2,8 GB zram. Für die großen 3D-Titel wird das eng.
 
 ## Dashboard (Launcher) fürs Tablet
@@ -515,12 +561,29 @@ Das Dashboard liest Gamepads selbst (home/src/gamepad_input.cpp, /dev/input): St
 ### Konsolenmodus (NATIV-Sitzung statt XFCE)
 
 LightDM meldet beim Start automatisch in die Sitzung **NATIV** an (`/etc/lightdm/lightdm.conf.d/80-nativ.conf`,
-`/usr/share/xsessions/nativ.desktop` → `dbus-run-session ~/.local/bin/nativ-session`): schwarzer Hintergrund, xfwm4 ohne
+`/usr/share/xsessions/nativ.desktop` → `dbus-run-session ~/.local/bin/nativ-session`): xfwm4 ohne
 Compositing, auto-rotate, vita-pad, KDE Connect, Power-Taste und das Dashboard in einer Endlosschleife -- kein Panel,
 kein Desktop, kein Bildschirmschoner, keine Energieverwaltung (Gamepad-Eingaben zählen für X nicht als Aktivität).
 
+Beim Kaltstart liegt `home/assets/nativ-boot.png` auf dem Framebuffer (`scripts/tablet/nativ-splash`), dann als
+Vorhang über X (`nativ-display-setup`). Sobald das Dashboard sein erstes Bild ausgegeben hat, blendet es dasselbe
+Bild in 700 ms aus. Ein Neustart des Dashboards in derselben Sitzung zeigt den Übergang nicht noch einmal.
+
+- **Übergänge Dashboard ↔ Spiel:** `nativ-curtain` (`home/src/curtain_main.cpp`) legt einen Vorhang mit Spiel-Icon
+  und Titel über den Fensterwechsel und die Bildschirmdrehung. Das Dashboard öffnet ihn, `session.sh` nimmt ihn weg,
+  sobald das Spiel Bilder ausgibt (`window: present mode` im Log), und stellt ihn bei der Rückkehr wieder auf.
+- **Strom-Menü** (Symbol in der oberen Leiste, `home/qml/PowerMenu.qml`): Bildschirm aus, Neustart, Ausschalten.
+  Neustart/Ausschalten gehen über `doas /usr/local/sbin/nativ-power off|reboot` (`scripts/tablet/nativ-power`); dafür
+  in `/etc/doas.conf` (root) eine Regel, die genau dieses Programm ohne Passwort erlaubt, etwa
+  `permit nopass user as root cmd /usr/local/sbin/nativ-power`.
 - Power-Taste: Display aus/an, Touch dabei gesperrt (`scripts/tablet/nativ-powerkey.py`)
 - Zum Desktop: `touch ~/vita/home/.to-desktop`, dann das Dashboard beenden → Anmeldebildschirm, dort „Xfce Session“
 - Zurück zur Konsole: abmelden oder neu starten; Protokoll `/data/vita/tmp/nativ-session.log`
 
     scp scripts/tablet/nativ-session scripts/tablet/nativ-powerkey.py "$TABLET":.local/bin/
+
+Systemdateien (als root auf dem Tablet ablegen): `scripts/tablet/80-nativ.conf` → `/etc/lightdm/lightdm.conf.d/`
+(Autologin, `display-setup-script`), `nativ-display-setup` und `nativ-splash-hold` → `/usr/local/bin/`, `nativ-splash`
+→ `/etc/init.d/` (`rc-update add nativ-splash boot`), `nativ-power` → `/usr/local/sbin/`. Das Framebuffer-Rohbild
+`~/vita/home/nativ-boot.fb` entsteht mit `magick home/assets/nativ-boot.png -rotate 90 -depth 8 bgra:nativ-boot.fb`
+(nicht im Git).

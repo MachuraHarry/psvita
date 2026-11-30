@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mktable.py <decrypted/<TITEL-ID>> <out.tbl>: die Tabelle, mit der die Nativ-Runtime im direkten Modus (RECOMP_NATIVE)
+"""mktable.py <decrypted/<TITEL-ID>> <out.tbl> [--main <name>]: die Tabelle, mit der die Nativ-Runtime im direkten Modus (RECOMP_NATIVE)
 echten ARM-Code statt rekompiliertem C anspricht. Quelle: Nativs Analyse (analysis/*.data.json) des Spiels und seiner
 Module (pack.toml MODULES), also dieselben Adressen wie in game.img / <modul>.img.
 
@@ -10,7 +10,11 @@ Zeilen:
 """
 import json, os, re, sys
 
-game, out = sys.argv[1], sys.argv[2]
+args = sys.argv[1:]
+main = "eboot"   # --main <name>: ein anderes Hauptprogramm des Spiels (analysis/<name>.data.json), etwa ein per sceAppMgrLoadExec gestartetes
+if "--main" in args:
+    i = args.index("--main"); main = args[i + 1]; del args[i:i + 2]
+game, out = args[0], args[1]
 STUB = bytes.fromhex("0000e0e31eff2fe1")   # mvn r0, #0 ; bx lr  (der Platzhalter des Vita-Laders)
 
 
@@ -23,7 +27,7 @@ def modules(game):
 
 
 rows, nimp, narm = [], 0, 0
-images = [("eboot", os.path.join(game, "analysis", "eboot.data.json"))] + \
+images = [(main, os.path.join(game, "analysis", main + ".data.json"))] + \
          [(m, os.path.join(game, "analysis", m + ".data.json")) for m in modules(game)]
 for name, path in images:
     d = json.load(open(path))

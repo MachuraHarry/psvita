@@ -81,8 +81,184 @@ index 38ca1d6..fa2bdda 100644
  	dump_setup(); updates++;
  	static float tmp[2 * 4096];
  	uint32_t gn = granularity > 4096 ? 4096 : granularity;
+diff --git c/runtime/audio/sas.c w/runtime/audio/sas.c
+new file mode 100644
+index 0000000..e13a4e2
+--- /dev/null
++++ w/runtime/audio/sas.c
+@@ -0,0 +1,157 @@
++/* sceSas: the Vita's PCM/ADPCM voice mixer, one global core (the launcher never passes a core
++ * pointer). GetNeededMemorySize/Init take a config word the menu leaves 0; the grain is the 256
++ * samples its audio thread plays at 48 kHz. Voices are HEVAG, which also decodes plain VAG.
++ * Pitch 0x1000 is the voice's own rate against 48 kHz, volume 0x1000 is unity. */
++#include "hle.h"
++#include "third_party/hevag/hevag_coefs.h"
++#include <stdio.h>
++#include <string.h>
++
++enum { SAS_VOICES = 4096, SAS_GRAIN = 256, SAS_RATE = 48000, SAS_PITCH = 0x1000 };
++
++typedef struct {
++	uint32_t data, size, pos;
++	int loop, on;
++	int32_t pitch, vol_l, vol_r;
++	uint32_t rate;
++	uint32_t phase;
++	int16_t held;
++	float hist[4];
++	int16_t frame[28];
++	int fi;          /* next sample in frame[]; 28 means the frame is spent */
++} SasVoice;
++
++static SasVoice vox[SAS_VOICES];
++static int ready;
++
++static int guest_ok(uint32_t a, uint32_t n) {
++	if (!n || a + n < a) return 0;
++	if (a >= 0x10000000u && a + n <= 0x80000000u) return 1;
++	if (a >= 0x81000000u && a + n <= 0xa0000000u) return 1;
++	return 0;
++}
++static SasVoice *voice(uint32_t i) { return i < SAS_VOICES ? &vox[i] : 0; }
++
++static void hevag_frame(const uint8_t *fr, float hist[4], int16_t out[28]) {
++	int index = ((fr[0] >> 4) & 0xf) | (fr[1] & 0xf0), shift = fr[0] & 0xf, flag = fr[1] & 0xf;
++	if (index > 127) index = 0;
++	if (shift > 12) shift = 12;
++	for (int i = 0; i < 28; i++) {
++		float sample = 0;
++		if (flag < 7) {
++			int code = (fr[2 + i / 2] >> (i & 1 ? 4 : 0)) & 0xf;
++			if (code & 8) code -= 16;
++			sample = (float)((code << 12) >> shift);
++			sample += hist[0] * hevag_coefs[index][0] + hist[1] * hevag_coefs[index][1]
++			        + hist[2] * hevag_coefs[index][2] + hist[3] * hevag_coefs[index][3];
++		}
++		if (sample > 32767.f) sample = 32767.f;
++		if (sample < -32768.f) sample = -32768.f;
++		out[i] = (int16_t)sample;
++		hist[3] = hist[2]; hist[2] = hist[1]; hist[1] = hist[0]; hist[0] = sample;
++	}
++}
++
++/* 0 when the voice has no more samples (a loop restarts; an ended one stops) */
++static int pull(SasVoice *v) {
++	for (;;) {
++		if (v->fi < 28) { v->held = v->frame[v->fi++]; return 1; }
++		if (v->pos + 16 > v->size || !guest_ok(v->data + v->pos, 16)) {
++			if (v->loop && v->size >= 16) { v->pos = 0; v->fi = 28; memset(v->hist, 0, sizeof v->hist); continue; }
++			v->on = 0; return 0;
++		}
++		uint8_t fr[16];
++		memcpy(fr, G(v->data + v->pos), 16);
++		v->pos += 16;
++		hevag_frame(fr, v->hist, v->frame);
++		v->fi = 0;
++	}
++}
++
++static void h_sas_needed(Cpu *c) {   /* (config, SceSize *out) */
++	if (guest_ok(A1, 4)) WR32(A1, 0x10000);
++	RET(0);
++}
++static void h_sas_init(Cpu *c) {   /* (config, buffer, size): the state stays on the host */
++	memset(vox, 0, sizeof vox);
++	for (int i = 0; i < SAS_VOICES; i++) { vox[i].pitch = SAS_PITCH; vox[i].rate = SAS_RATE; vox[i].fi = 28; }
++	ready = 1;
++	fprintf(stderr, "    sas: core, %d voices, grain %d at %d Hz\n", SAS_VOICES, SAS_GRAIN, SAS_RATE);
++	RET(0);
++}
++static void h_sas_exit(Cpu *c) { ready = 0; memset(vox, 0, sizeof vox); RET(0); }
++
++static void h_sas_pitch(Cpu *c) {
++	SasVoice *v = voice(A0); if (!v) { RET(0); return; }
++	v->pitch = (int32_t)A1 > 0 ? (int32_t)A1 : 0;
++	RET(0);
++}
++static void h_sas_adsr(Cpu *c) { (void)c; RET(0); }   /* (voice, adsr1, adsr2): full level while keyed on */
++static void h_sas_volume(Cpu *c) {   /* (voice, left, right, effect left, effect right) */
++	SasVoice *v = voice(A0); if (!v) { RET(0); return; }
++	v->vol_l = (int32_t)A1; v->vol_r = (int32_t)A2;
++	RET(0);
++}
++static void h_sas_voice(Cpu *c) {   /* (voice, data, size, loop) */
++	SasVoice *v = voice(A0); if (!v) { RET(0); return; }
++	uint32_t data = A1, size = A2;
++	if (size >= 0x30 && guest_ok(data, 0x30) && !memcmp(G(data), "VAGp", 4)) {
++		const uint8_t *h = G(data);
++		uint32_t rate = ((uint32_t)h[0x10] << 24) | ((uint32_t)h[0x11] << 16) | ((uint32_t)h[0x12] << 8) | h[0x13];
++		if (rate >= 8000 && rate <= 96000) v->rate = rate;
++		data += 0x30; if (size >= 0x30) size -= 0x30;
++	} else v->rate = SAS_RATE;
++	v->data = data; v->size = size; v->loop = A3 != 0; v->on = 0; v->pos = 0; v->fi = 28; v->phase = 0; v->held = 0;
++	memset(v->hist, 0, sizeof v->hist);
++	static int said; if (!said++) fprintf(stderr, "    sas: voice %u %u bytes at %#x loop %d\n", A0, size, data, v->loop);
++	RET(0);
++}
++static void h_sas_key(Cpu *c, int on) {
++	SasVoice *v = voice(A0); if (!v) { RET(0); return; }
++	if (on) { v->on = 1; v->pos = 0; v->fi = 28; v->phase = 0; v->held = 0; memset(v->hist, 0, sizeof v->hist); }
++	else v->on = 0;
++	RET(0);
++}
++static void h_sas_keyon(Cpu *c) { h_sas_key(c, 1); }
++static void h_sas_keyoff(Cpu *c) { h_sas_key(c, 0); }
++
++static void h_sas_core(Cpu *c) {   /* (stereo s16 out[grain]) */
++	if (!guest_ok(A0, SAS_GRAIN * 4u)) { RET(0x80420001u); return; }
++	int64_t mix[SAS_GRAIN][2];
++	memset(mix, 0, sizeof mix);
++	int playing = 0;
++	for (int n = 0; n < SAS_VOICES; n++) {
++		SasVoice *v = &vox[n];
++		if (!v->on || !v->data || !v->size || (!v->vol_l && !v->vol_r)) continue;
++		playing++;
++		uint32_t step = (uint32_t)((uint64_t)(v->pitch > 0 ? v->pitch : 0) * (v->rate ? v->rate : SAS_RATE) / SAS_RATE);
++		uint32_t phase = v->phase;
++		int16_t held = v->held;
++		for (int i = 0; i < SAS_GRAIN && v->on; i++) {
++			phase += step;
++			while (phase >= SAS_PITCH && v->on) { phase -= SAS_PITCH; if (!pull(v)) break; held = v->held; }
++			mix[i][0] += (int64_t)held * v->vol_l;
++			mix[i][1] += (int64_t)held * v->vol_r;
++		}
++		v->phase = phase; v->held = held;
++	}
++	int16_t *out = (int16_t *)G(A0);
++	int peak = 0;
++	for (int i = 0; i < SAS_GRAIN; i++) {
++		int64_t l = mix[i][0] >> 12, r = mix[i][1] >> 12;
++		if (l > 32767) l = 32767; if (l < -32768) l = -32768;
++		if (r > 32767) r = 32767; if (r < -32768) r = -32768;
++		out[2 * i] = (int16_t)l; out[2 * i + 1] = (int16_t)r;
++		int a = l < 0 ? (int)-l : (int)l; if (a > peak) peak = a;
++	}
++	static int logs; if (logs < 4) { logs++; fprintf(stderr, "    sas: core, %d voices playing, peak %d\n", playing, peak); }
++	RET(0);
++}
++
++const HleEntry hle_sas[] = {
++	{"sceSasGetNeededMemorySize", h_sas_needed}, {"sceSasInit", h_sas_init}, {"sceSasExit", h_sas_exit},
++	{"sceSasSetPitch", h_sas_pitch}, {"sceSasSetSimpleADSR", h_sas_adsr}, {"sceSasSetVolume", h_sas_volume},
++	{"sceSasSetVoice", h_sas_voice}, {"sceSasSetKeyOn", h_sas_keyon}, {"sceSasSetKeyOff", h_sas_keyoff},
++	{"sceSasCore", h_sas_core},
++	{0, 0}
++};
+diff --git c/runtime/build.py w/runtime/build.py
+index aa2039a..3ea041b 100644
+--- c/runtime/build.py
++++ w/runtime/build.py
+@@ -338,7 +338,7 @@ def main(argv):
+     # the guest addresses the game's hooks use for this build of it (vitarecomp: the pack's GAME_ADDRS; hooks.c game_addr)
+     if ENV.get("RECOMP_GAME_ADDRS"): ENVDEF.append(f'-DRECOMP_GAME_ADDRS="{ENV["RECOMP_GAME_ADDRS"]}"')
+     host = [part(f) for f in (
+-        "main hle libc io sysmem apputil trophy fios psarc gxp_index kernel gpu video audiodec audioin display gesture gxm_sony usse usse_spirv gfx_soft gfx_gpu "
++        "main hle libc io sysmem apputil trophy fios psarc gxp_index kernel gpu video audiodec audioin sas display gesture gxm_sony usse usse_spirv gfx_soft gfx_gpu "
+         "gfx_dispatch gfx_coverage gfx_capture guestwatch metrics settings hooks motion window gpulock ngs stallprof waitstats memscan jpeg camera post "
+         "ssao fsr/fsr framegen/framegen net np http sha1 ssl_local online/m2_server online/m2_wire online/m2_rooms online/m2_proxy online/discovery online/basic_msg online/stun online/overlay online/dht online/upnp online/aes128 online/status online/crypto").split()]
+     # the game's own host code (vitarecomp: every .c in packs/<title>/), in this game's build alone
 diff --git c/runtime/core/apputil.c w/runtime/core/apputil.c
-index 2d855c3..0b1ead6 100644
+index 2d855c3..fd70721 100644
 --- c/runtime/core/apputil.c
 +++ w/runtime/core/apputil.c
 @@ -60,6 +60,10 @@ static void h_drm_open(Cpu *c) {   /* every add-on licensed; RECOMP_NP_LOG names
@@ -96,7 +272,63 @@ index 2d855c3..0b1ead6 100644
  
  /* ---- save data (SceAppUtil): savedata0: is <RECOMP_FS>/savedata0/. A slot exists once created or
   * saved: a file .slot<N> there holding its SceAppUtilSaveDataSlotParam, 0x34c bytes -- status +0,
-@@ -854,6 +858,7 @@ const HleEntry hle_apputil[] = {
+@@ -808,7 +812,55 @@ static void h_app_param_string(Cpu *c) {
+ 	const char *t = getenv("RECOMP_TITLE"); snprintf((char *)G(A2), A3, "%s", t ? t : "");
+ 	RET(0);
+ }
++/* sceAppMgrLoadExec replaces this process. The menu builds "app0:/ffx2_phyreApp.self" (or
++ * SideStory.self) and then keeps drawing a cleared frame when the call returns. A prepared image
++ * lives at exec/<file name>/{game.img,native.tbl,entry} beside the running vita32; without one the
++ * call still returns 0, which is what the menu already ignores. */
++static char lex_img[640], lex_tbl[640], lex_entry[32];
++static void h_load_exec(Cpu *c) {
++	char path[512]; path[0] = 0;
++	if (A0 >= 0x10000000u) {
++		const char *s = (const char *)G(A0);
++		size_t i = 0;
++		while (i + 1 < sizeof path && s[i] && s[i] != '\n') { path[i] = s[i]; i++; }
++		path[i] = 0;
++	}
++	const char *base = path;
++	for (const char *p = path; *p; p++) if (*p == '/' || *p == '\\' || *p == ':') base = p + 1;
++	fprintf(stderr, "    sceAppMgrLoadExec: '%s'\n", path);
++	if (!*base) { RET(0); return; }
++	snprintf(lex_img, sizeof lex_img, "exec/%s/game.img", base);
++	snprintf(lex_tbl, sizeof lex_tbl, "exec/%s/native.tbl", base);
++	char entpath[640]; snprintf(entpath, sizeof entpath, "exec/%s/entry", base);
++	FILE *ef = fopen(entpath, "r");
++	if (!ef || !fgets(lex_entry, sizeof lex_entry, ef) || !lex_entry[0]) {
++		if (ef) fclose(ef);
++		fprintf(stderr, "    sceAppMgrLoadExec: no prepared image at exec/%s/\n", base);
++		RET(0); return;
++	}
++	fclose(ef);
++	lex_entry[strcspn(lex_entry, " \t\r\n")] = 0;
++	char cmd[65536], *argv[64];
++	FILE *cf = fopen("/proc/self/cmdline", "rb");
++	size_t n = cf ? fread(cmd, 1, sizeof cmd - 1, cf) : 0;
++	if (cf) fclose(cf);
++	int argc = 0;
++	for (size_t i = 0; i < n && argc < 63; ) { argv[argc++] = cmd + i; i += strlen(cmd + i) + 1; }
++	argv[argc] = 0;
++	int slot = -1;
++	for (int i = 0; i < argc; i++) if (strstr(argv[i], "vita32")) { slot = i; break; }
++	if (slot < 0 || slot + 2 >= argc) { fprintf(stderr, "    sceAppMgrLoadExec: argv has no vita32 image\n"); RET(0); return; }
++	argv[slot + 1] = lex_img; argv[slot + 2] = lex_entry;
++	setenv("RECOMP_NATIVE_TABLE", lex_tbl, 1);
++	unsetenv("RECOMP_NATIVE_REEXEC");
++	fprintf(stderr, "    sceAppMgrLoadExec: %s entry %s\n", lex_img, lex_entry);
++	fflush(stderr);
++	execv("/proc/self/exe", argv);
++	perror("    sceAppMgrLoadExec");
++	RET(0);
++}
+ const HleEntry hle_apputil[] = {
++	{"sceAppMgrLoadExec", h_load_exec},
+ 	{"sceAppMgrAppParamGetString", h_app_param_string},
+ 	{"sceAppMgrReceiveSystemEvent", h_receive_system_event},
+ 	{"sceAppUtilSystemParamGetInt", h_system_param_int}, {"_sceAppMgrGetAppState", h_app_state}, {"sceSysmoduleIsLoaded", h_zero_ok},
+@@ -854,6 +906,7 @@ const HleEntry hle_apputil[] = {
  	{"SceCommonDialog_D1858A78", h_eula_dlg_result}, {"SceCommonDialog_BEBAEF25", h_eula_dlg_term}, {"SceCommonDialog_B55CF0E3", h_eula_dlg_term},
  	{"sceCommonDialogUpdate", h_zero},
  	{"sceAppMgrIsGameProgram", h_is_game},   /* 1: a game -- libfios2 picks its default file mode by it */
@@ -104,8 +336,34 @@ index 2d855c3..0b1ead6 100644
  	{"sceAppUtilSaveDataSlotGetParam", h_save_slot_param}, {"sceAppUtilSaveDataSlotSearch", h_save_slot_search}, {"sceAppUtilSaveDataSlotCreate", h_save_slot_create}, {"sceAppUtilSaveDataSlotDelete", h_save_slot_delete}, {"sceAppUtilSaveDataSlotSetParam", h_save_slot_set_param},
  	{"sceAppUtilSaveDataDataSave", h_save_data_save},
  	{"sceAppUtilSaveDataDataRemove", h_save_data_remove},
+diff --git c/runtime/core/hle.c w/runtime/core/hle.c
+index 48bdcc9..7fd60f9 100644
+--- c/runtime/core/hle.c
++++ w/runtime/core/hle.c
+@@ -9,7 +9,7 @@
+ #include "net.h"
+ 
+ static const HleEntry *const modules[] = {
+-	hle_kernel, hle_display, hle_ngs, hle_libc, hle_io, hle_sysmem, hle_apputil, hle_fios, hle_gpu, hle_video, hle_audiodec, hle_gesture, hle_jpeg, hle_camera, hle_audioin, hle_trophy,
++	hle_kernel, hle_display, hle_ngs, hle_libc, hle_io, hle_sysmem, hle_apputil, hle_fios, hle_gpu, hle_video, hle_audiodec, hle_gesture, hle_jpeg, hle_camera, hle_audioin, hle_sas, hle_trophy,
+ };
+ static const HleEntry *const online_modules[] = { hle_net, hle_np, hle_http, hle_ssl_local };   /* a game run online (net.h) */
+ /* offline: the network stack as a Vita with its Wi-Fi off has it (net.c: this machine alone; http.c: a request is never
+diff --git c/runtime/core/hle.h w/runtime/core/hle.h
+index 5092142..9698659 100644
+--- c/runtime/core/hle.h
++++ w/runtime/core/hle.h
+@@ -8,7 +8,7 @@ typedef struct { const char *name; HleFn fn; } HleEntry;   /* a subsystem's tabl
+ uint64_t guest_time_us(void);   /* display.c: the time the game sees (RECOMP_CLOCK=fixed: deterministic) */
+ int guest_clock_fixed(void);
+ void guest_time_slept(uint32_t us);   /* display.c: a thread slept this long (the fixed clock advances by it) */
+-extern const HleEntry hle_kernel[], hle_display[], hle_ngs[], hle_libc[], hle_io[], hle_sysmem[], hle_apputil[], hle_fios[], hle_gpu[], hle_video[], hle_audiodec[], hle_gesture[], hle_jpeg[], hle_camera[], hle_audioin[], hle_trophy[], hle_net[], hle_np[], hle_np_offline[], hle_http[], hle_ssl_local[];
++extern const HleEntry hle_kernel[], hle_display[], hle_ngs[], hle_libc[], hle_io[], hle_sysmem[], hle_apputil[], hle_fios[], hle_gpu[], hle_video[], hle_audiodec[], hle_gesture[], hle_jpeg[], hle_camera[], hle_audioin[], hle_sas[], hle_trophy[], hle_net[], hle_np[], hle_np_offline[], hle_http[], hle_ssl_local[];
+ 
+ /* a system call's arguments: r0-r3, then the stack (the 5th is STK(0)); the result in r0 */
+ #define A0 c->r[0]
 diff --git c/runtime/core/kernel.c w/runtime/core/kernel.c
-index 3c64695..1ea1f76 100644
+index 3c64695..eaa39b7 100644
 --- c/runtime/core/kernel.c
 +++ w/runtime/core/kernel.c
 @@ -1990,6 +1990,12 @@ static void h_tls_addr(Cpu *c) {   /* the guest thread's, not the host thread's:
@@ -141,7 +399,72 @@ index 3c64695..1ea1f76 100644
  	RET(0);
  }
  static void h_is_game_budget(Cpu *c) { RET(1); }   /* a game, not a system application */
-@@ -2042,7 +2053,7 @@ const HleEntry hle_kernel[] = {
+@@ -2013,7 +2024,64 @@ static void h_stdout(Cpu *c) { h_std_stream(c, 1); }
+ static void h_stderr(Cpu *c) { h_std_stream(c, 2); }
+ 
+ static void h_random_number(Cpu *c) { if (!A0) { RET(0x80020001u); return; } plat_random(G(A0), A1); RET(0); }   /* sceKernelGetRandomNumber(buf, size): libssl seeds its RNG with it */
++#ifdef RECOMP_NATIVE
++/* Modules the game loads itself (direct mode: native_arm32.c places a prepared .nmod beside the console's file).
++ * sceKernelLoadStartModule(path, args, argp, flags, option, *status) -> uid; module_start(args, argp) runs on the
++ * caller's thread. Its result 1 (NO_RESIDENT) unloads the module again, 2 (FAILED) too, with an error. */
++uint32_t native_module_load(const char *host_path, uint32_t *start);
++int native_module_entries(uint32_t uid, uint32_t *start, uint32_t *stop);
++int native_module_unload(uint32_t uid);
++const char *host_path_str(const char *p, char *buf, size_t n);
++#define E_MODULE_NOT_FOUND 0x8002d01cu   /* SCE_KERNEL_ERROR_MODULEMGR_NO_MOD (not found / not loadable) */
++#define E_MODULE_UNKNOWN 0x8002d011u     /* SCE_KERNEL_ERROR_UNKNOWN_MODULE */
++#define E_MODULE_START_FAILED 0x8002d019u
++static uint32_t module_load(Cpu *c, uint32_t path_p, uint32_t *start) {
++	if (path_p < 0x10000u) return 0;
++	char hp[1024]; host_path_str((const char *)G(path_p), hp, sizeof hp);
++	return native_module_load(hp, start);
++}
++static uint32_t module_start_run(Cpu *c, uint32_t uid, uint32_t start, uint32_t args, uint32_t argp, uint32_t status_p) {
++	uint32_t r = start ? guest_call(c, start, args, argp) : 0;
++	if (status_p >= 0x10000u) WR32(status_p, r);
++	if (r == 1 || r == 2) {
++		fprintf(stderr, "    module %#x: module_start returned %u -- unloaded\n", uid, r);
++		native_module_unload(uid);
++		return r == 2 ? E_MODULE_START_FAILED : uid;
++	}
++	return uid;
++}
++static void h_load_start_module(Cpu *c) {
++	uint32_t path = A0, args = A1, argp = A2, status = STK(1), start = 0;
++	uint32_t uid = module_load(c, path, &start);
++	if (!uid) { RET(E_MODULE_NOT_FOUND); return; }
++	RET(module_start_run(c, uid, start, args, argp, status));
++}
++static void h_load_module(Cpu *c) {   /* (path, flags, option) */
++	uint32_t start; uint32_t uid = module_load(c, A0, &start);
++	RET(uid ? uid : E_MODULE_NOT_FOUND);
++}
++static void h_start_module(Cpu *c) {   /* (uid, args, argp, flags, option, *status) */
++	uint32_t uid = A0, args = A1, argp = A2, status = STK(1), start, stop;
++	if (!native_module_entries(uid, &start, &stop)) { RET(E_MODULE_UNKNOWN); return; }
++	RET(module_start_run(c, uid, start, args, argp, status) == E_MODULE_START_FAILED ? E_MODULE_START_FAILED : 0);
++}
++static void module_stop_run(Cpu *c, int unload) {   /* (uid, args, argp, flags, option, *status) */
++	uint32_t uid = A0, args = A1, argp = A2, status = STK(1), start, stop;
++	if (!native_module_entries(uid, &start, &stop)) { RET(E_MODULE_UNKNOWN); return; }
++	uint32_t r = stop ? guest_call(c, stop, args, argp) : 0;
++	if (status >= 0x10000u) WR32(status, r);
++	if (unload) native_module_unload(uid);
++	RET(0);
++}
++static void h_stop_unload_module(Cpu *c) { module_stop_run(c, 1); }
++static void h_stop_module(Cpu *c) { module_stop_run(c, 0); }
++static void h_unload_module(Cpu *c) { RET(native_module_unload(A0) ? 0 : E_MODULE_UNKNOWN); }   /* (uid, flags, option) */
++#endif
+ const HleEntry hle_kernel[] = {
++#ifdef RECOMP_NATIVE
++	{"sceKernelLoadStartModule", h_load_start_module}, {"sceKernelLoadModule", h_load_module}, {"sceKernelStartModule", h_start_module},
++	{"sceKernelStopUnloadModule", h_stop_unload_module}, {"sceKernelStopModule", h_stop_module}, {"sceKernelUnloadModule", h_unload_module},
++#endif
+ 	{"sceKernelGetRandomNumber", h_random_number},
+ 	{"sceKernelCreateTimer", h_create_timer}, {"sceKernelDeleteTimer", h_delete_timer}, {"sceKernelOpenTimer", h_open_timer}, {"sceKernelCloseTimer", h_close_timer},
+ 	{"sceKernelStartTimer", h_start_timer}, {"sceKernelStopTimer", h_stop_timer},
+@@ -2042,7 +2110,7 @@ const HleEntry hle_kernel[] = {
  	{"sceKernelChangeThreadCpuAffinityMask", h_change_affinity}, {"sceKernelChangeThreadVfpException", h_zero_ok},
  	{"sceKernelRegisterThreadEventHandler", h_register_thread_event}, {"sceKernelUnregisterThreadEventHandler", h_unregister_thread_event},
  	{"sceKernelExitProcess", h_exit_process}, {"sceKernelCallModuleExit", h_exit_process}, {"sceKernelCallAbortHandler", h_abort_handler},
@@ -151,10 +474,84 @@ index 3c64695..1ea1f76 100644
  	{"sceKernelGetStdin", h_stdin}, {"sceKernelGetStdout", h_stdout}, {"sceKernelGetStderr", h_stderr},
  	{"sceKernelCreateSema", h_create_sema}, {"sceKernelCreateSema_16XX", h_create_sema},
 diff --git c/runtime/core/main.c w/runtime/core/main.c
-index 07b1817..01cfed3 100644
+index 07b1817..ef5b5f8 100644
 --- c/runtime/core/main.c
 +++ w/runtime/core/main.c
-@@ -590,7 +590,7 @@ void recomp_unimplemented(Cpu *c, uint32_t addr) {
+@@ -197,9 +197,29 @@ static const char *import_name_any(uint32_t a) {
+ }
+ static struct { uint32_t addr; char name[60]; } *exports;   /* every loaded module's (images' EXPT records) */
+ static uint32_t nexports;
++static pthread_mutex_t exports_lock = PTHREAD_MUTEX_INITIALIZER;   /* modules loaded later (sceKernelLoadStartModule) change the list */
+ static uint32_t export_addr(const char *name) {
+-	for (uint32_t i = 0; i < nexports; i++) if (!strcmp(exports[i].name, name)) return exports[i].addr;
+-	return 0;
++	uint32_t a = 0;
++	pthread_mutex_lock(&exports_lock);
++	for (uint32_t i = 0; i < nexports; i++) if (!strcmp(exports[i].name, name)) { a = exports[i].addr; break; }
++	pthread_mutex_unlock(&exports_lock);
++	return a;
++}
++/* a module loaded at run time (native_arm32.c): its exports join the list, and leave it when it is unloaded */
++void module_exports_add(uint32_t addr, const char *name) {
++	pthread_mutex_lock(&exports_lock);
++	exports = realloc(exports, (nexports + 1) * sizeof *exports);   /* in front: the latest module's export wins, as when the kernel binds a newly loaded library */
++	memmove(exports + 1, exports, nexports * sizeof *exports);
++	exports[0].addr = addr; snprintf(exports[0].name, sizeof exports[0].name, "%s", name);
++	nexports++;
++	pthread_mutex_unlock(&exports_lock);
++}
++void module_exports_remove(uint32_t lo, uint32_t hi) {
++	pthread_mutex_lock(&exports_lock);
++	uint32_t k = 0;
++	for (uint32_t i = 0; i < nexports; i++) if (exports[i].addr < lo || exports[i].addr >= hi) exports[k++] = exports[i];
++	nexports = k;
++	pthread_mutex_unlock(&exports_lock);
+ }
+ uint32_t module_export_addr(const char *name) { return export_addr(name); }   /* a loaded module's export by name (0: none) */
+ /* GXM is Sony's own code (MODULES="... libgxm_es4 libgpu_es4"): every GXM call of the game goes to
+@@ -288,6 +308,27 @@ static unsigned name_flags(const char *n) {
+ 	if (!strncmp(n, "sceGxm", 6)) f |= RF_GXM;
+ 	return f;
+ }
++/* what an import's name goes to: the host's function, or (*t) a module's export (with the GXM boundary's observer) */
++static HleFn resolve_name(const char *name, uint32_t *t) {
++	HleFn fn = hle_find(name);
++	*t = fn && host_preferred(name) ? 0 : export_addr(name);
++	if (*t) fn = gxm_boundary(name) ? gxm_observer(name) : 0;   /* a module's export: the host adds only the GXM boundary's observers */
++	return fn;
++}
++/* after a module was loaded or unloaded at run time: every import resolved so far is resolved again, in its slot -- one
++ * the new module exports goes there now, one the old module exported no longer (and a stub address the next module
++ * reuses gets that module's import). Only what changed is written. */
++void hle_refresh_resolved(void) {
++	for (int h = 0; h < RESOLVE_SLOTS; h++) {
++		if (!__atomic_load_n(&resolved[h].known, __ATOMIC_ACQUIRE)) continue;
++		const char *name = import_name_any(resolved[h].addr);
++		if (!name) continue;   /* (no stub there any more: nothing calls it) */
++		uint32_t t; HleFn fn = resolve_name(name, &t);
++		if (fn == resolved[h].fn && t == resolved[h].target && (name == resolved[h].name || !strcmp(name, resolved[h].name))) continue;
++		resolved[h].fn = fn; resolved[h].target = t; resolved[h].flags = name_flags(name); resolved[h].name = name;
++		__atomic_thread_fence(__ATOMIC_RELEASE);
++	}
++}
+ /* an import: the host's implementation, or (*target) a loaded module's export -- which with a host
+  * function as well (the GXM boundary's observers) runs after it; *flags: its name's RF_ bits */
+ static HleFn hle_resolve(uint32_t addr, const char *name, uint32_t *target, unsigned *flags, Resolved **slot) {
+@@ -296,10 +337,9 @@ static HleFn hle_resolve(uint32_t addr, const char *name, uint32_t *target, unsi
+ 	for (uint32_t k = 0; k < RESOLVE_SLOTS; k++, h = (h + 1) & (RESOLVE_SLOTS - 1)) {
+ 		if (__atomic_load_n(&resolved[h].known, __ATOMIC_ACQUIRE) && resolved[h].addr == addr) { *target = resolved[h].target; *flags = resolved[h].flags; if (resolved[h].name == name) *slot = &resolved[h]; return resolved[h].fn; }   /* acquire: pairs with the release below, so addr/fn/target are seen filled */
+ 		if (!resolved[h].known) {   /* benign race: two threads may both resolve the same import */
+-			HleFn fn = hle_find(name);
+-			uint32_t t = fn && host_preferred(name) ? 0 : export_addr(name);
+-			if (t) fn = gxm_boundary(name) ? gxm_observer(name) : 0;   /* a module's export: the host adds only the GXM boundary's observers */
+-			else if (!fn && !strncmp(name, "sceGxm", 6)) {   /* no libgxm loaded: the game's GXM calls have nowhere to go */
++			uint32_t t;
++			HleFn fn = resolve_name(name, &t);
++			if (!t && !fn && !strncmp(name, "sceGxm", 6)) {   /* no libgxm loaded: the game's GXM calls have nowhere to go */
+ 				static int said; if (!said) { said = 1; fprintf(stderr, "%s: GXM is Sony's code -- add libgxm_es4 libgpu_es4 to the game's MODULES (packs/<title>/pack.toml)\n", name); }
+ 			}
+ 			resolved[h].addr = addr; resolved[h].fn = fn; resolved[h].target = t; resolved[h].flags = name_flags(name); resolved[h].name = name;
+@@ -590,7 +630,7 @@ void recomp_unimplemented(Cpu *c, uint32_t addr) {
   * function's code, finds the instruction -- the first time each place does it, with the frame and the thread. */
  #ifndef _WIN32
  #include <dlfcn.h>
@@ -163,7 +560,7 @@ index 07b1817..01cfed3 100644
  #include <stdatomic.h>
  /* (where the compiler kept a helper out of line -- NANCHK, FZF, RSQRTS_F32 -- the recompiled function is a frame or two
   * further up: frame pointers are always kept on arm64 Apple and Linux) */
-@@ -678,6 +678,9 @@ static void load_image(const char *path) {
+@@ -678,6 +718,9 @@ static void load_image(const char *path) {
  	for (uint32_t i = 0; i < n; i++) {
  		uint32_t h[3];
  		if (fread(h, 4, 3, f) != 3) { fprintf(stderr, "%s: truncated\n", path); exit(1); }
@@ -173,7 +570,7 @@ index 07b1817..01cfed3 100644
  		if (h[2] && fread(G(h[0]), 1, h[1], f) != h[1]) { fprintf(stderr, "%s: truncated\n", path); exit(1); }
  		fprintf(stderr, "loaded %#010x %#9x%s\n", h[0], h[1], h[2] ? "" : " (zero)");
  		if (nseg < 64) { seg_lo[nseg] = h[0]; seg_hi[nseg] = h[0] + h[1]; nseg++; }
-@@ -901,13 +904,21 @@ int main(int argc, char **argv) {
+@@ -901,13 +944,21 @@ int main(int argc, char **argv) {
  	if (argc > 3) budget = strtoull(argv[3], 0, 0);
  	if (getenv("RECOMP_LOG")) nlog = strtoull(getenv("RECOMP_LOG"), 0, 0);
  	if (getenv("RECOMP_LOG_FROM")) log_from = strtoull(getenv("RECOMP_LOG_FROM"), 0, 0);   /* and every call from #n on */
@@ -1038,10 +1435,76 @@ index 5c762ff..b250f08 100644
  	if (ps < 4096 || (ps & (ps - 1)) || ((uintptr_t)recomp_mem & (uintptr_t)(ps - 1))) return;
  	shift = __builtin_ctzll((unsigned long long)ps);
 diff --git c/runtime/gfx/gxm_sony.c w/runtime/gfx/gxm_sony.c
-index ec2c905..592ec18 100644
+index ec2c905..4fa2be2 100644
 --- c/runtime/gfx/gxm_sony.c
 +++ w/runtime/gfx/gxm_sony.c
-@@ -632,7 +632,13 @@ static int finish_check(const char *when) {   /* its four words: logged, the sho
+@@ -334,7 +334,7 @@ static int8_t clamp8(int v) { return (int8_t)(v < -128 ? -128 : v > 127 ? 127 :
+  * Uncharted's main thread, 2026-11-01) */
+ static int env_flag(const char *name, int *v) { if (*v < 0) *v = getenv(name) != 0; return *v; }
+ static int ts_after;   /* (RECOMP_GXM_TWOSIDED_LOG: the stencil tests after a logged draw) */
+-static void draw(uint32_t cx, const uint32_t *stream, uint32_t prim, uint32_t index_format, uint32_t indices, uint32_t count) {
++static void draw(uint32_t cx, const uint32_t *stream, uint32_t prim, uint32_t index_format, uint32_t indices, uint32_t count, uint32_t instance) {
+ 	GfxDraw d;
+ 	memset(&d, 0, sizeof d);
+ 	uint32_t pv = RD32(cx + CX_PVSTATE), pf = RD32(cx + CX_PFSTATE);
+@@ -345,7 +345,8 @@ static void draw(uint32_t cx, const uint32_t *stream, uint32_t prim, uint32_t in
+ 	d.nattr = (int)RD32(vp + 0x5c); if (d.nattr > 16) d.nattr = 16;
+ 	memcpy(d.attr, G(RD32(vp + 0x58)), 8 * d.nattr);
+ 	d.nstream = (int)RD32(vp + 0x64); if (d.nstream > 16) d.nstream = 16;
+-	for (int i = 0; i < d.nstream; i++) d.stride[i] = RD16(RD32(vp + 0x60) + 4 * i);
++	uint16_t isrc[16] = {0}; uint32_t stbl = d.nstream ? RD32(vp + 0x60) : 0;
++	for (int i = 0; i < d.nstream; i++) { d.stride[i] = RD16(stbl + 4 * i); isrc[i] = (uint16_t)RD16(stbl + 4 * i + 2); }
+ 	memcpy(d.stream, stream, sizeof d.stream);
+ 	/* fragment program: GXP +0, the blend info copy at [+0x68] (0: no blending) */
+ 	d.fprog = RD32(fp);
+@@ -442,6 +443,18 @@ static void draw(uint32_t cx, const uint32_t *stream, uint32_t prim, uint32_t in
+ 		static int stub = -1; if (stub < 0) { const char *e = getenv("RECOMP_VIS_SET"); stub = !(e && (!strcmp(e, "gpu") || !strcmp(e, "real"))); }
+ 		if (vis[i].set && stub) gfx_vis_write(vis[i].buf + 4u * vis[i].index, 1);
+ 		else { d.vis_addr = vis[i].buf + 4u * vis[i].index; d.vis_set = (uint8_t)vis[i].set; } } }
++	/* SceGxmIndexSource sits in the u16 after the stride (0/1 vertex index, 2/3 instance index). Phyre's
++	 * sprites keep one 3x4 matrix in a second stream and share it across a quad; fetching that stream with
++	 * the vertex index gives each corner a different matrix, and the quad shears into a ribbon (Final
++	 * Fantasy X-2's launcher logo). Collapse an instance stream to this instance's one record. Stride 0 is
++	 * already "every vertex reads the one record" in both fetch paths, so the shader is unchanged.
++	 * sceGxmDraw is instance 0; sceGxmDrawInstanced calls once per instance. Done after check_draw, which
++	 * reports a stride of 0. */
++	for (int i = 0; i < d.nstream; i++) if (isrc[i] == 2 || isrc[i] == 3) {
++		static int told; if (!told) { told = 1; fprintf(stderr, "    gxm: stream %d indexed by instance %u (source %u, stride %u)\n", i, instance, isrc[i], d.stride[i]); }
++		d.stream[i] += instance * d.stride[i];
++		d.stride[i] = 0;
++	}
+ 	/* two-sided (+0x1c4 bit 11): back faces take the back ISP word +0x1d0 and
+ 	 * stencil word +0x1d8, laid out as the front's. A renderer has one state a draw, so the draw is settled here: with one
+ 	 * side culled it takes the other side's state, and with both sides drawn and the states different it goes out as two
+@@ -492,11 +505,15 @@ static void streams_of(uint32_t cx, uint32_t *s) { for (int i = 0; i < 16; i++)
+ 
+ static void o_draw(Cpu *c) {   /* sceGxmDraw(context, primitive, index format, indices, count) */
+ 	uint32_t s[16]; streams_of(A0, s);
+-	draw(A0, s, A1, A2, A3, STK(0));
++	draw(A0, s, A1, A2, A3, STK(0), 0);
+ }
+-static void o_draw_instanced(Cpu *c) {   /* (context, primitive, index format, indices, count, index wrap): one instance, as gxm.c */
++static void o_draw_instanced(Cpu *c) {   /* (context, primitive, index format, indices, indexCount, indexWrap) */
+ 	uint32_t s[16]; streams_of(A0, s);
+-	draw(A0, s, A1, A2, A3, STK(0));
++	uint32_t count = STK(0), wrap = STK(1);
++	/* indexWrap is one instance's index count; the instance count is indexCount / indexWrap (Vita3K).
++	 * A wrap of 0, or a wrap past the count, stays one draw of the whole list. */
++	if (!wrap || wrap > count) { draw(A0, s, A1, A2, A3, count, 0); return; }
++	for (uint32_t i = 0, n = count / wrap; i < n; i++) draw(A0, s, A1, A2, A3, wrap, i);
+ }
+ /* sceGxmDrawPrecomputed(context, draw): the draw keeps its parameters only as the six VDM words at
+  * +0x14 and its streams patched into its PDS fetch instance ([+4]) through the vertex program's
+@@ -513,7 +530,7 @@ static void o_draw_precomputed(Cpu *c) {
+ 	/* the draw's own vertex program stands in for the context's when no precomputed vertex state says otherwise */
+ 	uint32_t saved = RD32(A0 + CX_VPROG);
+ 	if (!RD32(A0 + CX_PVSTATE)) WR32(A0 + CX_VPROG, vp);
+-	draw(A0, s, w0 & 0x1c000000u, RD32(pd + 0x1c) & 0x01000000u, RD32(pd + 0x18) & ~1u, w0 & 0x3fffff);
++	draw(A0, s, w0 & 0x1c000000u, RD32(pd + 0x1c) & 0x01000000u, RD32(pd + 0x18) & ~1u, w0 & 0x3fffff, 0);
+ 	WR32(A0 + CX_VPROG, saved);
+ }
+ 
+@@ -632,7 +649,13 @@ static int finish_check(const char *when) {   /* its four words: logged, the sho
  	return short_of != 0;
  }
  static void o_finish(Cpu *c) {
@@ -1637,10 +2100,10 @@ index 0000000..e9e4c73
 +#endif
 diff --git c/runtime/platform/native_arm32.c w/runtime/platform/native_arm32.c
 new file mode 100644
-index 0000000..136ab93
+index 0000000..733ccbc
 --- /dev/null
 +++ w/runtime/platform/native_arm32.c
-@@ -0,0 +1,334 @@
+@@ -0,0 +1,504 @@
 +/* Direct mode (RECOMP_NATIVE, a 32-bit ARM host): the game's and its modules' ARM code runs as it is, on the CPU, instead
 + * of recompiled C. The runtime is the same; this file stands in for what recomp.py generates (recomp_lookup,
 + * recomp_import_name, recomp_is_arm) and bridges the two worlds:
@@ -1707,14 +2170,53 @@ index 0000000..136ab93
 +	fprintf(stderr, "native: %s: %d import stubs, %d ARM functions, %d code ranges\n", path, nstubs, narm, ncode);
 +}
 +
-+const char *recomp_import_name(uint32_t a) {
-+	int lo = 0, hi = nstubs - 1;
-+	while (lo <= hi) { int m = (lo + hi) / 2; if (stubs[m].addr == a) return stubs[m].name; if (stubs[m].addr < a) lo = m + 1; else hi = m - 1; }
++/* ---- modules loaded at run time (sceKernelLoadStartModule, native_module_load below): .nmod files (native32/mkplugin.py)
++ * placed in DYN_LO..DYN_HI, inside the images' mapping. Their stubs, code range and ARM functions are looked up here
++ * besides the table's; the list changes only under dyn_lock (readers take it shared, and only for addresses in the range) */
++enum { DYN_LO = 0x98000000u, DYN_HI = 0xa0000000u, DYN_MAX = 32 };
++typedef struct {
++	uint32_t uid, base, span, code_hi, start, stop;
++	Stub *stubs; int nstubs; uint32_t *arm; int narm;
++	char name[32], path[256];
++} DynMod;
++static DynMod dyn[DYN_MAX];
++static pthread_rwlock_t dyn_lock = PTHREAD_RWLOCK_INITIALIZER;
++static int ndyn_used;
++static DynMod *dyn_at(uint32_t a) {   /* (dyn_lock held) */
++	for (int i = 0; i < DYN_MAX; i++) if (dyn[i].uid && a >= dyn[i].base && a < dyn[i].base + dyn[i].span) return &dyn[i];
 +	return 0;
 +}
-+int recomp_is_arm(uint32_t a) { return bsearch(&a, arm_fns, narm, sizeof *arm_fns, cmp_u32) != 0; }
++static const char *stub_find(const Stub *s, int n, uint32_t a) {
++	int lo = 0, hi = n - 1;
++	while (lo <= hi) { int m = (lo + hi) / 2; if (s[m].addr == a) return s[m].name; if (s[m].addr < a) lo = m + 1; else hi = m - 1; }
++	return 0;
++}
++
++const char *recomp_import_name(uint32_t a) {
++	const char *n = stub_find(stubs, nstubs, a);
++	if (n || a < DYN_LO || a >= DYN_HI || !__atomic_load_n(&ndyn_used, __ATOMIC_RELAXED)) return n;
++	pthread_rwlock_rdlock(&dyn_lock);
++	DynMod *d = dyn_at(a); if (d) n = stub_find(d->stubs, d->nstubs, a);
++	pthread_rwlock_unlock(&dyn_lock);
++	return n;
++}
++int recomp_is_arm(uint32_t a) {
++	if (bsearch(&a, arm_fns, narm, sizeof *arm_fns, cmp_u32)) return 1;
++	if (a < DYN_LO || a >= DYN_HI) return 0;
++	pthread_rwlock_rdlock(&dyn_lock);
++	DynMod *d = dyn_at(a); int r = d && bsearch(&a, d->arm, d->narm, sizeof *d->arm, cmp_u32);   /* (else Thumb, as SNC's code mostly is) */
++	pthread_rwlock_unlock(&dyn_lock);
++	return r;
++}
 +int plat_readable(const void *p);
-+static int in_code(uint32_t a) { for (int i = 0; i < ncode; i++) if (a >= code_lo[i] && a < code_hi[i]) return 1; return 0; }
++static int in_code(uint32_t a) {
++	for (int i = 0; i < ncode; i++) if (a >= code_lo[i] && a < code_hi[i]) return 1;
++	if (a < DYN_LO || a >= DYN_HI) return 0;
++	pthread_rwlock_rdlock(&dyn_lock);
++	DynMod *d = dyn_at(a); int r = d && a < d->code_hi;
++	pthread_rwlock_unlock(&dyn_lock);
++	return r;
++}
 +
 +/* a crash report's words for an address: which image's code (and the import stub it is, if one) or the host's */
 +int native_describe_pc(uint32_t pc, char *buf, int n) {
@@ -1973,6 +2475,137 @@ index 0000000..136ab93
 +	}
 +	for (int i = 0; i < ncode; i++) __builtin___clear_cache((char *)(uintptr_t)code_lo[i], (char *)(uintptr_t)code_hi[i]);
 +	fprintf(stderr, "native: %d import stubs patched into the runtime\n", nstubs);
++}
++/* ---- sceKernelLoadStartModule in direct mode: a module the game loads itself (Final Fantasy X-2's magic_NNNN.suprx).
++ * The console's file is encrypted; beside it lies <file>.nmod (native32/mkplugin.py: segments, relocations, stubs,
++ * exports). It goes to the first free stretch of DYN_LO..DYN_HI; its absolute relocations are set for that address,
++ * its stubs jump into the runtime, its exports join the list (main.c) and every import resolved so far is resolved
++ * again. -> the module's DynMod (its uid set), 0 if there is no such file or no room. */
++void module_exports_add(uint32_t addr, const char *name);
++void module_exports_remove(uint32_t lo, uint32_t hi);
++void hle_refresh_resolved(void);
++static uint32_t dyn_next_uid = 0x40100001u;
++static int read_all(FILE *f, void *p, size_t n) { return fread(p, 1, n, f) == n; }
++static uint32_t dyn_place(uint32_t span) {   /* (dyn_lock held) the lowest free address, 64 KiB aligned */
++	uint32_t a = DYN_LO;
++	for (;;) {
++		int moved = 0;
++		for (int i = 0; i < DYN_MAX; i++)
++			if (dyn[i].uid && a < dyn[i].base + dyn[i].span && dyn[i].base < a + span) { a = (dyn[i].base + dyn[i].span + 0xffff) & ~0xffffu; moved = 1; }
++		if (!moved) break;
++	}
++	return a + span <= DYN_HI && a + span > a ? a : 0;
++}
++static void set_thumb_imm16(uint16_t *hw, uint32_t v) {
++	hw[0] = (hw[0] & ~0x040fu) | (v >> 12 & 0xf) | (v >> 11 & 1) << 10;
++	hw[1] = (hw[1] & ~0x70ffu) | (v >> 8 & 7) << 12 | (v & 0xff);
++}
++uint32_t native_module_load(const char *host_path, uint32_t *start) {
++	char np[1100]; snprintf(np, sizeof np, "%s.nmod", host_path);
++	FILE *f = fopen(np, "rb");
++	if (!f) { fprintf(stderr, "native: %s: no prepared module (native32/mkplugin.py)\n", np); return 0; }
++	uint32_t h[11]; char name[32];
++	if (!read_all(f, h, 44) || memcmp(h, "NMOD", 4) || h[1] != 1 || !read_all(f, name, 32)) { fprintf(stderr, "native: %s: not a module file\n", np); fclose(f); return 0; }
++	name[31] = 0;
++	uint32_t span = h[2], code = h[3], nseg = h[4], nfix = h[5], nimp = h[6], nexp = h[7], narm_ = h[8];
++	pthread_rwlock_wrlock(&dyn_lock);
++	int slot = -1; for (int i = 0; i < DYN_MAX; i++) if (!dyn[i].uid) { slot = i; break; }
++	uint32_t base = slot < 0 ? 0 : dyn_place(span);
++	if (!base) { pthread_rwlock_unlock(&dyn_lock); fprintf(stderr, "native: %s: no room (%#x bytes)\n", np, span); fclose(f); return 0; }
++	DynMod *d = &dyn[slot];
++	memset(d, 0, sizeof *d);
++	d->base = base; d->span = span; d->uid = 0xffffffffu;   /* (claimed, not yet visible: nothing lies in it to look up) */
++	pthread_rwlock_unlock(&dyn_lock);
++	uint8_t *mem = (uint8_t *)(uintptr_t)base;
++	memset(mem, 0, span);
++	int ok = 1;
++	for (uint32_t i = 0; ok && i < nseg; i++) {
++		uint32_t s[3];
++		ok = read_all(f, s, 12) && s[0] + s[2] <= span && s[1] <= s[2] && read_all(f, mem + s[0], s[1]);
++	}
++	for (uint32_t i = 0; ok && i < nfix; i++) {
++		uint32_t x[3]; if (!(ok = read_all(f, x, 12) && x[0] + 4 <= span)) break;
++		uint32_t v = base + x[2]; uint8_t *p = mem + x[0];
++		if (x[1] == 2) memcpy(p, &v, 4);
++		else if (x[1] == 0x2b || x[1] == 0x2c) {
++			uint32_t w, hv = x[1] == 0x2b ? v & 0xffff : v >> 16; memcpy(&w, p, 4);
++			w = (w & 0xfff0f000u) | (hv >> 12) << 16 | (hv & 0xfff); memcpy(p, &w, 4);
++		} else if (x[1] == 0x2f || x[1] == 0x30) {
++			uint16_t hw[2]; memcpy(hw, p, 4); set_thumb_imm16(hw, x[1] == 0x2f ? v & 0xffff : v >> 16); memcpy(p, hw, 4);
++		} else ok = 0;
++	}
++	Stub *st = calloc(nimp + 1, sizeof *st);
++	for (uint32_t i = 0; ok && i < nimp; i++) {
++		struct { uint32_t off; char name[60]; } r;
++		if (!(ok = read_all(f, &r, 64) && r.off + 16 <= code)) break;
++		r.name[59] = 0; st[i] = (Stub){base + r.off, strdup(r.name)};
++	}
++	struct { uint32_t off; char name[60]; } *ex = calloc(nexp + 1, 64);
++	ok = ok && read_all(f, ex, 64 * nexp);
++	uint32_t *arm = calloc(narm_ + 1, 4);
++	ok = ok && read_all(f, arm, 4 * narm_);
++	fclose(f);
++	if (!ok) {
++		fprintf(stderr, "native: %s: truncated or unknown relocation\n", np);
++		for (uint32_t i = 0; i < nimp; i++) free((void *)st[i].name);
++		free(st); free(ex); free(arm);
++		pthread_rwlock_wrlock(&dyn_lock); d->uid = 0; pthread_rwlock_unlock(&dyn_lock);
++		return 0;
++	}
++	qsort(st, nimp, sizeof *st, cmp_stub);
++	for (uint32_t i = 0; i < narm_; i++) arm[i] += base;
++	qsort(arm, narm_, 4, cmp_u32);
++	for (uint32_t i = 0; i < nimp; i++) {   /* each import stub: into the runtime, as native_patch_stubs does */
++		uint32_t *s = (uint32_t *)(uintptr_t)st[i].addr;
++		s[0] = 0xe59fc000u; s[1] = 0xe59ff000u; s[2] = st[i].addr; s[3] = (uint32_t)(uintptr_t)native_import_entry;
++	}
++	__builtin___clear_cache((char *)mem, (char *)mem + code);
++	pthread_rwlock_wrlock(&dyn_lock);
++	d->stubs = st; d->nstubs = nimp; d->arm = arm; d->narm = narm_; d->code_hi = base + code;
++	d->start = h[9] == 0xffffffffu ? 0 : base + h[9]; d->stop = h[10] == 0xffffffffu ? 0 : base + h[10];
++	snprintf(d->name, sizeof d->name, "%s", name); snprintf(d->path, sizeof d->path, "%s", host_path);
++	d->uid = dyn_next_uid; dyn_next_uid += 2;
++	__atomic_add_fetch(&ndyn_used, 1, __ATOMIC_RELAXED);
++	pthread_rwlock_unlock(&dyn_lock);
++	for (uint32_t i = 0; i < nexp; i++) { ex[i].name[59] = 0; module_exports_add(base + ex[i].off, ex[i].name); }
++	free(ex);
++	hle_refresh_resolved();
++	fprintf(stderr, "native: module %s (%s) at %#x-%#x, uid %#x: %u relocations, %u stubs, %u exports, start %#x\n",
++	        name, host_path, base, base + span, d->uid, nfix, nimp, nexp, d->start);
++	*start = d->start;
++	return d->uid;
++}
++/* -> the module's module_start and module_stop (0: none); 0 if uid is no module loaded at run time */
++int native_module_entries(uint32_t uid, uint32_t *start, uint32_t *stop) {
++	pthread_rwlock_rdlock(&dyn_lock);
++	int found = 0;
++	for (int i = 0; i < DYN_MAX; i++) if (uid != 0xffffffffu && dyn[i].uid == uid) { *start = dyn[i].start; *stop = dyn[i].stop; found = 1; }
++	pthread_rwlock_unlock(&dyn_lock);
++	return found;
++}
++/* the module leaves: its exports, its stubs and code range; its memory is given back (zero when used again) */
++int native_module_unload(uint32_t uid) {
++	pthread_rwlock_wrlock(&dyn_lock);
++	DynMod *d = 0; for (int i = 0; i < DYN_MAX; i++) if (dyn[i].uid == uid) d = &dyn[i];
++	if (!d) { pthread_rwlock_unlock(&dyn_lock); return 0; }
++	DynMod old = *d; d->uid = 0;
++	__atomic_sub_fetch(&ndyn_used, 1, __ATOMIC_RELAXED);
++	pthread_rwlock_unlock(&dyn_lock);
++	module_exports_remove(old.base, old.base + old.span);
++	hle_refresh_resolved();
++	madvise((void *)(uintptr_t)old.base, (old.span + 0xfff) & ~0xfffu, MADV_DONTNEED);
++	for (int i = 0; i < old.nstubs; i++) free((void *)old.stubs[i].name);
++	free(old.stubs); free(old.arm);   /* (a reader holds no pointer into them past dyn_lock) */
++	fprintf(stderr, "native: module %s (uid %#x) unloaded\n", old.name, uid);
++	return 1;
++}
++/* sceKernelGetModuleInfo & co. could ask: the module at an address (0: none) */
++uint32_t native_module_at(uint32_t a, uint32_t *base, uint32_t *span) {
++	pthread_rwlock_rdlock(&dyn_lock);
++	DynMod *d = dyn_at(a); uint32_t uid = d && d->uid != 0xffffffffu ? d->uid : 0;
++	if (uid) { *base = d->base; *span = d->span; }
++	pthread_rwlock_unlock(&dyn_lock);
++	return uid;
 +}
 +#endif
 diff --git c/runtime/platform/platform_posix.c w/runtime/platform/platform_posix.c
