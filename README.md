@@ -248,7 +248,7 @@ aufs Tablet, Startskript. Komprimierte FSELFs gehen über `fself2elf`, verschieb
 | Pingo (GRZB00003) | läuft auf Anhieb, 19–29 fps (CPU-gebunden) |
 | Left Seat (SKYH00001) | stürzt in libgxm ab: braucht `sceSharedFb*`, fehlt in Nativ (libpgf + sa0-Schriften laufen schon) |
 | Need for Speed Most Wanted (PCSB00183) | startet, Intro und Rennen mit richtigen Farben, aber nur 4–7 fps (GPU-gebunden, siehe unten) |
-| Final Fantasy X-2 HD (PCSB00394) | läuft: Launcher, Titelstart (`sceAppMgrLoadExec`), Magic-Plugins zur Laufzeit, Intro-Video (H.264) mit Bild und Ton, ~27 fps (siehe unten) |
+| Final Fantasy X-2 HD (PCSB00394) | läuft: Launcher, Titelstart (`sceAppMgrLoadExec`), Magic-Plugins zur Laufzeit, Intro-Video (H.264); erste Spielszene ~10 fps (GPU-gebunden, siehe unten) |
 
 **NFS Most Wanted, blauer Film (behoben):** SNCs Farbumrechner (`0x81158462`) nutzt `vzip` mit gleichem Quell- und
 Zielregister, laut ARM „UNPREDICTABLE“. Der A9 der Vita liefert das Gewünschte, auf dem Tablet ergibt Weiß beim A53
@@ -298,6 +298,20 @@ Drei Stellen waren zu lösen:
    `GENERATED`, sonst überschreibt ein neuer Import die Liste); H.264 dekodiert `runtime/media/video.c` per FFmpeg.
 
 `sceSas*` (Klänge des Launchers) kommt aus `runtime/audio/sas.c` (HEVAG/VAG-Stimmen, 48 kHz).
+
+**Leistung FFX-2 (2026-11-30).** In der ersten Spielszene (Konzert, Karte `lchb19`) lief das Spiel mit 1,5–4 fps, obwohl
+die GPU nur ~24 ms pro Bild rechnete: 7–9 Draws pro Bild gingen auf den Software-Weg („fragment LDST outside a GPU colour
+target“). Zwei Pixel-Shader (`0x13111120`, `0x139f8744`) lesen per LDST eine Float-Tabelle aus normalem Gastspeicher
+(Licht-/Positionsdaten); der GPU-Weg kannte nur Zeiger in Render-Ziele. Jetzt bekommt ein Pixel-Shader mit LDST den
+LDST-Ring als Storage-Buffer (set 2 nach den Texturen); ein Fenster in normalem Speicher ist Art 2 (`win[w][3]`), die
+Runtime kopiert dafür 64 KB Gastspeicher pro Fenster in den Ring wie beim Vertex-Weg (`usse_spirv.c` emit_ldst_target,
+`gfx_gpu.c`). Ergebnis: 0 Software-Draws, **~10 fps** (5–13). Neue Diagnosezeile `gpu: fragment LDST: …` nennt bei
+verbleibenden Fällen Programm, Zeiger und Ziel.
+
+Danach ist FFX-2 GPU-gebunden: 100 % ausgelastet, ~91 ms GPU-Zeit pro Bild (Vertex/Tiler 77 %, Fragment 27 %,
+gemessen über Panfrost-fdinfo mit `profiling=1`). Teuerste Posten laut `RECOMP_GPU_FLUSH_EACH=0x21180100`: Shader-Paar
+`vs 0x13bb1ef0 / fs 0x13bb25d0` (39 Draws, ~17 ms), `vs 0x130c9db0 / fs 0x130d8bf0` (7 Draws mit 40 000 Indizes, ~13 ms),
+ein View-Pass im Hauptbild (~10 ms) und die View-Pässe der kleinen Szenen `0x1bb00000`/`0x1be00000`/`0x1c100000`.
 
 
 ### Leistungsanalyse auf der Mali-G71
