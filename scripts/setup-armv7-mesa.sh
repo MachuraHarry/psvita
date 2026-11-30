@@ -83,6 +83,8 @@ if [[ ! -d $MS ]]; then
   export GNUPGHOME=$(mktemp -d)
   gpg --batch --keyserver hkps://keys.openpgp.org --keyserver-options auto-key-retrieve --verify "mesa-$MV.tar.xz.sig" "mesa-$MV.tar.xz"
   tar xJf "mesa-$MV.tar.xz"
+  # PANVK_OVERLAP (aus, solange nicht gesetzt): Vertex/Fragment-Überlappung + Barrieren-Diagnose, siehe README
+  patch -d "$MS" -p1 < "$P/patches/mesa-0001-panvk-jm-overlap.patch"
 fi
 
 # --- Host-Werkzeuge (mesa_clc, vtn_bindgen2, panfrost_compile) nativ ---
