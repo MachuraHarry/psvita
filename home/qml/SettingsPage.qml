@@ -1,14 +1,15 @@
 import QtQuick
 import Phoenix
 
-// Einstellungen im Stil der PS5: zuerst die Liste der Kategorien (Symbol und Name, mittig), ✕ öffnet eine Kategorie mit
-// ihren Unterpunkten links und dem Inhalt rechts -- Schalter, Schieber, Wertzeilen (←/→ ändern), Listen (WLAN-Netze,
-// Bluetooth-Geräte), Speicherbalken. Fokus wie überall: weiße Fläche, dunkle Schrift. ○ geht eine Ebene zurück,
-// □ ist die Zweitfunktion (Gerät entfernen). Tippen geht überall direkt; Schieber lassen sich ziehen.
+// Einstellungen wie auf der PS5.
+//   Startseite: großer Titel oben links, darunter die Kategorien als lange Liste (Symbol und Name), linksbündig in der
+//   Bildmitte über dem Lichtverlauf des Startbildschirms. Fokus: weiße Fläche mit leichtem Schein, dunkle Schrift.
+//   Kategorie: Titel oben links, Unterpunkte links, rechts die Einträge -- Name groß, Erklärung klein darunter, rechts der
+//   Wert mit ›, ein Schalter oder ein Schieber. Auswahlwerte öffnen eine Liste mit Häkchen (✕ wählt, ○ schließt).
+//   ○ geht eine Ebene zurück, □ ist die Zweitfunktion (Gerät entfernen). Touch: Tippen überall, Schieber ziehen.
 //
-// Die Zeilen einer Seite kommen aus rowsFor(): ihre Struktur hängt nur an Listen (Netze, Geräte, Controller) und am
-// Entwicklermodus; Werte (Lautstärke, Helligkeit, an/aus) liest jede Zeile selbst über kleine Funktionen -- so baut ein
-// gezogener Schieber nicht die ganze Seite neu.
+// Die Einträge einer Seite kommen aus rowsFor(). Ihre Struktur hängt nur an Listen (Netze, Geräte, Controller) und am
+// Entwicklermodus; Werte liest jeder Eintrag selbst über kleine Funktionen -- ein gezogener Schieber baut nichts neu.
 Item {
     id: page
     anchors.fill: parent
@@ -20,22 +21,34 @@ Item {
     signal closed()
     signal keySound(int key)   // (Main.qml spielt die Klänge der Navigation)
 
-    // ---- Kategorien und Unterpunkte ----
+    // ---- Kategorien (Reihenfolge und Namen wie bei der PS5) ----
     readonly property var categories: [
-        { id: "network", title: "Netzwerk", glyph: "wifi", subs: [ { id: "status", title: "Verbindungsstatus" }, { id: "wifi", title: "WLAN" } ] },
-        { id: "accessories", title: "Zubehör", glyph: "gamepad", subs: [ { id: "pads", title: "Controller" }, { id: "bt", title: "Bluetooth" } ] },
-        { id: "sound", title: "Sound", glyph: "speaker", subs: [ { id: "volume", title: "Lautstärke" }, { id: "levels", title: "Musik und Spiele" } ] },
-        { id: "screen", title: "Bildschirm", glyph: "sun", subs: [ { id: "display", title: "Bildschirm" } ] },
-        { id: "power", title: "Akku und Energie", glyph: "battery", subs: [ { id: "battery", title: "Akku" }, { id: "temps", title: "Temperatur" } ] },
-        { id: "storage", title: "Speicher", glyph: "save", subs: [ { id: "space", title: "Speicherplatz" } ] },
-        { id: "system", title: "System", glyph: "settings", subs: consoleInfo.devMode
-              ? [ { id: "software", title: "Systemsoftware" }, { id: "console", title: "Konsole" }, { id: "dev", title: "Entwickleroptionen" } ]
-              : [ { id: "software", title: "Systemsoftware" }, { id: "console", title: "Konsole" } ] }
+        { id: "network", title: "Netzwerk", glyph: "wifi",
+          subs: [ { id: "status", title: "Verbindungsstatus" }, { id: "wifi", title: "Einstellungen" } ] },
+        { id: "system", title: "System", glyph: "settings",
+          subs: [ { id: "software", title: "Systemsoftware" }, { id: "console", title: "Konsoleninformationen" },
+                  { id: "language", title: "Sprache" }, { id: "datetime", title: "Datum und Uhrzeit" } ]
+                .concat(consoleInfo.devMode ? [ { id: "dev", title: "Entwickleroptionen" } ] : []) },
+        { id: "storage", title: "Speicher", glyph: "save", subs: [ { id: "space", title: "Konsolenspeicher" } ] },
+        { id: "sound", title: "Sound", glyph: "speaker", subs: [ { id: "volume", title: "Audioausgabe" }, { id: "levels", title: "Musik und Spiele" } ] },
+        { id: "screen", title: "Bildschirm und Video", glyph: "sun", subs: [ { id: "display", title: "Bildschirm" }, { id: "video", title: "Videoausgabe der Spiele" } ] },
+        { id: "accessories", title: "Zubehör", glyph: "gamepad", subs: [ { id: "pads", title: "Controller" }, { id: "bt", title: "Bluetooth-Zubehör" } ] },
+        { id: "power", title: "Akku und Energiesparen", glyph: "battery", subs: [ { id: "battery", title: "Akku" }, { id: "temps", title: "Temperatur" } ] }
     ]
     readonly property var rotations: [
-        { id: "landscape", label: "Automatisch (quer)" },
-        { id: "left", label: "Immer links" },
-        { id: "right", label: "Immer rechts" }
+        { id: "landscape", label: "Automatisch (quer)" }, { id: "left", label: "Immer links" }, { id: "right", label: "Immer rechts" }
+    ]
+    readonly property var languages: [
+        { id: "auto", label: "Automatisch (Englisch)" }, { id: "german", label: "Deutsch" }, { id: "english_us", label: "Englisch (USA)" },
+        { id: "english_gb", label: "Englisch (Großbritannien)" }, { id: "french", label: "Französisch" }, { id: "spanish", label: "Spanisch" },
+        { id: "italian", label: "Italienisch" }, { id: "dutch", label: "Niederländisch" }, { id: "portuguese_pt", label: "Portugiesisch" },
+        { id: "russian", label: "Russisch" }, { id: "japanese", label: "Japanisch" }
+    ]
+    readonly property var aspects: [
+        { id: "fit", label: "Original (mit Rändern)" }, { id: "fill", label: "Bildschirm füllen" }, { id: "stretch", label: "Strecken" }
+    ]
+    readonly property var shoulders: [
+        { id: "bumpers", label: "Schultertasten (L1/R1)" }, { id: "triggers", label: "Trigger (L2/R2)" }
     ]
 
     property int level: 0          // 0 Kategorien, 1 eine Kategorie
@@ -47,6 +60,20 @@ Item {
     readonly property var catNow: categories[cat]
     readonly property var subNow: catNow.subs[Math.min(sub, catNow.subs.length - 1)]
     readonly property var rows: rowsFor(catNow.id, subNow.id)
+
+    // Uhr für "Datum und Uhrzeit"
+    property date now: new Date()
+    Timer { interval: 1000; running: page.open && page.catNow.id === "system"; repeat: true; onTriggered: page.now = new Date() }
+
+    // ---- Auswahlliste (PS5: ein Wert öffnet die Liste seiner Möglichkeiten, das Häkchen zeigt den aktuellen) ----
+    property var choice: null      // { title, options: [{id,label}], current: () => id, pick: (id) => {} }
+    property int choiceIdx: 0
+    function openChoice(spec) {
+        choice = spec
+        const cur = spec.current()
+        choiceIdx = Math.max(0, spec.options.findIndex(o => o.id === cur))
+    }
+    function labelOf(list, id) { const o = list.find(x => x.id === id); return o ? o.label : list[0].label }
 
     // ---- Texteingabe (WLAN-Passwort, Konsolenname) mit der Bildschirmtastatur ----
     property string entry: ""      // "", "wifi", "name"
@@ -75,12 +102,11 @@ Item {
         if (versionTaps < 7) return
         versionTaps = 0
         consoleInfo.setDevMode(!consoleInfo.devMode)
-        notifications.send("Entwicklermodus", consoleInfo.devMode ? "Eingeschaltet: Einstellungen > System > Entwickleroptionen."
-                                                                  : "Ausgeschaltet.", "Einstellungen")
+        notifications.send("Entwicklermodus", consoleInfo.devMode ? "Eingeschaltet: System > Entwickleroptionen." : "Ausgeschaltet.", "Einstellungen")
     }
 
     onOpenChanged: if (open) {
-        level = 0; cat = 0; sub = 0; zone = "nav"; row = 0; entry = ""; desktopArmed = false
+        level = 0; cat = 0; sub = 0; zone = "nav"; row = 0; entry = ""; choice = null; desktopArmed = false
         display.refresh(); audio.refresh(); wifi.refresh(); bluetooth.refresh(); consoleInfo.refresh()
         forceActiveFocus()
     }
@@ -91,10 +117,8 @@ Item {
     function pct(v) { return Math.round(v * 100) + " %" }
     function ev(x) { return typeof x === "function" ? x() : x }
     function rotIndex() { for (let i = 0; i < rotations.length; i++) if (rotations[i].id === display.rotation) return i; return 0 }
-    function cycleRotation(dir) { display.setRotation(rotations[(rotIndex() + dir + rotations.length) % rotations.length].id) }
     function joinNetwork(net) {
-        if (!net) return
-        if (net.active) return   // (die Zeilen darunter: trennen, vergessen)
+        if (!net || net.active) return
         const openNet = !net.security || net.security === "--"
         if (net.saved || openNet) wifi.connectNetwork(net.ssid, "")
         else { pendingSsid = net.ssid; startEntry("wifi", "Passwort für „" + net.ssid + "“", "", true) }
@@ -105,85 +129,55 @@ Item {
         else if (dev.paired) bluetooth.connectDevice(dev.address)
         else bluetooth.pair(dev.address)
     }
+    // eine Auswahl über eine Spiel-Einstellung (settings.ini)
+    function gameChoice(label, sub, key, list, fallback) {
+        return { t: "choice", label: label, sub: sub, options: list,
+                 current: () => { consoleInfo.settingsRevision; return consoleInfo.gameSetting(key, fallback) },
+                 pick: id => consoleInfo.setGameSetting(key, id),
+                 value: () => { consoleInfo.settingsRevision; return page.labelOf(list, consoleInfo.gameSetting(key, fallback)) } }
+    }
 
-    // Zeilen einer Seite. Typen: header, note, info, toggle, slider, value, action, item, bar.
-    // Werte als Funktionen (get/value/label), damit die Zeile sie selbst liest (siehe oben).
+    // Einträge einer Seite. Typen: header, note, info, toggle, slider, choice, action, item, bar.
     function rowsFor(c, s) {
         const r = []
         if (c === "network" && s === "status") {
             r.push({ t: "info", label: "WLAN", value: () => wifi.enabled ? "Ein" : "Aus" })
             r.push({ t: "info", label: "Verbunden mit", value: () => wifi.active || "Nicht verbunden" })
             r.push({ t: "info", label: "IP-Adresse", value: () => systemStatus.ip || "–" })
-            r.push({ t: "note", text: "Das Handy wird zum Controller unter der Adresse dieses Geräts, Port 8080 (Zubehör > Controller)." })
+            r.push({ t: "info", label: "Konsolenname im Netzwerk", value: () => consoleInfo.consoleName })
         } else if (c === "network" && s === "wifi") {
-            r.push({ t: "toggle", label: "WLAN", get: () => wifi.enabled, act: () => wifi.setEnabled(!wifi.enabled) })
+            r.push({ t: "toggle", label: "Mit dem Internet verbinden", sub: "WLAN ein- und ausschalten", get: () => wifi.enabled, act: () => wifi.setEnabled(!wifi.enabled) })
             r.push({ t: "action", label: () => wifi.busy ? "Wird gesucht …" : "Netzwerke suchen", act: () => wifi.scan() })
             if (wifi.active) {
-                r.push({ t: "header", label: "Verbunden" })
+                r.push({ t: "header", label: "Verbundenes Netzwerk" })
                 r.push({ t: "item", glyph: "wifi", label: wifi.active, value: "Verbunden", act: () => {} })
-                r.push({ t: "action", label: "Trennen", act: () => wifi.disconnectNetwork() })
-                r.push({ t: "action", label: "Dieses Netzwerk vergessen", act: () => wifi.forget(wifi.active) })
+                r.push({ t: "action", label: "Verbindung trennen", act: () => wifi.disconnectNetwork() })
+                r.push({ t: "action", label: "Netzwerk vergessen", sub: "Das gespeicherte Passwort wird gelöscht.", act: () => wifi.forget(wifi.active) })
             }
             const others = wifi.networks.filter(n => !n.active)
-            if (others.length) r.push({ t: "header", label: "Verfügbare Netzwerke" })
+            if (others.length) r.push({ t: "header", label: "Gefundene Netzwerke" })
             for (const n of others)
                 r.push({ t: "item", glyph: "wifi", label: n.ssid, signal: n.signal,
                          value: n.saved ? "Gespeichert" : (!n.security || n.security === "--") ? "Offen" : "Gesichert",
-                         act: () => page.joinNetwork(n) })
+                         chevron: true, act: () => page.joinNetwork(n) })
             if (!others.length && !wifi.active) r.push({ t: "note", text: "Keine Netzwerke gefunden. „Netzwerke suchen“ versucht es noch einmal." })
-        } else if (c === "accessories" && s === "pads") {
-            if (consoleInfo.pads.length) r.push({ t: "header", label: "Verbundene Controller" })
-            for (const p of consoleInfo.pads) r.push({ t: "item", glyph: "gamepad", label: p.name, value: "Verbunden", act: () => {} })
-            if (!consoleInfo.pads.length) r.push({ t: "note", text: "Kein Controller verbunden. Bluetooth-Controller koppeln: Zubehör > Bluetooth." })
-            r.push({ t: "header", label: "Handy als Controller" })
-            r.push({ t: "info", label: "Adresse im Browser", value: () => systemStatus.ip ? "http://" + systemStatus.ip + ":8080" : "Wartet auf WLAN" })
-            r.push({ t: "note", text: "Die Seite im Handy-Browser öffnen, das Handy quer halten und „Vollbild“ antippen." })
-        } else if (c === "accessories" && s === "bt") {
-            r.push({ t: "toggle", label: "Bluetooth", get: () => bluetooth.powered, act: () => bluetooth.setPowered(!bluetooth.powered) })
-            r.push({ t: "toggle", label: "Für andere Geräte sichtbar", get: () => bluetooth.discoverable, act: () => bluetooth.setDiscoverable(!bluetooth.discoverable) })
-            r.push({ t: "action", label: () => bluetooth.scanning || bluetooth.busy ? "Wird gesucht …" : "Geräte suchen", act: () => bluetooth.scan() })
-            if (bluetooth.devices.length) r.push({ t: "header", label: "Geräte" })
-            for (const d of bluetooth.devices)
-                r.push({ t: "item", glyph: "gamepad", label: d.name, value: d.connected ? "Verbunden" : d.paired ? "Gekoppelt" : "Nicht gekoppelt",
-                         act: () => page.useDevice(d), alt: () => bluetooth.removeDevice(d.address), altLabel: "Entfernen" })
-            if (!bluetooth.devices.length) r.push({ t: "note", text: "Noch kein Gerät. „Geräte suchen“, dann den Controller in den Kopplungsmodus versetzen und hier auswählen." })
-        } else if (c === "sound" && s === "volume") {
-            r.push({ t: "slider", label: "Lautstärke", get: () => audio.volume < 0 ? 0 : audio.volume / 100,
-                     text: () => audio.volume < 0 ? "–" : audio.volume + " %", set: v => audio.setVolume(Math.round(v * 100)), step: 0.04 })
-            r.push({ t: "toggle", label: "Stummschalten", get: () => audio.muted, act: () => audio.setMuted(!audio.muted) })
-            r.push({ t: "note", text: "Die Lautstärketasten am Gerät ändern denselben Wert, auch im Spiel." })
-        } else if (c === "sound" && s === "levels") {
-            r.push({ t: "slider", label: "Musik im Menü", get: () => audio.musicVolume, text: () => page.pct(audio.musicVolume), set: v => audio.setMusicVolume(v), step: 0.05 })
-            r.push({ t: "slider", label: "Spiele", get: () => audio.gameVolume, text: () => page.pct(audio.gameVolume), set: v => audio.setGameVolume(v), step: 0.05 })
-            r.push({ t: "note", text: "Die Lautstärke der Spiele gilt ab dem nächsten Spielstart." })
-        } else if (c === "screen" && s === "display") {
-            r.push({ t: "slider", label: "Helligkeit", get: () => display.maxBrightness > 0 ? display.brightness / display.maxBrightness : 0,
-                     text: () => display.maxBrightness > 0 ? Math.round(display.brightness * 100 / display.maxBrightness) + " %" : "–",
-                     set: v => display.setBrightness(Math.max(1, Math.round(v * Math.max(1, display.maxBrightness)))), step: 0.04 })
-            r.push({ t: "value", label: "Ausrichtung", value: () => page.rotations[page.rotIndex()].label, adjust: d => page.cycleRotation(d), act: () => page.cycleRotation(1) })
-            r.push({ t: "action", label: "Bildschirm ausschalten", sub: "Eine beliebige Taste oder die Power-Taste schaltet ihn wieder ein.", act: () => display.screenOff() })
-        } else if (c === "power" && s === "battery") {
-            r.push({ t: "bar", label: "Akku", used: () => Math.max(0, systemStatus.battery) / 100,
-                     value: () => (systemStatus.battery < 0 ? "–" : systemStatus.battery + " %") + (systemStatus.charging ? "  ·  wird geladen" : ""),
-                     warn: () => systemStatus.battery >= 0 && systemStatus.battery <= 15 && !systemStatus.charging })
-            r.push({ t: "info", label: "Akku-Temperatur", value: () => consoleInfo.batteryTemp < 0 ? "–" : consoleInfo.batteryTemp + " °C" })
-            r.push({ t: "note", text: "Die Power-Taste schaltet den Bildschirm aus und wieder an. Ausschalten und Neustart: Kontrollzentrum > Strom." })
-        } else if (c === "power" && s === "temps") {
-            r.push({ t: "info", label: "Prozessor", value: () => consoleInfo.cpuTemp < 0 ? "–" : consoleInfo.cpuTemp + " °C" })
-            r.push({ t: "info", label: "Grafik", value: () => consoleInfo.gpuTemp < 0 ? "–" : consoleInfo.gpuTemp + " °C" })
-            r.push({ t: "info", label: "Akku", value: () => consoleInfo.batteryTemp < 0 ? "–" : consoleInfo.batteryTemp + " °C" })
-        } else if (c === "storage" && s === "space") {
-            r.push({ t: "bar", label: "Spiele und Apps", used: () => consoleInfo.dataTotal > 0 ? 1 - consoleInfo.dataFree / consoleInfo.dataTotal : 0,
-                     value: () => page.gb(consoleInfo.dataFree) + " frei von " + page.gb(consoleInfo.dataTotal), warn: () => false })
-            r.push({ t: "bar", label: "Systemsoftware", used: () => consoleInfo.rootTotal > 0 ? 1 - consoleInfo.rootFree / consoleInfo.rootTotal : 0,
-                     value: () => page.gb(consoleInfo.rootFree) + " frei von " + page.gb(consoleInfo.rootTotal), warn: () => consoleInfo.rootLow })
-            if (consoleInfo.rootLow) r.push({ t: "note", warn: true, text: "Für die Systemsoftware ist nur noch wenig Platz frei. Spiele liegen im eigenen Speicher und sind nicht betroffen." })
         } else if (c === "system" && s === "software") {
-            r.push({ t: "info", label: "Systemsoftware", value: () => consoleInfo.systemVersion, act: () => page.versionTap(), sub: () => consoleInfo.devMode ? "Entwicklermodus ist an" : "" })
-            r.push({ t: "note", text: "Neue Systemsoftware und Spiele-Updates kommen über den Store." })
+            r.push({ t: "info", label: "Systemsoftware", value: () => consoleInfo.systemVersion, act: () => page.versionTap(),
+                     sub: () => consoleInfo.devMode ? "Entwicklermodus ist an" : "Aktuelle Version" })
+            r.push({ t: "note", text: "Neue Systemsoftware und Updates für Spiele kommen über den Store." })
         } else if (c === "system" && s === "console") {
-            r.push({ t: "value", label: "Konsolenname", value: () => consoleInfo.consoleName, act: () => page.startEntry("name", "Konsolenname", consoleInfo.consoleName, false) })
-            r.push({ t: "info", label: "Controller", value: () => consoleInfo.pads.length ? consoleInfo.pads.length + " verbunden" : "Keiner verbunden" })
+            r.push({ t: "choice-text", label: "Konsolenname", sub: "So heißt die Konsole im Netzwerk und auf anderen Geräten.",
+                     value: () => consoleInfo.consoleName, act: () => page.startEntry("name", "Konsolenname", consoleInfo.consoleName, false) })
+            r.push({ t: "info", label: "Modell", value: "Phoenix (SM-T510)" })
+            r.push({ t: "info", label: "Verbundene Controller", value: () => consoleInfo.pads.length ? "" + consoleInfo.pads.length : "Keine" })
+        } else if (c === "system" && s === "language") {
+            r.push({ t: "info", label: "Systemsprache", value: "Deutsch" })
+            r.push(page.gameChoice("Sprache in Spielen", "Gilt ab dem nächsten Start. Fehlt die Sprache im Spiel, bleibt es bei Englisch.", "game_language", page.languages, "auto"))
+        } else if (c === "system" && s === "datetime") {
+            r.push({ t: "info", label: "Datum", value: () => page.now.toLocaleDateString(Qt.locale("de_DE"), "dddd, d. MMMM yyyy") })
+            r.push({ t: "info", label: "Uhrzeit", value: () => page.now.toLocaleTimeString(Qt.locale("de_DE"), "HH:mm") })
+            r.push({ t: "info", label: "Zeitzone", value: () => Qt.formatDateTime(page.now, "t") || "–" })
+            r.push({ t: "note", text: "Datum und Uhrzeit stellt die Konsole automatisch über das Internet." })
         } else if (c === "system" && s === "dev") {
             r.push({ t: "toggle", label: "Leistungsanzeige", sub: "Bildrate, CPU, GPU, Takte, Speicher und Shader -- im Dashboard und im Spiel",
                      get: () => consoleInfo.perfOverlay, act: () => consoleInfo.setPerfOverlay(!consoleInfo.perfOverlay) })
@@ -196,11 +190,63 @@ Item {
                      sub: "Der Anmeldebildschirm erscheint, dort lässt sich XFCE wählen. Zurück: abmelden oder neu starten.",
                      act: () => { if (!page.desktopArmed) page.desktopArmed = true; else consoleInfo.toDesktop() } })
             r.push({ t: "toggle", label: "Entwicklermodus", get: () => consoleInfo.devMode, act: () => { consoleInfo.setDevMode(false); page.sub = 0 } })
+        } else if (c === "storage" && s === "space") {
+            r.push({ t: "bar", label: "Spiele und Apps", used: () => consoleInfo.dataTotal > 0 ? 1 - consoleInfo.dataFree / consoleInfo.dataTotal : 0,
+                     value: () => page.gb(consoleInfo.dataFree) + " frei von " + page.gb(consoleInfo.dataTotal), warn: () => false })
+            r.push({ t: "bar", label: "Systemsoftware", used: () => consoleInfo.rootTotal > 0 ? 1 - consoleInfo.rootFree / consoleInfo.rootTotal : 0,
+                     value: () => page.gb(consoleInfo.rootFree) + " frei von " + page.gb(consoleInfo.rootTotal), warn: () => consoleInfo.rootLow })
+            if (consoleInfo.rootLow) r.push({ t: "note", warn: true, text: "Für die Systemsoftware ist nur noch wenig Platz frei. Spiele liegen im eigenen Speicher und sind nicht betroffen." })
+        } else if (c === "sound" && s === "volume") {
+            r.push({ t: "slider", label: "Lautstärke", sub: "Lautsprecher und Kopfhörer", get: () => audio.volume < 0 ? 0 : audio.volume / 100,
+                     text: () => audio.volume < 0 ? "–" : "" + audio.volume, set: v => audio.setVolume(Math.round(v * 100)), step: 0.04 })
+            r.push({ t: "toggle", label: "Stummschalten", get: () => audio.muted, act: () => audio.setMuted(!audio.muted) })
+            r.push({ t: "note", text: "Die Lautstärketasten am Gerät ändern denselben Wert, auch im Spiel." })
+        } else if (c === "sound" && s === "levels") {
+            r.push({ t: "slider", label: "Musik im Menü", get: () => audio.musicVolume, text: () => "" + Math.round(audio.musicVolume * 100), set: v => audio.setMusicVolume(v), step: 0.05 })
+            r.push({ t: "slider", label: "Spiele", sub: "Gilt ab dem nächsten Spielstart", get: () => audio.gameVolume, text: () => "" + Math.round(audio.gameVolume * 100), set: v => audio.setGameVolume(v), step: 0.05 })
+        } else if (c === "screen" && s === "display") {
+            r.push({ t: "slider", label: "Helligkeit", get: () => display.maxBrightness > 0 ? display.brightness / display.maxBrightness : 0,
+                     text: () => display.maxBrightness > 0 ? "" + Math.round(display.brightness * 100 / display.maxBrightness) : "–",
+                     set: v => display.setBrightness(Math.max(1, Math.round(v * Math.max(1, display.maxBrightness)))), step: 0.04 })
+            r.push({ t: "choice", label: "Bildschirmausrichtung", sub: "Wie die Konsole gehalten wird", options: page.rotations,
+                     current: () => display.rotation, pick: id => display.setRotation(id), value: () => page.rotations[page.rotIndex()].label })
+            r.push({ t: "action", label: "Bildschirm ausschalten", sub: "Eine beliebige Taste oder die Power-Taste schaltet ihn wieder ein.", act: () => display.screenOff() })
+        } else if (c === "screen" && s === "video") {
+            r.push(page.gameChoice("Bildformat", "Wie das Bild der Vita (16:9) den Bildschirm (16:10) füllt. Gilt ab dem nächsten Start.", "aspect", page.aspects, "fit"))
+        } else if (c === "accessories" && s === "pads") {
+            if (consoleInfo.pads.length) r.push({ t: "header", label: "Verbundene Controller" })
+            for (const p of consoleInfo.pads) r.push({ t: "item", glyph: "gamepad", label: p.name, value: "Verbunden", act: () => {} })
+            if (!consoleInfo.pads.length) r.push({ t: "note", text: "Kein Controller verbunden. Bluetooth-Controller koppeln: Zubehör > Bluetooth-Zubehör." })
+            r.push({ t: "header", label: "Tastenbelegung" })
+            r.push(page.gameChoice("L- und R-Taste der Vita", "Das andere Paar steuert den Touch-Cursor. Gilt ab dem nächsten Start.", "shoulder_buttons", page.shoulders, "triggers"))
+            r.push({ t: "header", label: "Handy als Controller" })
+            r.push({ t: "info", label: "Adresse im Browser", value: () => systemStatus.ip ? "http://" + systemStatus.ip + ":8080" : "Wartet auf WLAN",
+                     sub: "Im Handy-Browser öffnen, quer halten und „Vollbild“ antippen" })
+        } else if (c === "accessories" && s === "bt") {
+            r.push({ t: "toggle", label: "Bluetooth", get: () => bluetooth.powered, act: () => bluetooth.setPowered(!bluetooth.powered) })
+            r.push({ t: "toggle", label: "Für andere Geräte sichtbar", get: () => bluetooth.discoverable, act: () => bluetooth.setDiscoverable(!bluetooth.discoverable) })
+            r.push({ t: "action", label: () => bluetooth.scanning || bluetooth.busy ? "Wird gesucht …" : "Geräte suchen", act: () => bluetooth.scan() })
+            if (bluetooth.devices.length) r.push({ t: "header", label: "Zubehör" })
+            for (const d of bluetooth.devices)
+                r.push({ t: "item", glyph: "gamepad", label: d.name, value: d.connected ? "Verbunden" : d.paired ? "Gekoppelt" : "Nicht gekoppelt",
+                         chevron: true, act: () => page.useDevice(d), alt: () => bluetooth.removeDevice(d.address), altLabel: "Entfernen" })
+            if (!bluetooth.devices.length) r.push({ t: "note", text: "Noch kein Zubehör. „Geräte suchen“, dann den Controller in den Kopplungsmodus versetzen und hier auswählen." })
+        } else if (c === "power" && s === "battery") {
+            r.push({ t: "bar", label: "Akku", used: () => Math.max(0, systemStatus.battery) / 100,
+                     value: () => (systemStatus.battery < 0 ? "–" : systemStatus.battery + " %") + (systemStatus.charging ? "  ·  wird geladen" : ""),
+                     warn: () => systemStatus.battery >= 0 && systemStatus.battery <= 15 && !systemStatus.charging })
+            r.push({ t: "info", label: "Akku-Temperatur", value: () => consoleInfo.batteryTemp < 0 ? "–" : consoleInfo.batteryTemp + " °C" })
+            r.push({ t: "note", text: "Die Power-Taste schaltet den Bildschirm aus und wieder an. Ausschalten und Neustart: Kontrollzentrum > Strom." })
+        } else if (c === "power" && s === "temps") {
+            r.push({ t: "info", label: "Prozessor", value: () => consoleInfo.cpuTemp < 0 ? "–" : consoleInfo.cpuTemp + " °C" })
+            r.push({ t: "info", label: "Grafik", value: () => consoleInfo.gpuTemp < 0 ? "–" : consoleInfo.gpuTemp + " °C" })
+            r.push({ t: "info", label: "Akku", value: () => consoleInfo.batteryTemp < 0 ? "–" : consoleInfo.batteryTemp + " °C" })
         }
         return r
     }
-    function focusable(i) { return i >= 0 && i < rows.length && rows[i].t !== "header" && rows[i].t !== "note" && (rows[i].t !== "info" || !!rows[i].act) }
-    function firstRow() { const rr = rowsFor(catNow.id, subNow.id); for (let i = 0; i < rr.length; i++) { const t = rr[i].t; if (t !== "header" && t !== "note" && (t !== "info" || rr[i].act)) return i } return 0 }
+    function isFocusable(t, act) { return t !== "header" && t !== "note" && (t !== "info" || !!act) }
+    function focusable(i) { return i >= 0 && i < rows.length && isFocusable(rows[i].t, rows[i].act) }
+    function firstRow() { const rr = rowsFor(catNow.id, subNow.id); for (let i = 0; i < rr.length; i++) if (isFocusable(rr[i].t, rr[i].act)) return i; return 0 }
     function hasFocusable() { for (let i = 0; i < rows.length; i++) if (focusable(i)) return true; return false }
     function moveRow(d) {
         let i = row
@@ -211,8 +257,14 @@ Item {
     function keepVisible() {
         const it = rowRepeater.itemAt(row)
         if (!it) return
-        if (it.y < contentFlick.contentY) contentFlick.contentY = Math.max(0, it.y - 20)
-        else if (it.y + it.height > contentFlick.contentY + contentFlick.height) contentFlick.contentY = it.y + it.height - contentFlick.height + 20
+        if (it.y < contentFlick.contentY) contentFlick.contentY = Math.max(0, it.y - 24)
+        else if (it.y + it.height > contentFlick.contentY + contentFlick.height) contentFlick.contentY = it.y + it.height - contentFlick.height + 24
+    }
+    function activateRow(it) {
+        if (!it) return
+        if (it.t === "choice") openChoice(it)
+        else if (it.act) it.act()
+        else if (it.t === "slider") it.set(it.get() > 0 ? 0 : 0.5)
     }
     Connections { target: wifi; function onChanged() { if (!page.focusable(page.row)) page.row = page.firstRow() } }
     Connections { target: bluetooth; function onChanged() { if (!page.focusable(page.row)) page.row = page.firstRow() } }
@@ -222,13 +274,20 @@ Item {
         if (display.brightness === 0 && display.maxBrightness > 0) { display.screenWake(); return true }
         if (entry) {
             if (k === Qt.Key_Escape || k === Qt.Key_Back) { entry = ""; return true }
-            if (k === Qt.Key_Menu) { shiftOn = !shiftOn; return true }          // △: groß/klein
+            if (k === Qt.Key_Menu) { shiftOn = !shiftOn; return true }
             return kb.key(k)
+        }
+        if (choice) {
+            if (k === Qt.Key_Up) { choiceIdx = Math.max(0, choiceIdx - 1); return true }
+            if (k === Qt.Key_Down) { choiceIdx = Math.min(choice.options.length - 1, choiceIdx + 1); return true }
+            if (k === Qt.Key_Return || k === Qt.Key_Enter) { choice.pick(choice.options[choiceIdx].id); choice = null; return true }
+            if (k === Qt.Key_Escape || k === Qt.Key_Back || k === Qt.Key_Left) { choice = null; return true }
+            return true
         }
         if (k === Qt.Key_Home) { closed(); return true }
         if (level === 0) {
-            if (k === Qt.Key_Up) { cat = Math.max(0, cat - 1); catList.keep(); return true }
-            if (k === Qt.Key_Down) { cat = Math.min(categories.length - 1, cat + 1); catList.keep(); return true }
+            if (k === Qt.Key_Up) { cat = Math.max(0, cat - 1); return true }
+            if (k === Qt.Key_Down) { cat = Math.min(categories.length - 1, cat + 1); return true }
             if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Right) { level = 1; zone = "nav"; sub = 0; return true }
             if (k === Qt.Key_Escape || k === Qt.Key_Back) { closed(); return true }
             return true
@@ -246,11 +305,11 @@ Item {
         if (k === Qt.Key_Left || k === Qt.Key_Right) {
             const d = k === Qt.Key_Left ? -1 : 1
             if (it.t === "slider") { it.set(Math.max(0, Math.min(1, it.get() + d * it.step))); return true }
-            if (it.t === "value" && it.adjust) { it.adjust(d); return true }
             if (d < 0) zone = "nav"
+            else if (it.t === "choice") openChoice(it)
             return true
         }
-        if (k === Qt.Key_Return || k === Qt.Key_Enter) { if (it.act) it.act(); else if (it.t === "slider") it.set(it.get() > 0 ? 0 : 0.5); return true }
+        if (k === Qt.Key_Return || k === Qt.Key_Enter) { activateRow(it); return true }
         if (k === Qt.Key_Space) { if (it.alt) it.alt(); return true }
         if (k === Qt.Key_Escape || k === Qt.Key_Back) { zone = "nav"; desktopArmed = false; return true }
         return true
@@ -270,16 +329,27 @@ Item {
         id: shown
         anchors.fill: parent
         opacity: page.open ? 1 : 0
+        scale: page.open ? 1 : 1.04
         Behavior on opacity { NumberAnimation { duration: Theme.normal; easing.type: Theme.ease } }
+        Behavior on scale { NumberAnimation { duration: Theme.app; easing.type: Theme.easeStrong } }
         MouseArea { anchors.fill: parent; enabled: page.open }   // (nichts darunter anfassen)
 
-        Rectangle {
+        Rectangle { anchors.fill: parent; color: Theme.bgBottom }   // (deckend, auch wo kein Shader läuft)
+        // Hintergrund: derselbe Lichtverlauf wie der Startbildschirm, ruhig (einmal gerechnet, dann zwischengespeichert)
+        ShaderEffect {
             anchors.fill: parent
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: Theme.bgTop }
-                GradientStop { position: 0.55; color: Theme.bgBottom }
-            }
+            layer.enabled: true
+            layer.textureSize: Qt.size(width / 2, height / 2)
+            layer.smooth: true
+            fragmentShader: "qrc:/shaders/background.frag.qsb"
+            property color colTop: Theme.bgTop
+            property color colBottom: Theme.bgBottom
+            property color glow1: Qt.rgba(Theme.glowDeep.r, Theme.glowDeep.g, Theme.glowDeep.b, 0.55)
+            property color glow2: Qt.rgba(Theme.glowBright.r, Theme.glowBright.g, Theme.glowBright.b, 0.18)
+            property real time: 3.0
+            property real aspect: width / Math.max(1, height)
         }
+        Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.35) }   // (abgedunkelt: die Schrift steht im Vordergrund)
 
         // ---- Ebene 0: Kategorien ----
         Item {
@@ -287,52 +357,54 @@ Item {
             anchors.fill: parent
             opacity: page.level === 0 ? 1 : 0
             visible: opacity > 0
-            transform: Translate { x: page.level === 0 ? 0 : -80; Behavior on x { NumberAnimation { duration: Theme.app; easing.type: Theme.easeStrong } } }
+            transform: Translate { x: page.level === 0 ? 0 : -120; Behavior on x { NumberAnimation { duration: Theme.app; easing.type: Theme.easeStrong } } }
             Behavior on opacity { NumberAnimation { duration: Theme.normal; easing.type: Theme.ease } }
 
-            Row {
-                x: Theme.margin; y: 70
-                spacing: 18
-                Glyph { name: "settings"; size: 44; anchors.verticalCenter: parent.verticalCenter }
-                Text { text: "Einstellungen"; color: Theme.text; font { family: Theme.font; pixelSize: 46; weight: Font.Light } }
+            Text {
+                x: Theme.margin; y: 64
+                text: "Einstellungen"
+                color: Theme.text
+                font { family: Theme.font; pixelSize: 56; weight: Font.Light }
             }
-            Flickable {
+            ListView {
                 id: catList
-                anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 190; bottom: parent.bottom; bottomMargin: 60 }
-                width: 1000
-                contentHeight: catCol.implicitHeight
+                x: 560; y: 200
+                width: 900; height: parent.height - y - 40
+                model: page.categories
+                currentIndex: page.cat
+                spacing: 6
                 clip: true
-                function keep() {
-                    const y = page.cat * 104
-                    if (y < contentY) contentY = y
-                    else if (y + 96 > contentY + height) contentY = y + 96 - height
-                }
-                Column {
-                    id: catCol
-                    width: parent.width
-                    spacing: 8
-                    Repeater {
-                        model: page.categories
-                        delegate: Rectangle {
-                            required property int index
-                            required property var modelData
-                            readonly property bool lit: page.level === 0 && page.cat === index
-                            width: catCol.width; height: 96; radius: 18
-                            color: lit ? "white" : catTap.pressed ? Theme.panelHi : "transparent"
-                            Glyph {
-                                x: 34; anchors.verticalCenter: parent.verticalCenter
-                                name: modelData.glyph; size: 40
-                                color: parent.lit ? Theme.textOnLight : Theme.text
-                            }
-                            Text {
-                                x: 104; anchors.verticalCenter: parent.verticalCenter
-                                text: modelData.title
-                                color: parent.lit ? Theme.textOnLight : Theme.text
-                                font { family: Theme.font; pixelSize: 32; weight: parent.lit ? Font.Medium : Font.Normal }
-                            }
-                            TapHandler { id: catTap; onTapped: { page.cat = index; page.level = 1; page.zone = "nav"; page.sub = 0; page.forceActiveFocus() } }
-                        }
+                interactive: true
+                highlightMoveDuration: Theme.fast
+                preferredHighlightBegin: 140; preferredHighlightEnd: height - 240
+                highlightRangeMode: ListView.ApplyRange
+                delegate: Item {
+                    id: catRow
+                    required property int index
+                    required property var modelData
+                    readonly property bool lit: page.level === 0 && page.cat === index
+                    width: catList.width; height: 104
+                    FocusGlow { anchors.fill: catBox; shown: catRow.lit; radius: catBox.radius }
+                    Rectangle {
+                        id: catBox
+                        anchors.fill: parent
+                        radius: 20
+                        color: catRow.lit ? "white" : catTap.pressed ? Theme.panelHi : "transparent"
+                        scale: catRow.lit ? 1.0 : 0.985
+                        Behavior on scale { NumberAnimation { duration: Theme.fast; easing.type: Theme.ease } }
                     }
+                    Glyph {
+                        x: 40; anchors.verticalCenter: parent.verticalCenter
+                        name: modelData.glyph; size: 44; line: 2.4
+                        color: catRow.lit ? Theme.textOnLight : Theme.text
+                    }
+                    Text {
+                        x: 118; anchors.verticalCenter: parent.verticalCenter
+                        text: modelData.title
+                        color: catRow.lit ? Theme.textOnLight : Theme.text
+                        font { family: Theme.font; pixelSize: 34; weight: catRow.lit ? Font.Medium : Font.Normal }
+                    }
+                    TapHandler { id: catTap; onTapped: { page.cat = index; page.level = 1; page.zone = "nav"; page.sub = 0; page.forceActiveFocus() } }
                 }
             }
         }
@@ -343,19 +415,19 @@ Item {
             anchors.fill: parent
             opacity: page.level === 1 ? 1 : 0
             visible: opacity > 0
-            transform: Translate { x: page.level === 1 ? 0 : 80; Behavior on x { NumberAnimation { duration: Theme.app; easing.type: Theme.easeStrong } } }
+            transform: Translate { x: page.level === 1 ? 0 : 120; Behavior on x { NumberAnimation { duration: Theme.app; easing.type: Theme.easeStrong } } }
             Behavior on opacity { NumberAnimation { duration: Theme.normal; easing.type: Theme.ease } }
 
-            Row {   // Kopf: Symbol und Name der Kategorie
-                x: Theme.margin; y: 70
-                spacing: 18
-                Glyph { name: page.catNow.glyph; size: 44; anchors.verticalCenter: parent.verticalCenter }
-                Text { text: page.catNow.title; color: Theme.text; font { family: Theme.font; pixelSize: 46; weight: Font.Light } }
+            Text {   // Kopf: Name der Kategorie
+                x: Theme.margin; y: 64
+                text: page.catNow.title
+                color: Theme.text
+                font { family: Theme.font; pixelSize: 56; weight: Font.Light }
             }
             Text {   // Meldungen der Systemdienste (verbunden, Fehler)
-                x: Theme.margin + 560; y: 92
-                width: parent.width - x - Theme.margin
-                elide: Text.ElideRight
+                anchors { right: parent.right; rightMargin: Theme.margin + 96; top: parent.top; topMargin: 82 }
+                width: 760; horizontalAlignment: Text.AlignRight
+                elide: Text.ElideLeft
                 font { family: Theme.font; pixelSize: 24 }
                 readonly property string err: page.catNow.id === "network" ? wifi.error : page.catNow.id === "accessories" ? bluetooth.error
                                             : page.catNow.id === "sound" ? audio.error : page.catNow.id === "screen" ? display.error : ""
@@ -364,46 +436,53 @@ Item {
                 color: err ? Theme.danger : Theme.accentSoft
             }
 
-            // links: Unterpunkte
+            // links: Unterpunkte (ohne Fläche; der gewählte hell, mit Fokus weiß)
             Column {
-                x: Theme.margin; y: 190
-                width: 500
-                spacing: 6
+                x: Theme.margin - 24; y: 200
+                width: 560
+                spacing: 4
                 Repeater {
                     model: page.catNow.subs
-                    delegate: Rectangle {
+                    delegate: Item {
+                        id: subRow
                         required property int index
                         required property var modelData
                         readonly property bool sel: page.sub === index
                         readonly property bool lit: sel && page.zone === "nav"
-                        width: 500; height: 78; radius: 16
-                        color: lit ? "white" : sel ? Theme.panelHi : subTap.pressed ? Theme.panel : "transparent"
+                        width: 560; height: 84
+                        FocusGlow { anchors.fill: subBox; shown: subRow.lit; radius: subBox.radius }
+                        Rectangle {
+                            id: subBox
+                            anchors.fill: parent
+                            radius: 18
+                            color: subRow.lit ? "white" : subRow.sel ? Qt.rgba(1, 1, 1, 0.10) : subTap.pressed ? Theme.panel : "transparent"
+                        }
                         Text {
-                            x: 30; anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width - 60; elide: Text.ElideRight
+                            x: 24; anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - 48; elide: Text.ElideRight
                             text: modelData.title
-                            color: parent.lit ? Theme.textOnLight : parent.sel ? Theme.text : Theme.textMuted
-                            font { family: Theme.font; pixelSize: 28; weight: parent.sel ? Font.Medium : Font.Normal }
+                            color: subRow.lit ? Theme.textOnLight : subRow.sel ? Theme.text : Theme.textMuted
+                            font { family: Theme.font; pixelSize: 30; weight: subRow.sel ? Font.Medium : Font.Normal }
                         }
                         TapHandler { id: subTap; onTapped: { page.sub = index; page.zone = "nav"; page.forceActiveFocus() } }
                     }
                 }
             }
-            Rectangle { x: Theme.margin + 530; y: 190; width: 1; height: parent.height - 250; color: Theme.panelLine }
 
-            // rechts: Inhalt
+            // rechts: Einträge
             Flickable {
                 id: contentFlick
-                x: Theme.margin + 560; y: 180
-                width: parent.width - x - Theme.margin
-                height: parent.height - y - 40
-                contentHeight: rowCol.implicitHeight + 40
+                x: Theme.margin + 600; y: 190
+                width: parent.width - x - Theme.margin + 24
+                height: parent.height - y - 30
+                contentHeight: rowCol.implicitHeight + 60
                 clip: true
                 Behavior on contentY { NumberAnimation { duration: Theme.fast; easing.type: Theme.ease } }
                 Column {
                     id: rowCol
-                    width: parent.width
-                    spacing: 6
+                    width: parent.width - 24
+                    x: 12
+                    spacing: 4
                     topPadding: 10
                     Repeater {
                         id: rowRepeater
@@ -414,7 +493,7 @@ Item {
                             width: rowCol.width
                             spec: modelData
                             lit: page.level === 1 && page.zone === "content" && page.row === index
-                            onActivated: { page.zone = "content"; page.row = index; if (modelData.act) modelData.act(); page.forceActiveFocus() }
+                            onActivated: { page.zone = "content"; page.row = index; page.activateRow(modelData); page.forceActiveFocus() }
                             onSlid: (v) => { page.zone = "content"; page.row = index; modelData.set(v) }
                         }
                     }
@@ -424,11 +503,61 @@ Item {
 
         // Zurück/Schließen für Touch (oben rechts)
         Rectangle {
-            anchors { right: parent.right; top: parent.top; rightMargin: Theme.margin; topMargin: 62 }
+            anchors { right: parent.right; top: parent.top; rightMargin: Theme.margin; topMargin: 66 }
             width: 64; height: 64; radius: 32
             color: backTap.pressed ? Theme.panelHi : Theme.panel
             Glyph { anchors.centerIn: parent; name: "close"; size: 28 }
-            TapHandler { id: backTap; onTapped: { if (page.level === 1) page.level = 0; else page.closed() } }
+            TapHandler { id: backTap; onTapped: { if (page.choice) page.choice = null; else if (page.level === 1) page.level = 0; else page.closed() } }
+        }
+
+        // ---- Auswahlliste (PS5: die Möglichkeiten eines Werts, Häkchen beim aktuellen) ----
+        Rectangle {
+            anchors.fill: parent
+            visible: page.choice !== null
+            color: Theme.scrim
+            MouseArea { anchors.fill: parent; onClicked: page.choice = null }
+            Rectangle {
+                anchors.centerIn: parent
+                width: 860; height: choiceCol.implicitHeight + 72; radius: 28
+                color: Theme.menuSolid; border.width: 1; border.color: Theme.panelLine
+                MouseArea { anchors.fill: parent }
+                Column {
+                    id: choiceCol
+                    x: 28; y: 36
+                    width: parent.width - 56
+                    spacing: 4
+                    Text {
+                        leftPadding: 22; bottomPadding: 18
+                        text: page.choice ? page.ev(page.choice.label) : ""
+                        color: Theme.text
+                        font { family: Theme.font; pixelSize: 36; weight: Font.Medium }
+                    }
+                    Repeater {
+                        model: page.choice ? page.choice.options : []
+                        delegate: Rectangle {
+                            required property int index
+                            required property var modelData
+                            readonly property bool lit: page.choiceIdx === index
+                            readonly property bool current: page.choice ? page.choice.current() === modelData.id : false
+                            width: choiceCol.width; height: 84; radius: 18
+                            color: lit ? "white" : optTap.pressed ? Theme.panelHi : "transparent"
+                            Glyph {
+                                x: 22; anchors.verticalCenter: parent.verticalCenter
+                                visible: parent.current
+                                name: "check"; size: 32; line: 2.6
+                                color: parent.lit ? Theme.textOnLight : Theme.accent
+                            }
+                            Text {
+                                x: 76; anchors.verticalCenter: parent.verticalCenter
+                                text: modelData.label
+                                color: parent.lit ? Theme.textOnLight : Theme.text
+                                font { family: Theme.font; pixelSize: 30; weight: parent.lit ? Font.Medium : Font.Normal }
+                            }
+                            TapHandler { id: optTap; onTapped: { page.choice.pick(modelData.id); page.choice = null; page.forceActiveFocus() } }
+                        }
+                    }
+                }
+            }
         }
 
         // ---- Texteingabe mit der Bildschirmtastatur ----
@@ -487,7 +616,17 @@ Item {
         }
     }
 
-    // ================= eine Zeile des Inhalts =================
+    // ================= Bausteine =================
+    // weicher Schein um den Fokus (PS5): zwei durchscheinende Ränder außen
+    component FocusGlow: Item {
+        property bool shown: false
+        property real radius: 18
+        visible: shown
+        Rectangle { anchors.fill: parent; anchors.margins: -5; radius: parent.radius + 5; color: "transparent"; border.width: 5; border.color: Qt.rgba(1, 1, 1, 0.10) }
+        Rectangle { anchors.fill: parent; anchors.margins: -10; radius: parent.radius + 10; color: "transparent"; border.width: 5; border.color: Qt.rgba(1, 1, 1, 0.04) }
+    }
+
+    // ein Eintrag rechts
     component SettingRow: Item {
         id: sr
         property var spec: ({})
@@ -497,77 +636,72 @@ Item {
         readonly property string type: spec.t || "info"
         readonly property string label: page.ev(spec.label) || ""
         readonly property string subText: page.ev(spec.sub) || ""
+        readonly property bool box: type !== "header" && type !== "note"
         readonly property color ink: lit ? Theme.textOnLight : Theme.text
         readonly property color inkMuted: lit ? Qt.rgba(0.06, 0.07, 0.09, 0.62) : Theme.textMuted
-        height: type === "header" ? 64 : type === "note" ? noteText.implicitHeight + 16 : type === "bar" ? 122 : subText ? 112 : 92
+        height: type === "header" ? 70 : type === "note" ? noteText.implicitHeight + 20 : type === "bar" ? 132 : subText ? 116 : 96
 
+        FocusGlow { anchors.fill: parent; shown: sr.lit; radius: 20 }
         Rectangle {   // Fläche: weiß mit Fokus, sonst nur beim Drücken
             anchors.fill: parent
-            visible: sr.type !== "header" && sr.type !== "note"
-            radius: 18
-            color: sr.lit ? "white" : rowTap.pressed && sr.spec.act ? Theme.panelHi : "transparent"   // (ohne Blende: Schrift und Fläche wechseln zugleich)
-        }
-        Rectangle {   // feine Trennlinie wie in den PS5-Listen (nicht unter der gewählten Zeile)
-            visible: sr.type !== "header" && sr.type !== "note" && !sr.lit
-            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 28; rightMargin: 28 }
-            height: 1; color: Qt.rgba(1, 1, 1, 0.06)
+            visible: sr.box
+            radius: 20
+            color: sr.lit ? "white" : rowTap.pressed ? Theme.panelHi : "transparent"
         }
 
-        // Kopfzeile eines Abschnitts
-        Text {
+        Text {   // Abschnittstitel
             visible: sr.type === "header"
-            x: 28; anchors.bottom: parent.bottom; anchors.bottomMargin: 10
+            x: 32; anchors.bottom: parent.bottom; anchors.bottomMargin: 12
             text: sr.label
             color: Theme.textMuted
             font { family: Theme.font; pixelSize: 24; weight: Font.Medium }
         }
-        // Hinweistext
-        Text {
+        Text {   // Hinweistext
             id: noteText
             visible: sr.type === "note"
-            x: 28; y: 8; width: parent.width - 56
+            x: 32; y: 10; width: parent.width - 64
             wrapMode: Text.WordWrap
             text: sr.spec.text || ""
             color: sr.spec.warn ? Theme.warn : Theme.textDim
-            font { family: Theme.font; pixelSize: 22 }
+            font { family: Theme.font; pixelSize: 23 }
         }
 
-        // links: Symbol (Listen), Name, Untertitel
         Glyph {
             id: rowGlyph
             visible: sr.type === "item" && !!sr.spec.glyph
-            x: 28; anchors.verticalCenter: parent.verticalCenter
-            name: sr.spec.glyph || "info"; size: 34; color: sr.ink
+            x: 32; anchors.verticalCenter: parent.verticalCenter
+            name: sr.spec.glyph || "info"; size: 36; color: sr.ink
         }
-        Column {
-            visible: sr.type !== "header" && sr.type !== "note"
-            x: rowGlyph.visible ? 84 : 28
-            y: sr.type === "bar" ? 18 : (sr.height - implicitHeight) / 2
-            width: sr.type === "slider" ? parent.width * 0.38 : parent.width - x - 440
-            spacing: 4
+        Column {   // Name und Erklärung
+            visible: sr.box
+            x: rowGlyph.visible ? 92 : 32
+            y: sr.type === "bar" ? 20 : (sr.height - implicitHeight) / 2
+            width: sr.type === "slider" ? sr.width * 0.36 : sr.width - x - 420
+            spacing: 6
             Text {
                 width: parent.width; elide: Text.ElideRight
                 text: sr.label
                 color: sr.ink
-                font { family: Theme.font; pixelSize: 29; weight: sr.lit ? Font.Medium : Font.Normal }
+                font { family: Theme.font; pixelSize: 31; weight: sr.lit ? Font.Medium : Font.Normal }
             }
             Text {
                 visible: sr.subText.length > 0 && sr.type !== "bar"
-                width: sr.width - parent.x - (sr.type === "toggle" ? 150 : 60); elide: Text.ElideRight
+                width: sr.width - parent.x - (sr.type === "toggle" ? 160 : sr.type === "slider" ? sr.width * 0.5 : 60); elide: Text.ElideRight
                 text: sr.subText
                 color: sr.inkMuted
-                font { family: Theme.font; pixelSize: 21 }
+                font { family: Theme.font; pixelSize: 22 }
             }
         }
 
-        // rechts: Wert / Schalter / Pfeile / Signal
-        Row {
-            visible: sr.type === "info" || sr.type === "value" || sr.type === "item" || sr.type === "action"
+        Row {   // rechts: Wert, Signal, ›
+            visible: sr.type === "info" || sr.type === "choice" || sr.type === "choice-text" || sr.type === "item" || sr.type === "action"
             anchors { right: parent.right; rightMargin: 32; verticalCenter: parent.verticalCenter }
-            spacing: 16
-            Text {   // (Wertzeile: ‹ wenn fokussiert)
-                visible: sr.type === "value" && sr.lit && !!sr.spec.adjust
-                text: "‹"; color: sr.ink; font { family: Theme.font; pixelSize: 34 }
+            spacing: 18
+            Text {   // Zweitfunktion (□)
+                visible: sr.lit && !!sr.spec.alt
+                text: "□ " + (sr.spec.altLabel || "")
+                color: sr.inkMuted
+                font { family: Theme.font; pixelSize: 22 }
                 anchors.verticalCenter: parent.verticalCenter
             }
             Row {   // WLAN-Signal: vier Balken
@@ -587,57 +721,50 @@ Item {
             Text {
                 visible: text.length > 0
                 text: sr.type === "action" ? "" : (page.ev(sr.spec.value) || "")
-                color: sr.type === "value" ? sr.ink : sr.inkMuted
-                font { family: Theme.font; pixelSize: 27 }
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Text {
-                visible: sr.type === "value" && sr.lit && !!sr.spec.adjust
-                text: "›"; color: sr.ink; font { family: Theme.font; pixelSize: 34 }
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Text {   // Zweitfunktion (□)
-                visible: sr.lit && !!sr.spec.alt
-                text: "□ " + (sr.spec.altLabel || "")
                 color: sr.inkMuted
-                font { family: Theme.font; pixelSize: 22 }
+                font { family: Theme.font; pixelSize: 28 }
                 anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {   // › öffnet etwas (Auswahl, Eingabe, Verbinden)
+                visible: sr.type === "choice" || sr.type === "choice-text" || sr.type === "action" || !!sr.spec.chevron
+                text: "›"
+                color: sr.inkMuted
+                font { family: Theme.font; pixelSize: 40; weight: Font.Light }
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenterOffset: -3
             }
         }
 
-        // Schalter (PS5: Pille, an = Akzentfarbe)
-        Rectangle {
+        Rectangle {   // Schalter (PS5-Pille; an: Akzentfarbe, Knopf rechts)
             id: sw
             visible: sr.type === "toggle"
             readonly property bool on: sr.type === "toggle" && !!sr.spec.get && sr.spec.get()
             anchors { right: parent.right; rightMargin: 32; verticalCenter: parent.verticalCenter }
-            width: 84; height: 44; radius: 22
-            color: on ? Theme.accent : sr.lit ? "#c9c9cc" : Qt.rgba(1, 1, 1, 0.22)
+            width: 88; height: 46; radius: 23
+            color: on ? Theme.accent : sr.lit ? "#c4c4c8" : Qt.rgba(1, 1, 1, 0.24)
             Behavior on color { ColorAnimation { duration: Theme.fast } }
             Rectangle {
-                width: 36; height: 36; radius: 18; color: "white"
+                width: 38; height: 38; radius: 19; color: "white"
                 anchors.verticalCenter: parent.verticalCenter
                 x: sw.on ? parent.width - width - 4 : 4
                 Behavior on x { NumberAnimation { duration: Theme.fast; easing.type: Theme.ease } }
             }
         }
 
-        // Schieber (Lautstärke, Helligkeit): rechts neben dem Namen, Wert dahinter
-        Item {
+        Item {   // Schieber
             id: slider
             visible: sr.type === "slider"
             readonly property real v: sr.type === "slider" && sr.spec.get ? Math.max(0, Math.min(1, sr.spec.get())) : 0
             anchors { right: valText.left; rightMargin: 28; verticalCenter: parent.verticalCenter }
-            width: Math.min(560, parent.width * 0.42); height: 56
+            width: Math.min(600, parent.width * 0.44); height: 56
             Rectangle {
-                id: track
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width; height: 8; radius: 4
                 color: sr.lit ? Qt.rgba(0, 0, 0, 0.14) : Qt.rgba(1, 1, 1, 0.18)
                 Rectangle { width: Math.max(height, slider.v * parent.width); height: parent.height; radius: 4; color: sr.lit ? Theme.textOnLight : "white" }
             }
             Rectangle {
-                width: 30; height: 30; radius: 15
+                width: 32; height: 32; radius: 16
                 color: sr.lit ? Theme.textOnLight : "white"
                 anchors.verticalCenter: parent.verticalCenter
                 x: slider.v * (parent.width - width)
@@ -655,37 +782,36 @@ Item {
             id: valText
             visible: sr.type === "slider"
             anchors { right: parent.right; rightMargin: 32; verticalCenter: parent.verticalCenter }
-            width: 96; horizontalAlignment: Text.AlignRight
+            width: 70; horizontalAlignment: Text.AlignRight
             text: sr.type === "slider" && sr.spec.text ? sr.spec.text() : ""
             color: sr.ink
-            font { family: Theme.font; pixelSize: 27 }
+            font { family: Theme.font; pixelSize: 30 }
         }
 
-        // Balken (Speicher, Akku)
-        Item {
+        Item {   // Balken (Speicher, Akku)
             visible: sr.type === "bar"
-            anchors { left: parent.left; right: parent.right; leftMargin: 28; rightMargin: 32; bottom: parent.bottom; bottomMargin: 22 }
+            anchors { left: parent.left; right: parent.right; leftMargin: 32; rightMargin: 32; bottom: parent.bottom; bottomMargin: 24 }
             height: 34
             readonly property real u: sr.type === "bar" && sr.spec.used ? Math.max(0, Math.min(1, sr.spec.used())) : 0
             readonly property bool warn: sr.type === "bar" && sr.spec.warn ? sr.spec.warn() : false
             Rectangle {
                 anchors { left: parent.left; right: barValue.left; rightMargin: 28; verticalCenter: parent.verticalCenter }
-                height: 12; radius: 6
+                height: 14; radius: 7
                 color: sr.lit ? Qt.rgba(0, 0, 0, 0.12) : Qt.rgba(1, 1, 1, 0.14)
-                Rectangle { width: Math.max(parent.height, parent.parent.u * parent.width); height: parent.height; radius: 6; color: parent.parent.warn ? Theme.danger : Theme.accent }
+                Rectangle { width: Math.max(parent.height, parent.parent.u * parent.width); height: parent.height; radius: 7; color: parent.parent.warn ? Theme.danger : Theme.accent }
             }
             Text {
                 id: barValue
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                 text: sr.type === "bar" ? page.ev(sr.spec.value) : ""
                 color: sr.inkMuted
-                font { family: Theme.font; pixelSize: 24 }
+                font { family: Theme.font; pixelSize: 25 }
             }
         }
 
         TapHandler {
             id: rowTap
-            enabled: sr.type !== "header" && sr.type !== "note" && sr.type !== "slider"
+            enabled: sr.box && sr.type !== "slider"
             onTapped: sr.activated()
         }
     }

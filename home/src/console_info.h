@@ -16,6 +16,7 @@ class ConsoleInfo : public QObject {
 	// Werte dafür, jede Sekunde, solange sie an ist: CPU-Last, GPU-Last (Panfrost-fdinfo dieses Prozesses, braucht
 	// profiling=1: phoenix-power gpuprof), Takte, Arbeitsspeicher, Akku
 	Q_PROPERTY(bool perfOverlay READ perfOverlay NOTIFY changed)
+	Q_PROPERTY(int settingsRevision READ settingsRevision NOTIFY changed)   // (zählt bei setGameSetting: QML liest gameSetting() neu)
 	Q_PROPERTY(QString perfText READ perfText NOTIFY perfChanged)
 	Q_PROPERTY(QString hostname READ hostname NOTIFY changed)
 	Q_PROPERTY(QString os READ os NOTIFY changed)
@@ -35,10 +36,15 @@ public:
 	QString systemVersion() const { return m_version; }
 	bool devMode() const { return m_dev; }
 	bool perfOverlay() const { return m_perf; }
+	int settingsRevision() const { return m_rev; }
 	QString perfText() const { return m_perfText; }
 	Q_INVOKABLE void setPerfOverlay(bool on);
 	Q_INVOKABLE void setDevMode(bool on);
 	Q_INVOKABLE void setConsoleName(const QString &name);   // ~/vita/home/console-name (Einstellungen > System)
+	// gemeinsame Spiel-Einstellungen (~/vita/home/settings.ini, "schlüssel = wert", liest die Runtime beim Spielstart):
+	// game_language, aspect, shoulder_buttons
+	Q_INVOKABLE QString gameSetting(const QString &key, const QString &fallback) const;
+	Q_INVOKABLE void setGameSetting(const QString &key, const QString &value);
 	QString hostname() const { return m_host; }
 	QString os() const { return m_os; }
 	QString kernel() const { return m_kernel; }
@@ -63,6 +69,7 @@ signals:
 private:
 	QString m_host, m_os, m_kernel, m_name, m_version;
 	bool m_dev = false, m_perf = false;
+	int m_rev = 0;
 	QString m_perfText;
 	QTimer m_perfTimer;
 	unsigned long long m_cpuBusy = 0, m_cpuAll = 0, m_gpuF = 0, m_gpuV = 0;

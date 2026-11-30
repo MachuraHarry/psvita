@@ -162,6 +162,33 @@ void ConsoleInfo::samplePerf() {
 	emit perfChanged();
 }
 
+QString ConsoleInfo::gameSetting(const QString &key, const QString &fallback) const {
+	QFile f(QDir::homePath() + "/vita/home/settings.ini");
+	if (!f.open(QIODevice::ReadOnly)) return fallback;
+	for (const QByteArray &raw : f.readAll().split('\n')) {
+		const QString l = QString::fromUtf8(raw).trimmed();
+		if (l.startsWith('#') || !l.contains('=')) continue;
+		if (l.section('=', 0, 0).trimmed() == key) return l.section('=', 1).trimmed();
+	}
+	return fallback;
+}
+
+void ConsoleInfo::setGameSetting(const QString &key, const QString &value) {
+	const QString path = QDir::homePath() + "/vita/home/settings.ini";
+	QStringList lines;
+	{ QFile f(path); if (f.open(QIODevice::ReadOnly)) lines = QString::fromUtf8(f.readAll()).split('\n'); }
+	bool done = false;
+	for (QString &l : lines) {
+		const QString t = l.trimmed();
+		if (!t.startsWith('#') && t.contains('=') && t.section('=', 0, 0).trimmed() == key) { l = key + " = " + value; done = true; }
+	}
+	if (!done) { while (!lines.isEmpty() && lines.last().isEmpty()) lines.removeLast(); lines << key + " = " + value << QString(); }
+	QFile f(path + ".neu");
+	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) { f.write(lines.join('\n').toUtf8()); f.close(); QFile::remove(path); QFile::rename(path + ".neu", path); }
+	m_rev++;
+	emit changed();
+}
+
 void ConsoleInfo::setConsoleName(const QString &name) {
 	const QString n = name.simplified().left(32);
 	if (n.isEmpty()) return;
