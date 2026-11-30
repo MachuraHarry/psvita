@@ -1,4 +1,5 @@
 #include "console_info.h"
+#include "console_proc.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -84,4 +85,16 @@ void ConsoleInfo::toDesktop() {
 	QFile f(QDir::homePath() + "/vita/home/.to-desktop");
 	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write("1\n");
 	QCoreApplication::quit();
+}
+
+void ConsoleInfo::power(const QString &action) {
+	if (action != "off" && action != "reboot") return;
+	runCmd(this, "doas", {"/usr/local/sbin/nativ-power", action}, [this](int code, const QString &, const QString &err) {
+		if (code == 0) return;
+		const QString t = err.trimmed();
+		QString msg = t.isEmpty() ? QString("Konnte nicht schalten.") : t;
+		if (t.contains("Authentication required", Qt::CaseInsensitive) || t.contains("password", Qt::CaseInsensitive))
+			msg = "Keine Berechtigung für diese Aktion.";
+		emit powerFailed(msg);
+	});
 }

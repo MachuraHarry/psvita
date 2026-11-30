@@ -1,0 +1,9 @@
+#!/bin/sh
+# Nur diese beiden Aktionen. doas erlaubt der Konsole genau dieses Programm, ohne Passwort.
+case "$1" in
+	off) exec /sbin/poweroff ;;
+	reboot) exec /sbin/reboot ;;
+	check) exit 0 ;;
+esac
+echo "unbekannt" >&2
+exit 2

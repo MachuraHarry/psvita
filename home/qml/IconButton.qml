@@ -40,24 +40,78 @@ Item {
             PathMove { x: 5; y: 25 }  PathLine { x: 8; y: 22 }
         }
     }
-    // Glocke (Benachrichtigungen)
-    Shape {
+    // Glocke. Canvas statt Shape: die Bögen werden auf diesem Tablet sonst als einzelne Striche gezeichnet.
+    Canvas {
         anchors.centerIn: parent
         width: 30; height: 30
         visible: b.glyph === "bell"
-        preferredRendererType: Shape.CurveRenderer
-        ShapePath {
-            strokeColor: Theme.text; strokeWidth: 3; fillColor: "transparent"; capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-            startX: 7; startY: 21
-            PathLine { x: 7; y: 13 }
-            PathArc { x: 23; y: 13; radiusX: 8; radiusY: 8 }
-            PathLine { x: 23; y: 21 }
-            PathLine { x: 26; y: 24 }
-            PathLine { x: 4; y: 24 }
-            PathLine { x: 7; y: 21 }
-            PathMove { x: 12; y: 27 }
-            PathArc { x: 18; y: 27; radiusX: 3; radiusY: 3; direction: PathArc.Counterclockwise }
+        antialiasing: true
+        renderTarget: Canvas.Image
+        renderStrategy: Canvas.Immediate
+        onPaint: {
+            const ctx = getContext("2d")
+            ctx.reset()
+            ctx.clearRect(0, 0, width, height)
+            ctx.strokeStyle = "#f2f6ff"
+            ctx.fillStyle = "#f2f6ff"
+            ctx.lineWidth = 2.2
+            ctx.lineCap = "round"
+            ctx.lineJoin = "round"
+            // Punkte statt arc: die Bogenrichtung von Canvas ist hier andersherum
+            const cx = 15, cy = 13.5, r = 7
+            ctx.beginPath()
+            ctx.moveTo(5.5, 21.5)
+            ctx.lineTo(cx - r, cy)
+            for (let i = 1; i <= 12; i++) {
+                const a = Math.PI + Math.PI * i / 12
+                ctx.lineTo(cx + r * Math.cos(a), cy + r * Math.sin(a))
+            }
+            ctx.lineTo(24.5, 21.5)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.moveTo(5.5, 21.5)
+            ctx.lineTo(24.5, 21.5)
+            ctx.stroke()
+            ctx.beginPath()
+            const cr = 2.1, ccy = 25.4
+            for (let i = 0; i <= 10; i++) {
+                const a = Math.PI * 2 * i / 10
+                const x = cx + cr * Math.cos(a), y = ccy + cr * Math.sin(a)
+                if (i === 0) ctx.moveTo(x, y)
+                else ctx.lineTo(x, y)
+            }
+            ctx.closePath()
+            ctx.fill()
         }
+        Component.onCompleted: requestPaint()
+    }
+    // Strom: Kreis mit Strich nach oben. Canvas statt Shape: die Kurven von Shape werden auf
+    // diesem Tablet als einzelne Striche gezeichnet.
+    Canvas {
+        anchors.centerIn: parent
+        width: 30; height: 30
+        visible: b.glyph === "power"
+        antialiasing: true
+        renderTarget: Canvas.Image
+        renderStrategy: Canvas.Immediate
+        onPaint: {
+            const ctx = getContext("2d")
+            ctx.reset()
+            ctx.clearRect(0, 0, width, height)
+            ctx.strokeStyle = "#f2f6ff"
+            ctx.lineWidth = 2.2
+            ctx.lineCap = "round"
+            const cx = 15, cy = 16.5, r = 9
+            const top = -Math.PI / 2, gap = 0.95
+            ctx.beginPath()
+            ctx.arc(cx, cy, r, top + gap / 2, top + Math.PI * 2 - gap / 2, false)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.moveTo(cx, 3.5)
+            ctx.lineTo(cx, cy - 1)
+            ctx.stroke()
+        }
+        Component.onCompleted: requestPaint()
     }
     TapHandler { id: tap; onTapped: b.tapped() }
 }

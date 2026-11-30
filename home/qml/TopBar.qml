@@ -4,7 +4,7 @@ import Nativ
 
 // Obere Leiste im Stil der PS5: links die Reiter (Spiele / Medien / Bibliothek), rechts Suche, Einstellungen, Profil
 // (öffnet das Schnellmenü) und Uhr. Mit dem Controller ist die Leiste eine eigene Zone: focusIndex 0-2 Reiter,
-// 3 Suche, 4 Benachrichtigungen, 5 Einstellungen, 6 Profil; -1 = Fokus woanders.
+// 3 Suche, 4 Benachrichtigungen, 5 Einstellungen, 6 Strom, 7 Profil; -1 = Fokus woanders.
 Item {
     id: bar
     property real fps: 0
@@ -14,6 +14,7 @@ Item {
     signal sectionPicked(int index)
     signal searchTapped()
     signal settingsTapped()
+    signal powerTapped()
     signal profileTapped()
     signal bellTapped()
     height: 120
@@ -84,9 +85,10 @@ Item {
             }
         }
         IconButton { glyph: "settings"; onTapped: bar.settingsTapped(); FocusFrame { shown: bar.focusIndex === 5; baseRadius: 26 } }
+        IconButton { glyph: "power"; onTapped: bar.powerTapped(); FocusFrame { shown: bar.focusIndex === 6; baseRadius: 26 } }
         Rectangle {   // Profil: runder Avatar mit Initiale (öffnet das Schnellmenü)
             width: 52; height: 52; radius: 26
-            FocusFrame { shown: bar.focusIndex === 6; baseRadius: 26 }
+            FocusFrame { shown: bar.focusIndex === 7; baseRadius: 26 }
             TapHandler { onTapped: bar.profileTapped() }
             gradient: Gradient {
                 GradientStop { position: 0; color: Theme.accentSoft }

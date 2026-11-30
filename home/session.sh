@@ -11,6 +11,16 @@ GAMES=$HOME/vita/games
 DASH=${NATIV_HOME_BIN:-/data/vita/src/nativ-home/build/nativ-home}
 GUARD=$HOME/vita/menu/vita-guard          # Touch-Exit oben rechts (aus dem ersten Dashboard), 32 Bit
 RUN32=$HOME/vita/rt32/run32
+# Vorhang über den Übergängen (nativ-curtain): Fensterwechsel und Bildschirmdrehung bleiben unsichtbar
+CURTAIN=${NATIV_CURTAIN_BIN:-$(dirname "$DASH")/nativ-curtain}
+CREADY=/tmp/nativ-curtain.ready CSTOP=/tmp/nativ-curtain.stop
+curtain_up() {   # Vorhang sicherstellen (das Dashboard öffnet ihn beim Spielstart selbst) und warten, bis er steht
+  pgrep -x nativ-curtain >/dev/null && return
+  [ -x "$CURTAIN" ] || return
+  rm -f "$CREADY"
+  "$CURTAIN" --ready-file "$CREADY" --stop-file "$CSTOP" >/dev/null 2>&1 &
+  n=0; while [ $n -lt 30 ] && [ ! -f "$CREADY" ]; do usleep 40000; n=$((n+1)); done
+}
 export DISPLAY=${DISPLAY:-:0} XAUTHORITY=${XAUTHORITY:-$HOME/.Xauthority}
 mkdir -p "$H"
 # gemeinsame Spiel-Einstellungen: Vollbild ohne Fensterrahmen, Touch statt Maus (Nativ: RECOMP_SETTINGS_SHARED)
@@ -41,26 +51,34 @@ while :; do
   elif [ -x "$G/start.sh" ]; then script=start.sh
   else log "kein Startskript in $G"; printf '%s\n%s\n%s\n' "$id" 127 "kein Startskript gefunden" > "$H/last-run"; continue; fi
 
+  curtain_up
   log "Start $id ($script)"
   # Drehung: X bleibt während des Spiels ungedreht, das Spiel dreht sein Bild selbst (RECOMP_WINDOW_ROTATE) -- die
   # Drehung des X-Servers (glamor) kostete auf der Mali-G71 die halbe GPU (Rayman 15 -> 25-31 fps, 2026-11-29)
   rot=$(xrandr --query 2>/dev/null | awk '$1 == "DSI-1" && $2 == "connected" { r = "normal"; for (k = 3; k <= NF; k++) { if ($k ~ /^\(/) break; if ($k ~ /^(left|right)$/) r = $k } print r; exit }')
   case $rot in left|right)
     touch "$PAUSE"
+    echo "$rot" > /tmp/nativ-game-rotate   # (vor dem Drehen: Vorhang und nativ-notify zeichnen dann passend gedreht)
     xrandr --output DSI-1 --rotate normal
     xinput set-prop "pointer:fts1ba90a" "Coordinate Transformation Matrix" 1 0 0 0 1 0 0 0 1 2>/dev/null
     export RECOMP_WINDOW_ROTATE=$rot VITA_ROTATE=$rot
-    echo "$rot" > /tmp/nativ-game-rotate   # (nativ-notify dreht seine Meldungen im Spiel passend mit)
     log "Drehung $rot: X ungedreht, das Spiel dreht selbst" ;;
   esac
   echo "$id" > "$H/last-game.id"   # (das Dashboard zeigt last-game.log nur beim Spiel, zu dem es gehört)
   t0=$(date +%s)
   ( cd "$G" && exec "./$script" ) > "$H/last-game.log" 2>&1 &
   game=$!
+  # Vorhang weg, sobald das Spiel sein Fenster samt Swapchain hat (Zeile "window: present mode") und die ersten
+  # Bilder ausgibt; endet das Spiel vorher, bleibt er für die Rückkehr stehen
+  ( n=0; while [ $n -lt 600 ] && kill -0 "$game" 2>/dev/null && ! grep -q "window: present mode" "$H/last-game.log"; do usleep 100000; n=$((n+1)); done
+    kill -0 "$game" 2>/dev/null && { usleep 900000; : > "$CSTOP"; } ) &
+  watcher=$!
   guard=
   if [ -x "$GUARD" ] && [ -x "$RUN32" ]; then "$RUN32" "$GUARD" "$game" >> "$H/session.log" 2>&1 & guard=$!; fi
   wait "$game"; rc=$?
   [ -n "$guard" ] && { kill "$guard" 2>/dev/null; wait "$guard" 2>/dev/null; }
+  kill "$watcher" 2>/dev/null
+  curtain_up   # schwarz, bevor zurückgedreht wird; das Dashboard nimmt den Vorhang nach seinem ersten Bild weg
   t1=$(date +%s)
   case $rot in left|right)   # Drehung zurück (auto-rotate übernimmt danach wieder)
     xrandr --output DSI-1 --rotate "$rot"

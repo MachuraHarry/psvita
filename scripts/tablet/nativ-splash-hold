@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+# NATIV-Standbild auf /dev/fb0, solange X noch nicht da ist.
+# Die Rohdaten sind die Boot-PNG, 90° im Uhrzeigersinn (xrandr right) und BGRX
+# (exynos7885: Rot bei Bit 16). Erzeugt auf dem Laptop:
+#   magick home/assets/nativ-boot.png -rotate 90 -depth 8 bgra:nativ-boot.fb
+import os
+import signal
+import time
+
+RAW = "/data/vita/home/nativ-boot.fb"
+FB = "/dev/fb0"
+READY = "/tmp/nativ-boot.ready"
+run = True
+
+
+def stop(signum, frame):
+	global run
+	run = False
+
+
+signal.signal(signal.SIGTERM, stop)
+signal.signal(signal.SIGINT, stop)
+
+try:
+	data = open(RAW, "rb").read()
+except OSError:
+	raise SystemExit(0)
+
+deadline = time.monotonic() + 180
+while run and time.monotonic() < deadline:
+	if os.path.exists(READY) or os.path.exists("/tmp/.X11-unix/X0"):
+		break
+	try:
+		fd = os.open(FB, os.O_WRONLY)
+		os.write(fd, data)
+		os.close(fd)
+	except OSError:
+		pass
+	time.sleep(0.25)

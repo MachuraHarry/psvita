@@ -1,0 +1,14 @@
+#!/sbin/openrc-run
+# Standbild, bevor LightDM und X das Display übernehmen. Nicht vor localmount:
+# die Rohdaten liegen auf /data.
+
+name="nativ-splash"
+description="NATIV-Startbild auf dem Framebuffer"
+command="/usr/local/bin/nativ-splash-hold"
+command_background=true
+pidfile="/run/nativ-splash.pid"
+
+depend() {
+	after localmount
+	before display-manager
+}

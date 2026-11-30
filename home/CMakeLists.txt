@@ -48,6 +48,7 @@ qt_add_qml_module(nativ-home
         qml/GameOptions.qml
         qml/SavesPage.qml
         qml/QuickMenu.qml
+        qml/PowerMenu.qml
         qml/OnScreenKeyboard.qml
         qml/SearchOverlay.qml
         qml/NotificationCenter.qml
@@ -75,4 +76,8 @@ qt_add_executable(nativ-notify
 )
 qt_add_resources(nativ-notify "notify_sounds" PREFIX "/" FILES sounds/notify.wav)
 target_link_libraries(nativ-notify PRIVATE Qt6::Widgets Qt6::DBus)
-install(TARGETS nativ-home nativ-notify RUNTIME DESTINATION bin)
+# nativ-curtain: schwarzer Vorhang über den Übergängen Dashboard <-> Spiel (Fensterwechsel und Bildschirmdrehung unsichtbar)
+qt_add_executable(nativ-curtain src/curtain_main.cpp)
+target_link_libraries(nativ-curtain PRIVATE Qt6::Widgets)
+
+install(TARGETS nativ-home nativ-notify nativ-curtain RUNTIME DESTINATION bin)

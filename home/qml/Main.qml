@@ -23,7 +23,17 @@ Window {
     // fps über die tatsächlich ausgegebenen Bilder
     property int frames: 0
     property real fps: 0
-    onFrameSwapped: frames++
+    property int bootWaitFrames: 0
+    onFrameSwapped: {
+        frames++
+        if (firstFrame) return
+        bootWaitFrames++
+        // Boot-Bild muss im ersten ausgegebenen Frame schon drin sein, sonst blitzt das Dashboard auf
+        if (bootHandoff && bootFade.status !== Image.Ready && bootFade.status !== Image.Error && bootWaitFrames < 45) return
+        firstFrame = true
+        if (bootHandoff) { games.dismissBootCurtain(); bootReveal.restart() }
+        else games.dismissCurtain()   // (Vorhang der Sitzung weg: Spielrückkehr)
+    }
     Timer { interval: 1000; running: true; repeat: true; onTriggered: { win.fps = win.frames; win.frames = 0 } }
 
     property int tab: 0                  // 0 Spiele, 1 Medien, 2 Bibliothek
@@ -44,6 +54,7 @@ Window {
         else if (i === 3) openSearch()
         else if (i === 4) { barFocus = false; notificationCenter.show() }
         else if (i === 5) settingsOpen = true
+        else if (i === 6) { barFocus = false; powerMenu.show() }
         else quickMenu.show()
     }
     function openSearch() { barFocus = false; setTab(2); search.show() }
@@ -83,6 +94,7 @@ Window {
         if (launching) return true
         if (display.brightness === 0 && display.maxBrightness > 0) { display.screenWake(); return true }   // Bildschirm aus: jede Taste weckt
         if (confirm.open) return confirm.key(k)
+        if (powerMenu.open) return powerMenu.key(k)
         if (crashCard.visible) { if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Escape || k === Qt.Key_Back) games.dismissLastRun(); return true }
         if (search.open) return search.key(k)
         if (quickMenu.open) return quickMenu.key(k)
@@ -94,7 +106,7 @@ Window {
         if (k === Qt.Key_PageDown) { setTab(tab + 1); return true }
         if (barFocus) {
             if (k === Qt.Key_Left) { barIdx = Math.max(0, barIdx - 1); return true }
-            if (k === Qt.Key_Right) { barIdx = Math.min(6, barIdx + 1); return true }
+            if (k === Qt.Key_Right) { barIdx = Math.min(7, barIdx + 1); return true }
             if (k === Qt.Key_Down || k === Qt.Key_Escape || k === Qt.Key_Back) { barFocus = false; return true }
             if (k === Qt.Key_Return || k === Qt.Key_Enter) { barActivate(barIdx); return true }
             return true
@@ -233,6 +245,7 @@ Window {
         onSectionPicked: (i) => { win.barFocus = false; win.setTab(i) }
         onSearchTapped: win.openSearch()
         onSettingsTapped: win.settingsOpen = true
+        onPowerTapped: { win.barFocus = false; powerMenu.show() }
         onProfileTapped: quickMenu.show()
         onBellTapped: { win.barFocus = false; notificationCenter.show() }
     }
@@ -308,8 +321,6 @@ Window {
         width: 300; height: width
         fillMode: Image.PreserveAspectCrop
         smooth: true; mipmap: true
-        layer.enabled: visible
-        layer.effect: MultiEffect { shadowEnabled: true; shadowBlur: 1.0; shadowOpacity: 0.6; shadowColor: "#0a2a6a" }
     }
     Text {
         id: launchTitle
@@ -337,19 +348,59 @@ Window {
             }
         }
         PauseAnimation { duration: 450 }
-        ParallelAnimation {   // alles nach Schwarz: das Spiel übernimmt hinter einem schwarzen Bildschirm
-            NumberAnimation { target: curtain; property: "opacity"; to: 1; duration: 380 }
-            NumberAnimation { target: launchIcon; property: "opacity"; to: 0; duration: 380; easing.type: Easing.InCubic }
-            NumberAnimation { target: launchIcon; property: "scale"; to: 1.12; duration: 380; easing.type: Easing.InCubic }
-            NumberAnimation { target: launchTitle; property: "opacity"; to: 0; duration: 300 }
-        }
-        ScriptAction {
-            script: {
-                if (games.requestLaunch(win.launchId)) Qt.quit()
-                else { win.launching = false; curtain.opacity = 0; hero.scale = 1; launchIcon.opacity = 1; launchIcon.scale = 1 }
-            }
+        // ganz schwarz, Icon und Titel bleiben: genau das Bild, das der Vorhang (nativ-curtain) zeigt
+        NumberAnimation { target: curtain; property: "opacity"; to: 1; duration: 300 }
+        ScriptAction { script: { games.startCurtain(launchIcon.source, launchTitle.text); curtainWait.waited = 0; curtainWait.start() } }
+    }
+    // erst wenn der Vorhang steht, beenden: Fensterwechsel und Bildschirmdrehung passieren unsichtbar dahinter
+    Timer {
+        id: curtainWait
+        property int waited: 0
+        interval: 40; repeat: true
+        onTriggered: {
+            waited += interval
+            if (!games.curtainReady() && waited < 1500) return
+            stop()
+            if (games.requestLaunch(win.launchId)) Qt.quit()
+            else { games.dismissCurtain(); win.launching = false; curtain.opacity = 0; hero.scale = 1; launchTitle.opacity = 0 }
         }
     }
+    // zurück vom Spiel: der Vorhang der Sitzung geht weg, sobald das erste eigene Bild gezeichnet ist
+    property bool firstFrame: false
+    // Kaltstart: dasselbe Standbild wie der Vorhang, ausgeblendet erst nach dessen Weggang
+    property bool bootHandoff: games.bootFadePending()
+
+    Image {
+        id: bootFade
+        z: 8000
+        anchors.fill: parent
+        visible: win.bootHandoff
+        opacity: win.bootHandoff ? 1 : 0
+        source: win.bootHandoff ? games.bootImage() : ""
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: false
+        cache: false
+        MouseArea { anchors.fill: parent; enabled: bootFade.opacity > 0.02 }
+    }
+    Timer {
+        id: bootReveal
+        interval: 40; repeat: true
+        property int waited: 0
+        onTriggered: {
+            waited += interval
+            if (waited < 80) return
+            if (games.bootCurtainReady() && waited < 500) return
+            stop()
+            bootFadeOut.start()
+        }
+    }
+    NumberAnimation {
+        id: bootFadeOut
+        target: bootFade; property: "opacity"; to: 0
+        duration: Theme.slow; easing.type: Easing.OutCubic
+        onFinished: { win.bootHandoff = false; games.finishBootFade() }
+    }
+
 
     // ---- der letzte Lauf endete mit einem Fehler: verständlich anzeigen statt kommentarlos zurückzukehren ----
     Rectangle {
@@ -399,6 +450,18 @@ Window {
         onQuitRequested: win.askQuit()
         onDesktopRequested: confirm.ask("Zum Desktop wechseln?", "Der Anmeldebildschirm erscheint, dort lässt sich XFCE wählen. Zurück zur Konsole: abmelden oder neu starten.",
                                         "Zum Desktop", "Abbrechen", function() { consoleInfo.toDesktop() })
+    }
+    PowerMenu {
+        id: powerMenu
+        onScreenOff: display.screenOff()
+        onRestart: confirm.ask("Neustarten?", "Laufende Spiele werden beendet. Die Konsole startet danach neu.",
+                               "Neustarten", "Abbrechen", function() { consoleInfo.power("reboot") }, true)
+        onShutdown: confirm.ask("Ausschalten?", "Laufende Spiele werden beendet. Die Konsole fährt herunter.",
+                                "Ausschalten", "Abbrechen", function() { consoleInfo.power("off") }, true)
+    }
+    Connections {
+        target: consoleInfo
+        function onPowerFailed(message) { confirm.ask("Nicht geschaltet", message, "OK", "") }
     }
     SettingsPage {
         id: settingsPage

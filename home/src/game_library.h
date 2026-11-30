@@ -46,6 +46,16 @@ public:
 	Q_PROPERTY(QVariantMap lastRun READ lastRun NOTIFY lastRunChanged)
 	QVariantMap lastRun() const { return m_lastRun; }
 	Q_INVOKABLE void dismissLastRun();
+	// Vorhang für den Übergang (nativ-curtain): öffnen mit Icon und Titel, ob er schon steht, wegnehmen
+	Q_INVOKABLE void startCurtain(const QUrl &icon, const QString &title);
+	Q_INVOKABLE bool curtainReady() const;
+	Q_INVOKABLE void dismissCurtain();
+	// Kaltstart: Standbild liegt über dem ersten Bild, dann blendet das Dashboard es aus
+	Q_INVOKABLE bool bootFadePending() const;
+	Q_INVOKABLE bool bootCurtainReady() const;
+	Q_INVOKABLE void dismissBootCurtain();
+	Q_INVOKABLE void finishBootFade();
+	Q_INVOKABLE QString bootImage() const;
 
 signals:
 	void countChanged();

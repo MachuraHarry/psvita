@@ -4,6 +4,8 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QCoreApplication>
+#include <QProcess>
 #include <algorithm>
 
 // param.sfo: Kopf "\0PSF", Schlüssel- und Datentabelle; gelesen werden TITLE und APP_VER
@@ -278,4 +280,37 @@ int LibraryProxy::indexOf(const QString &id) const {
 	for (int r = 0; r < rowCount(); r++)
 		if (index(r, 0).data(GameLibrary::IdRole).toString() == id) return r;
 	return -1;
+}
+
+// ---- Vorhang (nativ-curtain, liegt neben dem Dashboard) ----
+static const char CURTAIN_READY[] = "/tmp/nativ-curtain.ready", CURTAIN_STOP[] = "/tmp/nativ-curtain.stop";
+
+void GameLibrary::startCurtain(const QUrl &icon, const QString &title) {
+	QFile::remove(CURTAIN_READY);
+	QStringList args { "--ready-file", CURTAIN_READY, "--stop-file", CURTAIN_STOP, "--game-title", title };
+	if (icon.isLocalFile()) args << "--game-icon" << icon.toLocalFile();
+	QProcess::startDetached(QCoreApplication::applicationDirPath() + "/nativ-curtain", args);
+}
+
+bool GameLibrary::curtainReady() const { return QFileInfo::exists(CURTAIN_READY); }
+
+void GameLibrary::dismissCurtain() {
+	QFile f(CURTAIN_STOP);
+	if (f.open(QIODevice::WriteOnly)) f.write("1");
+}
+
+static const char BOOT_FADE[] = "/tmp/nativ-boot.fade", BOOT_READY[] = "/tmp/nativ-boot.ready";
+static const char BOOT_STOP[] = "/tmp/nativ-boot.stop", BOOT_DONE[] = "/tmp/nativ-booted";
+
+bool GameLibrary::bootFadePending() const { return QFileInfo::exists(BOOT_FADE); }
+bool GameLibrary::bootCurtainReady() const { return QFileInfo::exists(BOOT_READY); }
+QString GameLibrary::bootImage() const { return QUrl::fromLocalFile(m_home + "/nativ-boot.png").toString(); }
+void GameLibrary::dismissBootCurtain() {
+	QFile f(BOOT_STOP);
+	if (f.open(QIODevice::WriteOnly)) f.write("1");
+}
+void GameLibrary::finishBootFade() {
+	QFile::remove(BOOT_FADE);
+	QFile f(BOOT_DONE);
+	if (f.open(QIODevice::WriteOnly)) f.write("1");
 }

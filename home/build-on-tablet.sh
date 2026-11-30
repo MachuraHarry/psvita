@@ -13,11 +13,12 @@ ssh_() { ssh -o BatchMode=yes -o ConnectTimeout=8 "$TAB" "$@"; }
 
 echo "== Quellen aufs Tablet"
 ssh_ 'mkdir -p /data/vita/src/nativ-home'
-tar -C "$H" -c CMakeLists.txt src qml shaders sounds session.sh | ssh_ 'tar -C /data/vita/src/nativ-home -x'
+tar -C "$H" -c CMakeLists.txt src qml shaders sounds session.sh assets/nativ-boot.png | ssh_ 'tar -C /data/vita/src/nativ-home -x'
 echo "== Bauen auf dem Tablet"
 ssh_ 'mkdir -p /data/vita/tmp; export TMPDIR=/data/vita/tmp; cd /data/vita/src/nativ-home && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release > build-config.log 2>&1 || { tail -20 build-config.log; exit 1; }
       cmake --build build -j4 2>&1 | grep -E "error|warning: unused|FAILED|Linking" || true
-      ls -la build/nativ-home; mkdir -p ~/vita/home; cp session.sh ~/vita/home/session.sh; chmod +x ~/vita/home/session.sh'
+      ls -la build/nativ-home build/nativ-curtain; mkdir -p ~/vita/home; cp session.sh ~/vita/home/session.sh; chmod +x ~/vita/home/session.sh
+      cp assets/nativ-boot.png ~/vita/home/nativ-boot.png'
 if [[ $run == 1 ]]; then
   echo "== Start (Vollbild)"
   ssh_ 'cd /data/vita/src/nativ-home && DISPLAY=:0 XAUTHORITY=$HOME/.Xauthority ./build/nativ-home'

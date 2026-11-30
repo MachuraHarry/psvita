@@ -35,8 +35,11 @@ public:
 
 	Q_INVOKABLE void refresh();
 	Q_INVOKABLE void toDesktop();
+	// "off" fährt herunter, "reboot" startet neu. Braucht doas ohne Passwort (scripts/tablet/nativ-power).
+	Q_INVOKABLE void power(const QString &action);
 signals:
 	void changed();
+	void powerFailed(const QString &message);
 private:
 	QString m_host, m_os, m_kernel;
 	int m_cpu = -1, m_gpu = -1, m_bat = -1;
