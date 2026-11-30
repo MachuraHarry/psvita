@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Network ShaderTools Concurrent)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Network ShaderTools Concurrent DBus Widgets)
 qt_standard_project_setup(REQUIRES 6.5)
 
 qt_add_executable(nativ-home
@@ -22,6 +22,7 @@ qt_add_executable(nativ-home
     src/console_info.cpp src/console_info.h
     src/save_manager.cpp src/save_manager.h
     src/media_library.cpp src/media_library.h
+    src/notification_store.cpp src/notification_store.h
 )
 
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -49,6 +50,7 @@ qt_add_qml_module(nativ-home
         qml/QuickMenu.qml
         qml/OnScreenKeyboard.qml
         qml/SearchOverlay.qml
+        qml/NotificationCenter.qml
 )
 
 qt_add_shaders(nativ-home "shaders"
@@ -59,8 +61,18 @@ qt_add_shaders(nativ-home "shaders"
 # UI-Klänge (eigene Synthese: sounds/gen.py)
 qt_add_resources(nativ-home "sounds"
     PREFIX "/"
-    FILES sounds/move.wav sounds/select.wav sounds/back.wav sounds/open.wav sounds/start.wav
+    FILES sounds/move.wav sounds/select.wav sounds/back.wav sounds/open.wav sounds/start.wav sounds/notify.wav
 )
 
-target_link_libraries(nativ-home PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::Concurrent)
-install(TARGETS nativ-home RUNTIME DESTINATION bin)
+target_link_libraries(nativ-home PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::Concurrent Qt6::DBus)
+
+# nativ-notify: Benachrichtigungsdienst der Sitzung (org.freedesktop.Notifications, Toasts auch über Spielen).
+# Absichtlich Qt Widgets statt Quick: im Spiel kein zweiter GL-Kontext, die Karte wird in Software gezeichnet.
+qt_add_executable(nativ-notify
+    src/notify_main.cpp
+    src/notify_server.cpp src/notify_server.h
+    src/toast_window.cpp src/toast_window.h
+)
+qt_add_resources(nativ-notify "notify_sounds" PREFIX "/" FILES sounds/notify.wav)
+target_link_libraries(nativ-notify PRIVATE Qt6::Widgets Qt6::DBus)
+install(TARGETS nativ-home nativ-notify RUNTIME DESTINATION bin)

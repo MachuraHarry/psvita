@@ -48,4 +48,7 @@ random.seed(1)
 start = mix((0.0, tone([440], 1.2, decay=3.5)), (0.08, tone([554.4], 1.1, decay=3.5)), (0.16, tone([659.3], 1.0, decay=3.2)),
             (0.24, tone([880], 1.0, decay=3.0, harmonics=(1.0, 0.3, 0.1))))
 write("start", pad(start, 0.1))
+# Benachrichtigung: zwei weiche, glockige Töne (Terz aufwärts) mit langem Ausklang
+write("notify", pad(mix((0.0, tone([1046.5], 0.9, attack=0.006, decay=5.5, harmonics=(1.0, 0.35, 0.12))),
+                        (0.11, tone([1318.5], 1.0, attack=0.006, decay=5.0, harmonics=(1.0, 0.3, 0.1)))), 0.05))
 print("Klänge geschrieben nach", OUT)

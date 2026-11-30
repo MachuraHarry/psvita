@@ -40,5 +40,24 @@ Item {
             PathMove { x: 5; y: 25 }  PathLine { x: 8; y: 22 }
         }
     }
+    // Glocke (Benachrichtigungen)
+    Shape {
+        anchors.centerIn: parent
+        width: 30; height: 30
+        visible: b.glyph === "bell"
+        preferredRendererType: Shape.CurveRenderer
+        ShapePath {
+            strokeColor: Theme.text; strokeWidth: 3; fillColor: "transparent"; capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
+            startX: 7; startY: 21
+            PathLine { x: 7; y: 13 }
+            PathArc { x: 23; y: 13; radiusX: 8; radiusY: 8 }
+            PathLine { x: 23; y: 21 }
+            PathLine { x: 26; y: 24 }
+            PathLine { x: 4; y: 24 }
+            PathLine { x: 7; y: 21 }
+            PathMove { x: 12; y: 27 }
+            PathArc { x: 18; y: 27; radiusX: 3; radiusY: 3; direction: PathArc.Counterclockwise }
+        }
+    }
     TapHandler { id: tap; onTapped: b.tapped() }
 }

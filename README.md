@@ -451,6 +451,27 @@ Qt-Quick-Dashboard (`home/`, gebaut auf dem Tablet mit `home/build-on-tablet.sh`
   Reiter-Unterstrich; UI-Klänge sind eigene Synthese (`home/sounds/gen.py`).
 - Leistungsmessung: `NATIV_PROBE=fps` (Anzeige), `nobg,noshadow,notiles,noparticles` (Elemente abschalten).
 
+### Benachrichtigungen (nativ-notify)
+
+Dienst der NATIV-Sitzung (`home/src/notify_*.cpp`, startet aus `nativ-session` vor KDE Connect): Server für
+`org.freedesktop.Notifications`, also `notify-send`, KDE Connect (Benachrichtigungen des Handys) und jede Linux-App.
+Jede Meldung erscheint als **Toast oben rechts** im Stil der PS5 (gleitet herein, Zweiklang), auch über laufenden Spielen:
+ein Qt-Widgets-Fenster über allem, ohne Fokus, Touch geht durch; während eines Spiels liest es die Drehung aus
+`/tmp/nativ-game-rotate` (`session.sh`) und dreht die Karte mit. Verlauf in `~/vita/home/notifications.json` (60);
+das Dashboard zeigt ihn hinter der **Glocke** in der oberen Leiste (Zähler, Zentrale: □ entfernen, △ alle löschen) und
+ändert ihn über `org.nativ.Notifications`. Eigene Meldungen: Controller verbunden/getrennt, Handy-Gamepad, Laden,
+Akku 20/10/5 %, Spielstände.
+
+    notify-send -a "Test" "Titel" "Text"     # in der Sitzung (per SSH: DBUS_SESSION_BUS_ADDRESS der Sitzung setzen)
+
+Läuft schon ein anderer Dienst (z. B. per D-Bus aktiviertes `xfce4-notifyd`), meldet `nativ-notify` „belegt“ und endet;
+in der NATIV-Sitzung startet er zuerst. Protokoll: `/data/vita/tmp/nativ-notify.log`.
+
+**Mehrere Gamepads in Spielen:** Nativ öffnet alle Gamepads; aktiv ist das, an dem zuletzt eine Taste gedrückt (oder ein
+Stick weit bewegt) wurde. Vorher las es nur das erste -- auf dem Tablet das stets vorhandene virtuelle Handy-Gamepad --,
+der Steam Controller blieb ungeöffnet im Lizard Mode (Tasten kamen als Tastatur an). Meldet sich der Steam Controller nach
+einem Neu-Anmelden des Empfängers nur noch als Tastatur, einmal aus- und einschalten (Steam-Taste lange, dann kurz).
+
 ### Steam Controller (Model 1001) über den Funk-Dongle
 
 Der Dongle steckt per USB-C-OTG-Adapter am Tablet. Zwei Dinge waren nötig (Stand 2026-11-30):

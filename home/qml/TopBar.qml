@@ -4,7 +4,7 @@ import Nativ
 
 // Obere Leiste im Stil der PS5: links die Reiter (Spiele / Medien / Bibliothek), rechts Suche, Einstellungen, Profil
 // (öffnet das Schnellmenü) und Uhr. Mit dem Controller ist die Leiste eine eigene Zone: focusIndex 0-2 Reiter,
-// 3 Suche, 4 Einstellungen, 5 Profil; -1 = Fokus woanders.
+// 3 Suche, 4 Benachrichtigungen, 5 Einstellungen, 6 Profil; -1 = Fokus woanders.
 Item {
     id: bar
     property real fps: 0
@@ -15,6 +15,7 @@ Item {
     signal searchTapped()
     signal settingsTapped()
     signal profileTapped()
+    signal bellTapped()
     height: 120
 
     Row {
@@ -62,10 +63,30 @@ Item {
             font { family: Theme.font; pixelSize: Theme.fontSmall }
         }
         IconButton { glyph: "search"; onTapped: bar.searchTapped(); FocusFrame { shown: bar.focusIndex === 3; baseRadius: 26 } }
-        IconButton { glyph: "settings"; onTapped: bar.settingsTapped(); FocusFrame { shown: bar.focusIndex === 4; baseRadius: 26 } }
+        IconButton {   // Benachrichtigungen, mit Zähler der ungelesenen
+            glyph: "bell"
+            onTapped: bar.bellTapped()
+            FocusFrame { shown: bar.focusIndex === 4; baseRadius: 26 }
+            Rectangle {
+                visible: notifications.unread > 0
+                anchors { right: parent.right; top: parent.top; rightMargin: -4; topMargin: -2 }
+                width: Math.max(24, badge.implicitWidth + 12); height: 24; radius: 12
+                color: Theme.accent
+                border.width: 2; border.color: Theme.bgBottom
+                Text { id: badge; anchors.centerIn: parent; text: notifications.unread > 9 ? "9+" : notifications.unread; color: "white"; font { family: Theme.font; pixelSize: 14; weight: Font.DemiBold } }
+                SequentialAnimation on scale {   // kurzes Aufploppen bei neuen Meldungen
+                    id: pop
+                    running: false
+                    NumberAnimation { to: 1.35; duration: 140; easing.type: Easing.OutQuad }
+                    NumberAnimation { to: 1.0; duration: 260; easing.type: Easing.OutBack }
+                }
+                Connections { target: notifications; function onUnreadChanged() { pop.restart() } }
+            }
+        }
+        IconButton { glyph: "settings"; onTapped: bar.settingsTapped(); FocusFrame { shown: bar.focusIndex === 5; baseRadius: 26 } }
         Rectangle {   // Profil: runder Avatar mit Initiale (öffnet das Schnellmenü)
             width: 52; height: 52; radius: 26
-            FocusFrame { shown: bar.focusIndex === 5; baseRadius: 26 }
+            FocusFrame { shown: bar.focusIndex === 6; baseRadius: 26 }
             TapHandler { onTapped: bar.profileTapped() }
             gradient: Gradient {
                 GradientStop { position: 0; color: Theme.accentSoft }

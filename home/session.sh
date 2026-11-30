@@ -21,7 +21,7 @@ grep -q '^shoulder_buttons' "$H/settings.ini" || echo 'shoulder_buttons = bumper
 export RECOMP_SETTINGS_SHARED=$H/settings.ini
 log() { echo "[$(date +%H:%M:%S)] $*" >> "$H/session.log"; }
 PAUSE=/tmp/auto-rotate-$(id -u).pause   # (auto-rotate.sh dreht nichts, solange sie da ist)
-rm -f "$PAUSE"
+rm -f "$PAUSE" /tmp/nativ-game-rotate
 : > "$H/session.log"
 
 # nur eine Sitzung zur Zeit
@@ -50,6 +50,7 @@ while :; do
     xrandr --output DSI-1 --rotate normal
     xinput set-prop "pointer:fts1ba90a" "Coordinate Transformation Matrix" 1 0 0 0 1 0 0 0 1 2>/dev/null
     export RECOMP_WINDOW_ROTATE=$rot VITA_ROTATE=$rot
+    echo "$rot" > /tmp/nativ-game-rotate   # (nativ-notify dreht seine Meldungen im Spiel passend mit)
     log "Drehung $rot: X ungedreht, das Spiel dreht selbst" ;;
   esac
   echo "$id" > "$H/last-game.id"   # (das Dashboard zeigt last-game.log nur beim Spiel, zu dem es gehört)
@@ -65,6 +66,7 @@ while :; do
     xrandr --output DSI-1 --rotate "$rot"
     if [ "$rot" = left ]; then m="0 -1 1 1 0 0 0 0 1"; else m="0 1 0 -1 0 1 0 0 1"; fi
     xinput set-prop "pointer:fts1ba90a" "Coordinate Transformation Matrix" $m 2>/dev/null
+    rm -f /tmp/nativ-game-rotate
     unset RECOMP_WINDOW_ROTATE VITA_ROTATE ;;
   esac
   rm -f "$PAUSE"

@@ -26,5 +26,7 @@ dashboard/out/
 *.mp3
 *.ogg
 *.wav
+# eigene UI-Klänge (home/sounds/gen.py) gehören ins Repo
+!home/sounds/*.wav
 updates/
 __pycache__/

@@ -9,8 +9,16 @@ zu, also sehen ihn Nativ, alle Spiele und das Dashboard wie einen angeschlossene
     vita-pad.py [--port 8080]        (Autostart: ~/.config/autostart/vita-pad.desktop)
 Braucht Schreibrecht auf /dev/uinput (udev-Regel: GROUP="input", MODE="0660"). Nur Standardbibliothek.
 """
-import argparse, base64, fcntl, hashlib, json, os, socket, struct, sys, threading, time
+import argparse, base64, fcntl, hashlib, json, os, socket, struct, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+def notify(title, body):
+    """Meldung an den Benachrichtigungsdienst der Sitzung (nativ-notify); ohne ihn (oder ohne notify-send) still."""
+    try:
+        subprocess.Popen(["notify-send", "-a", "Handy-Gamepad", title, body], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
 
 # ---- uinput (linux/uinput.h, linux/input-event-codes.h) ----
 EV_SYN, EV_KEY, EV_ABS = 0x00, 0x01, 0x03
@@ -124,6 +132,7 @@ class Handler(BaseHTTPRequestHandler):
             sock = self.connection
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             print(f"vita-pad: Handy verbunden ({self.client_address[0]})", flush=True)
+            notify("Handy-Gamepad verbunden", f"Controller über den Browser ({self.client_address[0]})")
             try:
                 for text in ws_frames(sock):
                     try:
@@ -135,6 +144,7 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 PAD.release_all()   # (Verbindung weg: nichts bleibt gedrückt)
                 print("vita-pad: Handy getrennt", flush=True)
+                notify("Handy-Gamepad getrennt", "Die Verbindung zum Browser ist beendet.")
             self.close_connection = True
             return
         if self.path in ("/", "/index.html"):

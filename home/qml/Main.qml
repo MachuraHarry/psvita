@@ -42,7 +42,8 @@ Window {
     function barActivate(i) {
         if (i <= 2) { setTab(i); barFocus = false }
         else if (i === 3) openSearch()
-        else if (i === 4) settingsOpen = true
+        else if (i === 4) { barFocus = false; notificationCenter.show() }
+        else if (i === 5) settingsOpen = true
         else quickMenu.show()
     }
     function openSearch() { barFocus = false; setTab(2); search.show() }
@@ -86,13 +87,14 @@ Window {
         if (search.open) return search.key(k)
         if (quickMenu.open) return quickMenu.key(k)
         if (savesPage.open) return savesPage.key(k)
+        if (notificationCenter.open) return notificationCenter.key(k)
         if (options.open) return options.key(k)
         if (k === Qt.Key_Home) { quickMenu.show(); return true }
         if (k === Qt.Key_PageUp) { setTab(tab - 1); return true }
         if (k === Qt.Key_PageDown) { setTab(tab + 1); return true }
         if (barFocus) {
             if (k === Qt.Key_Left) { barIdx = Math.max(0, barIdx - 1); return true }
-            if (k === Qt.Key_Right) { barIdx = Math.min(5, barIdx + 1); return true }
+            if (k === Qt.Key_Right) { barIdx = Math.min(6, barIdx + 1); return true }
             if (k === Qt.Key_Down || k === Qt.Key_Escape || k === Qt.Key_Back) { barFocus = false; return true }
             if (k === Qt.Key_Return || k === Qt.Key_Enter) { barActivate(barIdx); return true }
             return true
@@ -232,6 +234,7 @@ Window {
         onSearchTapped: win.openSearch()
         onSettingsTapped: win.settingsOpen = true
         onProfileTapped: quickMenu.show()
+        onBellTapped: { win.barFocus = false; notificationCenter.show() }
     }
 
     // vom unteren Rand nach oben wischen: Schnellmenü
@@ -383,6 +386,12 @@ Window {
         onSaves: (id) => savesPage.show(id)
     }
     SavesPage { id: savesPage; confirm: confirm }
+    NotificationCenter { id: notificationCenter; confirm: confirm }
+    // Spielstände: Ergebnis als Benachrichtigung (Toast über allem, bleibt im Verlauf)
+    Connections {
+        target: saves
+        function onBusyChanged() { if (!saves.busy && saves.message) notifications.send("Spielstände", saves.message, "Spielstände") }
+    }
     SearchOverlay { id: search }
     QuickMenu {
         id: quickMenu
