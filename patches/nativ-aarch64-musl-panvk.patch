@@ -2035,7 +2035,7 @@ index f051b47..59e3b15 100644
  double plat_cpu_seconds(void) {
  	struct rusage ru; getrusage(RUSAGE_SELF, &ru);
 diff --git c/runtime/ui/window.c w/runtime/ui/window.c
-index 24f7e93..1ba668c 100644
+index 24f7e93..21b2bd9 100644
 --- c/runtime/ui/window.c
 +++ w/runtime/ui/window.c
 @@ -30,6 +30,7 @@
@@ -2158,7 +2158,7 @@ index 24f7e93..1ba668c 100644
  	{	/* the app icon (assets/brand): the install's, as vitarecomp run names it (an AppImage's moves on every start), else
  		 * the one the build saw */
  		const char *ip = getenv("RECOMP_ICON");
-@@ -1108,7 +1142,8 @@ void window_run(void *(*fn)(void *), void *arg) {
+@@ -1108,9 +1142,16 @@ void window_run(void *(*fn)(void *), void *arg) {
  	 * scripted test that cares what the window looks like */
  	{ char b[16]; settings_str("aspect", "fit", b, sizeof b);
  	  aspect_mode = !strcmp(b, "stretch") ? ASPECT_STRETCH : !strcmp(b, "fill") ? ASPECT_FILL : ASPECT_FIT; }   /* window_set_aspect also saves: read it in directly instead, nothing changed yet */
@@ -2167,8 +2167,16 @@ index 24f7e93..1ba668c 100644
 +	SDL_ShowWindow(win);
  	if (gpu) overlay_init(gpu, win, SDL_GetGPUSwapchainTextureFormat(gpu, win));
  	SDL_Gamepad *pad = 0;
++	/* every connected gamepad is open; "pad" is the one in hand -- a button (or a stick pushed far) on another makes
++	 * that one the pad. Before, only the first one ever added was opened: on the tablet that is the phone pad's
++	 * always-present virtual device, so a Steam Controller plugged in later was never read (and, never opened, stayed
++	 * in its keyboard/mouse "lizard" mode, its buttons arriving as keys) */
++	enum { PADS_MAX = 8 };
++	SDL_Gamepad *pads_open[PADS_MAX] = {0};
  	int pad_back = 0, pad_start = 0, pad_combo_latch = 0;
-@@ -1122,6 +1157,12 @@ void window_run(void *(*fn)(void *), void *arg) {
+ 	uint64_t last_overlay_t = 0;
+ 	active = 1;
+@@ -1122,6 +1163,12 @@ void window_run(void *(*fn)(void *), void *arg) {
  		SDL_Event e;
  		finger_script();
  		while (SDL_PollEvent(&e)) {
@@ -2181,7 +2189,63 @@ index 24f7e93..1ba668c 100644
  			/* _exit, not SDL_Quit()+exit(): the game thread is still running and may be mid-call
  			 * into SDL (audio_output, window_present) or guest code; tearing down SDL subsystems
  			 * out from under it raced into a SIGSEGV at a null host function pointer. The OS
-@@ -1515,7 +1556,12 @@ void window_run(void *(*fn)(void *), void *arg) {
+@@ -1193,15 +1240,47 @@ void window_run(void *(*fn)(void *), void *arg) {
+ 					if (dn) { kbm_used(); kbm_auto = 1; snprintf(kbm_why, sizeof kbm_why, "the key %s", SDL_GetKeyName(e.key.key)); }
+ 				}
+ 			}
+-			if (e.type == SDL_EVENT_GAMEPAD_ADDED && !pad && (pad = SDL_OpenGamepad(e.gdevice.which)) != 0) {
+-				__atomic_store_n(&pad_connected, 1, __ATOMIC_RELAXED);
+-				/* a DS4/DualSense's gyroscope and accelerometer stream only once asked for (SDL's HIDAPI driver) */
+-				int g = SDL_GamepadHasSensor(pad, SDL_SENSOR_GYRO) && SDL_SetGamepadSensorEnabled(pad, SDL_SENSOR_GYRO, true);
+-				int a = SDL_GamepadHasSensor(pad, SDL_SENSOR_ACCEL) && SDL_SetGamepadSensorEnabled(pad, SDL_SENSOR_ACCEL, true);
+-				pad_gyro = g && a;
+-				fprintf(stderr, "gamepad: %s%s%s\n", SDL_GetGamepadName(pad) ? SDL_GetGamepadName(pad) : "?", SDL_GetNumGamepadTouchpads(pad) > 0 ? ", touchpad" : "", pad_gyro ? ", gyro" : "");
++			/* (re)make "next" the pad in hand: the old one's held state let go, the new one's motion sensors on */
++#define PAD_ACTIVATE(next) do { \
++				if (pad) { pad_gyro = 0; motion_lost(); gamepad_touch_release(); buttons = 0; for (int i_ = 0; i_ < 4; i_++) { sticks[i_] = 128; pad_raw[i_] = 0; } ptrig[0] = ptrig[1] = 0; } \
++				pad = (next); \
++				__atomic_store_n(&pad_connected, pad != 0, __ATOMIC_RELAXED); \
++				if (pad) { \
++					/* a DS4/DualSense's gyroscope and accelerometer stream only once asked for (SDL's HIDAPI driver) */ \
++					int g_ = SDL_GamepadHasSensor(pad, SDL_SENSOR_GYRO) && SDL_SetGamepadSensorEnabled(pad, SDL_SENSOR_GYRO, true); \
++					int a_ = SDL_GamepadHasSensor(pad, SDL_SENSOR_ACCEL) && SDL_SetGamepadSensorEnabled(pad, SDL_SENSOR_ACCEL, true); \
++					pad_gyro = g_ && a_; \
++					fprintf(stderr, "gamepad: %s%s%s\n", SDL_GetGamepadName(pad) ? SDL_GetGamepadName(pad) : "?", SDL_GetNumGamepadTouchpads(pad) > 0 ? ", touchpad" : "", pad_gyro ? ", gyro" : ""); \
++				} \
++			} while (0)
++			if (e.type == SDL_EVENT_GAMEPAD_ADDED) {
++				SDL_Gamepad *g = SDL_OpenGamepad(e.gdevice.which);
++				for (int i = 0; g && i < PADS_MAX; i++) if (!pads_open[i]) { pads_open[i] = g; g = 0; }
++				if (g) SDL_CloseGamepad(g);   /* (more than PADS_MAX: not read) */
++				else if (!pad) for (int i = 0; i < PADS_MAX; i++) if (pads_open[i] && SDL_GetGamepadID(pads_open[i]) == e.gdevice.which) { PAD_ACTIVATE(pads_open[i]); break; }
+ 			}
+-			if (e.type == SDL_EVENT_GAMEPAD_REMOVED && pad && SDL_GetGamepadID(pad) == e.gdevice.which) { SDL_CloseGamepad(pad); pad = 0; __atomic_store_n(&pad_connected, 0, __ATOMIC_RELAXED); pad_gyro = 0; motion_lost(); gamepad_touch_release(); buttons = 0; for (int i = 0; i < 4; i++) { sticks[i] = 128; pad_raw[i] = 0; } }
++			if (e.type == SDL_EVENT_GAMEPAD_REMOVED) {
++				for (int i = 0; i < PADS_MAX; i++) if (pads_open[i] && SDL_GetGamepadID(pads_open[i]) == e.gdevice.which) {
++					SDL_Gamepad *g = pads_open[i];
++					pads_open[i] = 0;
++					if (g == pad) {   /* the pad in hand is gone: another one takes over, if there is one */
++						SDL_Gamepad *next = 0;
++						for (int j = 0; j < PADS_MAX; j++) if (pads_open[j]) { next = pads_open[j]; break; }
++						PAD_ACTIVATE(next);
++					}
++					SDL_CloseGamepad(g);
++				}
++			}
++			/* a button, or a stick/trigger pushed well past rest, on another open pad: that one is in hand now */
++			if (pad && (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && (e.gaxis.value > 20000 || e.gaxis.value < -20000)))
++			    && e.gdevice.which != SDL_GetGamepadID(pad)) {
++				for (int i = 0; i < PADS_MAX; i++) if (pads_open[i] && SDL_GetGamepadID(pads_open[i]) == e.gdevice.which) { PAD_ACTIVATE(pads_open[i]); break; }
++			}
++			/* everything below reads the pad in hand only */
++			const int other_pad = pad && (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP || e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION ||
++			                              e.type == SDL_EVENT_GAMEPAD_SENSOR_UPDATE || e.type == SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN || e.type == SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION ||
++			                              e.type == SDL_EVENT_GAMEPAD_TOUCHPAD_UP) && e.gdevice.which != SDL_GetGamepadID(pad);
++			if (other_pad) continue;
+ 			if (e.type == SDL_EVENT_GAMEPAD_SENSOR_UPDATE) {
+ 				if (e.gsensor.sensor == SDL_SENSOR_ACCEL) motion_feed_accel(e.gsensor.data, e.gsensor.sensor_timestamp);
+ 				else if (e.gsensor.sensor == SDL_SENSOR_GYRO) motion_feed_gyro(e.gsensor.data, e.gsensor.sensor_timestamp);
+@@ -1515,7 +1594,12 @@ void window_run(void *(*fn)(void *), void *arg) {
  		if (overlay_game_paused()) { extern void gfx_shader_prep_tick(void); gfx_shader_prep_tick(); }   /* (a paused game doesn't present: the shader warm-up steps on from here, its prep card's too) */
  		if (self_paced) {   /* no vsync wait paces this loop: a present once the game has a new frame, else once a refresh (menus, the overlay); spinning presented ~1200 times a second and slowed the game */
  			const SDL_DisplayMode *dm = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win));
@@ -2195,7 +2259,7 @@ index 24f7e93..1ba668c 100644
  			while (!__atomic_load_n(&gnew, __ATOMIC_ACQUIRE) && !__atomic_load_n(&new_frame, __ATOMIC_ACQUIRE) && now_us() - last_paced_us < period) SDL_DelayPrecise(250000);
  			last_paced_us = now_us();
  		}
-@@ -1544,8 +1590,10 @@ void window_run(void *(*fn)(void *), void *arg) {
+@@ -1544,8 +1628,10 @@ void window_run(void *(*fn)(void *), void *arg) {
  		 * host's lock itself; see gpulock.h. The pacing is what it was: the acquire's wait finds the
  		 * fence done and blocks only in nextDrawable, for vsync, as before. */
  		static SDL_GPUFence *frame_fence[3]; static int frame_fi;
@@ -2206,7 +2270,7 @@ index 24f7e93..1ba668c 100644
  		/* this loop's SDL_GPU calls under the renderer's lock (gfx_dispatch.c), with Vulkan: SDL's Vulkan backend (3.4.16) isn't
  		 * safe against this thread recording and submitting while the renderer creates, records and submits on others. With
  		 * GPU transfers and snapshots on (gfx_gpu.c), which make and copy more each frame, Killzone crashed inside SDL in this
-@@ -1555,7 +1603,9 @@ void window_run(void *(*fn)(void *), void *arg) {
+@@ -1555,7 +1641,9 @@ void window_run(void *(*fn)(void *), void *arg) {
  		extern void gfx_lock_enter(void), gfx_lock_leave(void);
  		static int wlock = -1; if (wlock < 0) { const char *e = getenv("RECOMP_WINDOW_LOCK"), *dv = SDL_GetGPUDeviceDriver(gpu); wlock = e && *e ? *e != '0' : dv && !strcmp(dv, "vulkan"); }
  		if (wlock) gfx_lock_enter();
@@ -2216,7 +2280,7 @@ index 24f7e93..1ba668c 100644
  		if (wlock && !self_paced) gfx_lock_leave();   /* (vsync: the acquire waits a refresh, outside the lock) */
  		SDL_GPUTexture *swap = 0;
  		uint32_t ww = 0, wh = 0;
-@@ -1596,14 +1646,18 @@ void window_run(void *(*fn)(void *), void *arg) {
+@@ -1596,14 +1684,18 @@ void window_run(void *(*fn)(void *), void *arg) {
  			 * overlay's Display page picked (present_rect, above: fit/stretch/fill) */
  			uint32_t sw = gsrc ? gw : stw, sh = gsrc ? gh : sth;
  			float px, py, pw2, ph2, dx, dy, dw, dh;
@@ -2237,7 +2301,7 @@ index 24f7e93..1ba668c 100644
  				SDL_GPUBlitInfo blit = {
  					.source = { .texture = gsrc ? gsrc : src_tex, .mip_level = lv, .x = (Uint32)px >> lv, .y = (Uint32)py >> lv, .w = (Uint32)pw2 >> lv, .h = (Uint32)ph2 >> lv },
  					.destination = { .texture = swap, .x = (Uint32)dx, .y = (Uint32)dy, .w = (Uint32)dw, .h = (Uint32)dh },
-@@ -1643,9 +1697,25 @@ void window_run(void *(*fn)(void *), void *arg) {
+@@ -1643,9 +1735,25 @@ void window_run(void *(*fn)(void *), void *arg) {
  			if (rear_in_play) { float x0, y0, x1, y1; touch_to_point(0, REAR_Y0, &x0, &y0); touch_to_point(1920, REAR_Y1 + 1, &x1, &y1); rear[0] = x0; rear[1] = y0; rear[2] = x1 - x0; rear[3] = y1 - y0; }
  			overlay_marks(cmd, swap, ww, wh, dt, mk, nm, rear);
  		}
