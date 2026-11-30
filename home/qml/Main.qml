@@ -2,10 +2,16 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Window
 import QtMultimedia
+import QtQuick.Particles
 import Nativ
 
-// Startbildschirm im Stil der PS5: obere Leiste mit Bereichen, Kachelreihe (gewählte Kachel links, Name daneben),
-// unten links Titel mit Spielen- und Optionen-Knopf. Platzhalter-Kacheln, die echte Bibliothek kommt in Phase 2.
+// NATIV Home: Startbildschirm im Stil der PS5 mit drei Reitern (Spiele, Medien, Bibliothek), oberer Leiste und
+// Overlays (Spiel-Optionen, Spielstände, Schnellmenü, Suche, Rückfragen). Bedienung mit Controller und Touch:
+// Alle Tasten (auch vom Gamepad, gamepad_input.cpp) laufen durch route(): zuerst das oberste offene Overlay, dann die
+// obere Leiste (wenn sie den Fokus hat), dann die aktuelle Seite. Eine Seite, die eine Taste nicht braucht (↑ an
+// ihrem oberen Rand, ○ auf oberster Ebene), gibt sie zurück: ↑ geht in die Leiste, ○ zur Startseite bzw. zur
+// Rückfrage "Dashboard beenden?".
+//   ✕/Enter auswählen   ○/Esc zurück   △/Menu Optionen   □/Space Zweitfunktion   L/R Reiter   Home/Select Schnellmenü
 Window {
     id: win
     visible: true
@@ -20,10 +26,87 @@ Window {
     onFrameSwapped: frames++
     Timer { interval: 1000; running: true; repeat: true; onTriggered: { win.fps = win.frames; win.frames = 0 } }
 
+    property int tab: 0                  // 0 Spiele, 1 Medien, 2 Bibliothek
+    property bool barFocus: false        // Controller-Fokus in der oberen Leiste
+    property int barIdx: 0
+    property bool settingsOpen: false
+    readonly property var pages: [homePage, mediaPage, libraryPage]
+    // Motiv im Hintergrund: das gewählte Spiel der Start- bzw. Bibliotheksseite
+    readonly property var heroGame: tab === 0 ? homePage.current : tab === 2 ? libraryPage.current : ({})
+
+    function setTab(t) {
+        t = Math.max(0, Math.min(2, t))
+        if (t === tab) return
+        tab = t
+    }
+    function barActivate(i) {
+        if (i <= 2) { setTab(i); barFocus = false }
+        else if (i === 3) openSearch()
+        else if (i === 4) settingsOpen = true
+        else quickMenu.show()
+    }
+    function openSearch() { barFocus = false; setTab(2); search.show() }
+    function askQuit() {
+        confirm.ask("Dashboard beenden?", "Die NATIV-Sitzung startet es danach neu. Zum Desktop geht es über das Schnellmenü.",
+                    "Beenden", "Abbrechen", function() { Qt.quit() })
+    }
+    function addInfo() {
+        confirm.ask("Spiel hinzufügen",
+                    "Spiele werden auf dem Laptop vorbereitet und kommen von dort aufs Tablet:\n\n"
+                    + "    native32/vita-native.sh <spiel.vpk>\n\n"
+                    + "Ziel ist dieses Tablet" + (systemStatus.ip ? " (" + systemStatus.ip + ")" : "") + ". Neue Spiele erscheinen hier von selbst.",
+                    "OK", "")
+    }
+
+    // UI-Klänge zur Controller-Bedienung (sounds/gen.py: eigene Synthese)
+    function keySound(k) {
+        if (k === Qt.Key_Left || k === Qt.Key_Right || k === Qt.Key_Up || k === Qt.Key_Down || k === Qt.Key_PageUp || k === Qt.Key_PageDown) sfx.play("move")
+        else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) sfx.play("select")
+        else if (k === Qt.Key_Escape || k === Qt.Key_Back) sfx.play("back")
+        else if (k === Qt.Key_Home || k === Qt.Key_Menu) sfx.play("open")
+    }
+    QtObject {
+        id: sfx
+        readonly property real vol: audio.muted ? 0 : 0.45
+        property list<QtObject> fx: [
+            SoundEffect { objectName: "move"; source: "qrc:/sounds/move.wav"; volume: sfx.vol * 0.7 },
+            SoundEffect { objectName: "select"; source: "qrc:/sounds/select.wav"; volume: sfx.vol },
+            SoundEffect { objectName: "back"; source: "qrc:/sounds/back.wav"; volume: sfx.vol },
+            SoundEffect { objectName: "open"; source: "qrc:/sounds/open.wav"; volume: sfx.vol },
+            SoundEffect { objectName: "start"; source: "qrc:/sounds/start.wav"; volume: sfx.vol * 1.2 }
+        ]
+        function play(name) { for (let i = 0; i < fx.length; i++) if (fx[i].objectName === name) { fx[i].play(); return } }
+    }
+
+    function route(k) {
+        if (launching) return true
+        if (display.brightness === 0 && display.maxBrightness > 0) { display.screenWake(); return true }   // Bildschirm aus: jede Taste weckt
+        if (confirm.open) return confirm.key(k)
+        if (crashCard.visible) { if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Escape || k === Qt.Key_Back) games.dismissLastRun(); return true }
+        if (search.open) return search.key(k)
+        if (quickMenu.open) return quickMenu.key(k)
+        if (savesPage.open) return savesPage.key(k)
+        if (options.open) return options.key(k)
+        if (k === Qt.Key_Home) { quickMenu.show(); return true }
+        if (k === Qt.Key_PageUp) { setTab(tab - 1); return true }
+        if (k === Qt.Key_PageDown) { setTab(tab + 1); return true }
+        if (barFocus) {
+            if (k === Qt.Key_Left) { barIdx = Math.max(0, barIdx - 1); return true }
+            if (k === Qt.Key_Right) { barIdx = Math.min(5, barIdx + 1); return true }
+            if (k === Qt.Key_Down || k === Qt.Key_Escape || k === Qt.Key_Back) { barFocus = false; return true }
+            if (k === Qt.Key_Return || k === Qt.Key_Enter) { barActivate(barIdx); return true }
+            return true
+        }
+        if (pages[tab].key(k)) return true
+        if (k === Qt.Key_Up) { barFocus = true; barIdx = tab; return true }
+        if (k === Qt.Key_Escape || k === Qt.Key_Back) { if (tab !== 0) setTab(0); else askQuit(); return true }
+        return false
+    }
+
     // Hintergrund: Verlauf + Lichtflecken in einem Shader-Durchgang (shaders/background.frag)
     ShaderEffect {
         id: bg
-        visible: probe.indexOf("nobg") < 0 && !hero.covered
+        visible: probe.indexOf("nobg") < 0 && (!hero.covered || win.tab === 1)
         anchors.fill: parent
         // in halber Auflösung gerechnet (ein Viertel der Pixel) und hochskaliert: weiche Verläufe sehen gleich aus
         layer.enabled: true
@@ -44,116 +127,125 @@ Window {
     HeroBackground {
         id: hero
         anchors.fill: parent
-        source: tiles.currentItem ? tiles.currentItem.background : ""
-        fallbackIcon: tiles.currentItem ? tiles.currentItem.icon : ""
-        Timer { id: heroFade; interval: 700 }          // (während der Überblendung bleibt der Grund sichtbar)
-        onSourceChanged: heroFade.restart()
+        source: win.heroGame.background || ""
+        fallbackIcon: win.heroGame.icon || ""
+        opacity: win.tab === 1 ? 0 : win.tab === 2 ? 0.35 : 1   // (Bibliothek: Motiv nur angedeutet, das Raster steht im Vordergrund)
+        Behavior on opacity { NumberAnimation { duration: Theme.normal } }
+    }
+
+    // schwebende Lichtpunkte über dem Hintergrund (PS5): wenige, weich, langsam aufsteigend
+    ParticleSystem {
+        id: motes
+        anchors.fill: parent
+        running: !win.launching && probe.indexOf("noparticles") < 0
+        ImageParticle {
+            source: "qrc:///particleresources/fuzzydot.png"
+            color: "#a8c8ff"
+            colorVariation: 0.08
+            alpha: 0.55
+            alphaVariation: 0.3
+            entryEffect: ImageParticle.Fade
+        }
+        Emitter {
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            height: parent.height * 0.7
+            emitRate: 5
+            lifeSpan: 9000; lifeSpanVariation: 3000
+            size: 14; sizeVariation: 12; endSize: 6
+            velocity: AngleDirection { angle: 270; angleVariation: 30; magnitude: 22; magnitudeVariation: 12 }
+        }
+        Wander { xVariance: 50; pace: 25 }
+    }
+
+    // Tasten: ein Element hält den Fokus und verteilt (Einstellungen haben ihren eigenen)
+    Item {
+        id: keys
+        focus: !win.settingsOpen
+        Keys.onPressed: (e) => {
+            const wasLaunching = win.launching, dark = display.brightness === 0 && display.maxBrightness > 0
+            e.accepted = win.route(e.key)
+            if (e.accepted && !wasLaunching && !win.launching && !dark) win.keySound(e.key)
+        }
+    }
+
+    // Seiten: füllen das Fenster (Inhalt unter der Leiste), Wechsel mit Überblendung und leichtem Versatz
+    Item {
+        id: pageArea
+        anchors.fill: parent
+        component PageSlot: Item {
+            property int index: 0
+            anchors.fill: parent
+            opacity: win.tab === index ? 1 : 0
+            visible: opacity > 0
+            x: (index - win.tab) * 80 * (win.tab === index ? 0 : 1)
+            Behavior on opacity { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
+            Behavior on x { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
+            TapHandler { onTapped: win.barFocus = false }   // Tippen in die Seite holt den Fokus aus der Leiste
+        }
+        PageSlot {
+            index: 0
+            HomePage {
+                id: homePage
+                anchors.fill: parent
+                topInset: topBar.height
+                active: win.tab === 0 && !win.barFocus
+                onLaunchGame: (id) => win.launch(id)
+                onOptions: (id) => options.show(id)
+                onSaves: (id) => savesPage.show(id)
+                onSettings: win.settingsOpen = true
+                onLibrary: win.setTab(2)
+                onAddInfo: win.addInfo()
+            }
+        }
+        PageSlot {
+            index: 1
+            MediaPage {
+                id: mediaPage
+                anchors.fill: parent
+                topInset: topBar.height
+                active: win.tab === 1 && !win.barFocus
+            }
+        }
+        PageSlot {
+            index: 2
+            LibraryPage {
+                id: libraryPage
+                anchors.fill: parent
+                topInset: topBar.height
+                active: win.tab === 2 && !win.barFocus
+                onLaunchGame: (id) => win.launch(id)
+                onOptions: (id) => options.show(id)
+                onSearch: win.openSearch()
+            }
+        }
     }
 
     TopBar {
         id: topBar
         anchors { left: parent.left; right: parent.right; top: parent.top }
+        transform: Translate { id: topBarShift }
+        visible: mediaPage.viewer === ""
         fps: win.fps
+        section: win.tab
+        focusIndex: win.barFocus ? win.barIdx : -1
+        onSectionPicked: (i) => { win.barFocus = false; win.setTab(i) }
+        onSearchTapped: win.openSearch()
+        onSettingsTapped: win.settingsOpen = true
+        onProfileTapped: quickMenu.show()
     }
 
-    ListView {
-        id: tiles
-        visible: probe.indexOf("notiles") < 0
-        anchors { left: parent.left; right: parent.right; top: topBar.bottom; topMargin: 0 }
-        height: Theme.tileSizeFocus + 56
-        leftMargin: Theme.rowIndent; rightMargin: Theme.margin
-        orientation: ListView.Horizontal
-        spacing: Theme.gap
-        model: games
-        focus: true
-        clip: false
-        snapMode: ListView.SnapToItem
-        highlightRangeMode: ListView.StrictlyEnforceRange
-        preferredHighlightBegin: Theme.rowIndent
-        preferredHighlightEnd: Theme.rowIndent + 1   // (die gewählte Kachel steht immer ganz links)
-        highlightMoveDuration: Theme.normal
-        flickDeceleration: 2600
-        maximumFlickVelocity: 6000
-        delegate: GameTile {
-            required property int index
-            required property var model
-            title: model.title
-            icon: model.icon
-            background: model.background
-            mode: model.mode
-            lastPlayed: model.lastPlayed
-            playTime: model.playTime
-            version: model.version
-            update: model.update
-            focused: ListView.isCurrentItem
-            // wie bei der PS5: Kacheln links der gewählten verschwinden (die gewählte steht immer vorne)
-            opacity: index < tiles.currentIndex ? 0 : 1
-            Behavior on opacity { NumberAnimation { duration: Theme.fast } }
-            onActivated: tiles.currentIndex = index
-        }
-        Keys.onLeftPressed: decrementCurrentIndex()
-        Keys.onRightPressed: incrementCurrentIndex()
-        Keys.onReturnPressed: win.launch()
-        Keys.onEnterPressed: win.launch()
-    }
-
-    // Mitte links: großer Titel (bei der PS5 das Logo des Spiels), darunter Spielen- und Optionen-Knopf
-    Column {
-        id: info
-        anchors { left: parent.left; leftMargin: Theme.rowIndent; top: tiles.bottom; topMargin: 150 }
-        spacing: 22
-        Text {
-            id: title
-            text: tiles.currentItem ? tiles.currentItem.title : ""
-            color: Theme.text
-            font { family: Theme.font; pixelSize: 96; weight: Font.Bold }
-            onTextChanged: titleIn.restart()
-            ParallelAnimation {
-                id: titleIn
-                NumberAnimation { target: title; property: "opacity"; from: 0; to: 1; duration: Theme.normal; easing.type: Easing.OutCubic }
-                NumberAnimation { target: title; property: "x"; from: 30; to: 0; duration: Theme.normal; easing.type: Easing.OutCubic }
-            }
-        }
-        Text {
-            id: meta
-            text: {
-                const c = tiles.currentItem
-                if (!c) return games.count ? "" : "Noch keine Spiele – auf dem Laptop: native32/vita-native.sh <spiel.vpk>"
-                return [c.mode, "zuletzt gespielt: " + c.lastPlayed, c.playTime, c.version ? "v" + c.version : "", c.update ? "Update verfügbar: v" + c.update.replace(/^0/, "") : ""].filter(x => x).join("   ·   ")
-            }
-            color: Theme.textMuted
-            font { family: Theme.font; pixelSize: Theme.fontBody; weight: Font.Light }
-        }
-        Row {
-            spacing: 20
-            topPadding: 18
-            Rectangle {   // "Spielen" (Phase 4 startet hier das Spiel)
-                width: 360; height: 84; radius: 14
-                color: playTap.pressed ? "#d8e2f5" : "white"
-                scale: playTap.pressed ? 0.97 : 1.0
-                Behavior on scale { NumberAnimation { duration: Theme.fast } }
-                Text { anchors.centerIn: parent; text: "Spielen"; color: "#0a1430"; font { family: Theme.font; pixelSize: 30; weight: Font.DemiBold } }
-                TapHandler { id: playTap; onTapped: win.launch() }
-            }
-            MoreButton { }
+    // vom unteren Rand nach oben wischen: Schnellmenü
+    Item {
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+        height: 40
+        visible: !win.settingsOpen && mediaPage.viewer === ""
+        DragHandler {
+            target: null; xAxis.enabled: false
+            onActiveChanged: if (!active && centroid.pressPosition.y - centroid.position.y > 60) quickMenu.show()
         }
     }
 
-    // Untere Reihe: breite Karten (PS5: "Must see" / Aktivitäten)
-    Column {
-        anchors { left: parent.left; leftMargin: Theme.rowIndent; bottom: parent.bottom; bottomMargin: 70 }
-        spacing: 16
-        Text { text: "Für dich"; color: Theme.text; font { family: Theme.font; pixelSize: 26 } }
-        Row {
-            spacing: 18
-            ShelfCard { title: "Bibliothek"; subtitle: games.count + (games.count === 1 ? " Spiel" : " Spiele") }
-            ShelfCard { title: "Spielstände"; subtitle: "sichern und laden" }
-            ShelfCard { title: "Spiel hinzufügen"; subtitle: "vom Laptop übertragen" }
-            ShelfCard { title: "Einstellungen"; subtitle: "Ton, WLAN, Controller" }
-        }
-    }
-
-    // Hintergrundmusik: Endlosschleife, sanft eingeblendet. (Phase 4: beim Spielstart ausblenden, in den Einstellungen abschaltbar)
+    // Hintergrundmusik: Endlosschleife, sanft eingeblendet; schweigt beim Spielstart und während Medien laufen
     MediaPlayer {
         id: music
         source: menuMusic
@@ -162,56 +254,104 @@ Window {
         Component.onCompleted: if (source != "") play()
         onErrorOccurred: (error, text) => console.log("Musik:", text)
     }
-    NumberAnimation { target: musicOut; property: "volume"; from: 0.0; to: 0.35; duration: 2500; easing.type: Easing.InOutQuad; running: music.playbackState === MediaPlayer.PlayingState }
+    readonly property real musicTarget: launching || mediaPage.playing ? 0.0 : audio.musicVolume
+    NumberAnimation {
+        id: musicIn
+        target: musicOut; property: "volume"; from: 0.0; to: audio.musicVolume
+        duration: 2500; easing.type: Easing.InOutQuad
+        running: music.playbackState === MediaPlayer.PlayingState && !win.launching
+    }
+    NumberAnimation { id: musicFade; target: musicOut; property: "volume"; duration: 700; easing.type: Easing.InOutQuad }
+    onMusicTargetChanged: {
+        if (launching) return   // (die Startanimation blendet selbst aus)
+        musicIn.stop()
+        musicFade.to = musicTarget
+        musicFade.restart()
+    }
 
-    // ---- Spielstart: Musik aus, Icon wächst zur Bildschirmmitte, Abblenden; dann Anfrage schreiben und beenden ----
+    // ---- Spielstart (PS5): das Icon fliegt aus seiner Kachel in die Mitte und wächst, der Hintergrund dunkelt ab,
+    // der Titel erscheint, Musik aus; dann Anfrage schreiben und beenden (das Spiel startet hinter Schwarz) ----
     property bool launching: false
-    function launch() {
-        if (launching || !tiles.currentItem) return
-        const row = tiles.currentIndex
-        launchIcon.source = tiles.currentItem.icon
-        launchTitle.text = tiles.currentItem.title
-        launchId = games.get(row).gameId
+    property string launchId: ""
+    function launch(id) {
+        if (launching || !id) return
+        const g = games.byId(id)
+        if (!g.gameId) return
+        launchIcon.source = g.icon || ""
+        launchTitle.text = g.title || id
+        launchId = id
+        // Start: die gewählte Kachel (Startseite), sonst klein in der Mitte
+        const r = tab === 0 ? homePage.tileRect() : null
+        const size = 300
+        flyFromX.value = r ? r.x : (width - size * 0.6) / 2
+        flyFromY.value = r ? r.y : (height - size * 0.6) / 2
+        flyFromW.value = r ? r.w : size * 0.6
         launching = true
+        sfx.play("start")
         launchAnim.start()
     }
-    property string launchId: ""
     Rectangle {
         id: curtain
         anchors.fill: parent
+        z: 200
         color: "#01040f"
         opacity: 0
         visible: opacity > 0
-        Image {
-            id: launchIcon
-            anchors.centerIn: parent
-            anchors.verticalCenterOffset: -40
-            width: 240; height: 240
-            fillMode: Image.PreserveAspectFit
-            smooth: true; mipmap: true
-            scale: 0.6
-        }
-        Text {
-            id: launchTitle
-            anchors { horizontalCenter: parent.horizontalCenter; top: launchIcon.bottom; topMargin: 40 }
-            color: Theme.text
-            font { family: Theme.font; pixelSize: 40; weight: Font.Light }
-        }
+    }
+    Image {
+        id: launchIcon
+        z: 210
+        visible: win.launching
+        width: 300; height: width
+        fillMode: Image.PreserveAspectCrop
+        smooth: true; mipmap: true
+        layer.enabled: visible
+        layer.effect: MultiEffect { shadowEnabled: true; shadowBlur: 1.0; shadowOpacity: 0.6; shadowColor: "#0a2a6a" }
+    }
+    Text {
+        id: launchTitle
+        z: 210
+        anchors { horizontalCenter: parent.horizontalCenter; top: parent.verticalCenter; topMargin: 150 + 40 * (1 - opacity) }
+        opacity: 0
+        color: Theme.text
+        font { family: Theme.font; pixelSize: 44; weight: Font.Light }
     }
     SequentialAnimation {
         id: launchAnim
+        PropertyAction { id: flyFromX; target: launchIcon; property: "x" }
+        PropertyAction { id: flyFromY; target: launchIcon; property: "y" }
+        PropertyAction { id: flyFromW; target: launchIcon; property: "width" }
         ParallelAnimation {
-            NumberAnimation { target: curtain; property: "opacity"; to: 1; duration: 450; easing.type: Easing.OutCubic }
-            NumberAnimation { target: launchIcon; property: "scale"; to: 1.0; duration: 600; easing.type: Easing.OutBack }
-            NumberAnimation { target: musicOut; property: "volume"; to: 0; duration: 600 }
+            NumberAnimation { target: curtain; property: "opacity"; to: 0.92; duration: 520; easing.type: Easing.OutCubic }
+            NumberAnimation { target: hero; property: "scale"; to: 1.08; duration: 900; easing.type: Easing.OutCubic }
+            NumberAnimation { target: launchIcon; property: "x"; to: (win.width - 300) / 2; duration: 620; easing.type: Easing.OutCubic }
+            NumberAnimation { target: launchIcon; property: "y"; to: (win.height - 300) / 2 - 60; duration: 620; easing.type: Easing.OutCubic }
+            NumberAnimation { target: launchIcon; property: "width"; to: 300; duration: 620; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
+            NumberAnimation { target: musicOut; property: "volume"; to: 0; duration: 700 }
+            SequentialAnimation {
+                PauseAnimation { duration: 260 }
+                NumberAnimation { target: launchTitle; property: "opacity"; to: 1; duration: 420; easing.type: Easing.OutCubic }
+            }
         }
-        PauseAnimation { duration: 500 }
-        ScriptAction { script: { if (games.requestLaunch(win.launchId)) Qt.quit(); else win.launching = false } }
+        PauseAnimation { duration: 450 }
+        ParallelAnimation {   // alles nach Schwarz: das Spiel übernimmt hinter einem schwarzen Bildschirm
+            NumberAnimation { target: curtain; property: "opacity"; to: 1; duration: 380 }
+            NumberAnimation { target: launchIcon; property: "opacity"; to: 0; duration: 380; easing.type: Easing.InCubic }
+            NumberAnimation { target: launchIcon; property: "scale"; to: 1.12; duration: 380; easing.type: Easing.InCubic }
+            NumberAnimation { target: launchTitle; property: "opacity"; to: 0; duration: 300 }
+        }
+        ScriptAction {
+            script: {
+                if (games.requestLaunch(win.launchId)) Qt.quit()
+                else { win.launching = false; curtain.opacity = 0; hero.scale = 1; launchIcon.opacity = 1; launchIcon.scale = 1 }
+            }
+        }
     }
 
     // ---- der letzte Lauf endete mit einem Fehler: verständlich anzeigen statt kommentarlos zurückzukehren ----
     Rectangle {
         id: crashCard
+        z: 90
         visible: games.lastRun.gameId !== undefined
         anchors.centerIn: parent
         width: 1100; height: crashCol.implicitHeight + 80; radius: 24
@@ -229,11 +369,61 @@ Window {
             }
             Rectangle {
                 width: 260; height: 72; radius: 14; color: "white"
+                FocusFrame { shown: true; gap: 5 }
                 Text { anchors.centerIn: parent; text: "OK"; color: "#0a1430"; font { family: Theme.font; pixelSize: 28; weight: Font.DemiBold } }
                 TapHandler { onTapped: games.dismissLastRun() }
             }
         }
     }
 
-    Shortcut { sequences: ["Escape", "Back"]; onActivated: Qt.quit() }
+    // ---- Overlays (von unten nach oben) ----
+    GameOptions {
+        id: options
+        onLaunchGame: (id) => win.launch(id)
+        onSaves: (id) => savesPage.show(id)
+    }
+    SavesPage { id: savesPage; confirm: confirm }
+    SearchOverlay { id: search }
+    QuickMenu {
+        id: quickMenu
+        onSettings: win.settingsOpen = true
+        onQuitRequested: win.askQuit()
+        onDesktopRequested: confirm.ask("Zum Desktop wechseln?", "Der Anmeldebildschirm erscheint, dort lässt sich XFCE wählen. Zurück zur Konsole: abmelden oder neu starten.",
+                                        "Zum Desktop", "Abbrechen", function() { consoleInfo.toDesktop() })
+    }
+    SettingsPage {
+        id: settingsPage
+        open: win.settingsOpen
+        onClosed: win.settingsOpen = false
+    }
+    ConfirmDialog { id: confirm; z: 150 }
+
+    // Übergang vom Spiel zurück: das Dashboard erscheint schwarz (wie das Ende des Spiels) und blendet dann ein
+    Rectangle {
+        id: startCover
+        anchors.fill: parent
+        z: 300
+        color: "#01040f"
+        visible: opacity > 0
+        SequentialAnimation on opacity {
+            running: true
+            PauseAnimation { duration: 250 }   // (die ersten Bilder samt Motiv sind dann schon gezeichnet)
+            NumberAnimation { to: 0; duration: 700; easing.type: Easing.InOutQuad }
+        }
+    }
+
+    onSettingsOpenChanged: if (!settingsOpen) keys.forceActiveFocus()
+    // Startsequenz (PS5): Leiste gleitet von oben herein, dann Kacheln, Titelblock und Karten nacheinander
+    SequentialAnimation {
+        id: introAnim
+        PropertyAction { target: homePage; property: "intro"; value: 0 }
+        PropertyAction { target: topBar; property: "opacity"; value: 0 }
+        PauseAnimation { duration: 280 }
+        ParallelAnimation {
+            NumberAnimation { target: topBar; property: "opacity"; to: 1; duration: 600; easing.type: Easing.OutCubic }
+            NumberAnimation { target: topBarShift; property: "y"; from: -40; to: 0; duration: 700; easing.type: Easing.OutCubic }
+            NumberAnimation { target: homePage; property: "intro"; to: 1; duration: 1500; easing.type: Easing.Linear }
+        }
+    }
+    Component.onCompleted: { keys.forceActiveFocus(); introAnim.start() }
 }

@@ -6,7 +6,8 @@ import Nativ
 // hellen Rahmen, und ihr Name steht klein darunter (linksbündig).
 Item {
     id: tile
-    property bool focused: false
+    property bool focused: false     // gewählte Kachel (groß, Name darunter)
+    property bool framed: focused    // Fokusrahmen (Controller-Fokus liegt auf der Reihe)
     property string title: ""
     property url icon: ""
     property url background: ""      // (für den Hintergrund und die Infozeile der Startseite)
@@ -15,17 +16,19 @@ Item {
     property string playTime: ""
     property string version: ""
     property string update: ""       // neuere Version auf Sonys Server ("" = aktuell)
-    signal activated()
+    signal activated()               // angetippt
+    signal held()                    // lange gedrückt: Optionen
 
     readonly property real side: focused ? Theme.tileSizeFocus : Theme.tileSize
     width: side
     height: Theme.tileSizeFocus + 56          // Platz für den Namen unter der gewählten Kachel
-    Behavior on width { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
+    // die gewählte Kachel wächst mit leichtem Nachfedern (PS5)
+    Behavior on width { NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
 
     Item {
         id: box
         width: tile.side; height: width       // oben ausgerichtet (y = 0), wie bei der PS5
-        Behavior on width { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
+        Behavior on width { NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
 
         RectangularShadow {
             visible: tile.focused && probe.indexOf("noshadow") < 0
@@ -60,26 +63,21 @@ Item {
             }
         }
 
-        Rectangle {   // dünner heller Rahmen der gewählten Kachel
+        Item {   // dünner heller Rahmen der gewählten Kachel, wenn der Fokus auf der Reihe liegt
             anchors.fill: card
-            anchors.margins: -4
-            radius: Theme.radius + 4
-            color: "transparent"
-            border.width: 2
-            border.color: Qt.rgba(1, 1, 1, 0.85)
-            opacity: tile.focused ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+            FocusFrame { shown: tile.focused && tile.framed }
         }
     }
 
-    Text {   // Name unter der gewählten Kachel
-        anchors { left: box.left; top: box.bottom; topMargin: 14 }
+    Text {   // Name unter der gewählten Kachel: blendet ein und gleitet dabei leicht nach oben
+        anchors { left: box.left; top: box.bottom; topMargin: tile.focused ? 14 : 26 }
         text: tile.title
         color: Theme.text
         opacity: tile.focused ? 1 : 0
         font { family: Theme.font; pixelSize: 26; weight: Font.Normal }
         Behavior on opacity { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
+        Behavior on anchors.topMargin { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
     }
 
-    TapHandler { onTapped: tile.activated() }
+    TapHandler { onTapped: tile.activated(); onLongPressed: tile.held() }
 }

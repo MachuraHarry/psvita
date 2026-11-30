@@ -173,6 +173,8 @@ QVariant GameLibrary::data(const QModelIndex &index, int role) const {
 	case LastPlayedRole: return describe_last(g.lastPlayed);
 	case PlayTimeRole: return describe_time(g.playSeconds);
 	case UpdateRole: return g.updateVersion;
+	case LastPlayedTsRole: return g.lastPlayed.isValid() ? double(g.lastPlayed.toSecsSinceEpoch()) : 0.0;
+	case PlaySecondsRole: return double(g.playSeconds);
 	}
 	return {};
 }
@@ -180,7 +182,8 @@ QVariant GameLibrary::data(const QModelIndex &index, int role) const {
 QHash<int, QByteArray> GameLibrary::roleNames() const {
 	return { { IdRole, "gameId" }, { TitleRole, "title" }, { VersionRole, "version" }, { IconRole, "icon" },
 	         { BackgroundRole, "background" }, { ModeRole, "mode" }, { NeedsRebuildRole, "needsRebuild" },
-	         { LastPlayedRole, "lastPlayed" }, { PlayTimeRole, "playTime" }, { UpdateRole, "update" } };
+	         { LastPlayedRole, "lastPlayed" }, { PlayTimeRole, "playTime" }, { UpdateRole, "update" },
+	         { LastPlayedTsRole, "lastPlayedTs" }, { PlaySecondsRole, "playSeconds" } };
 }
 
 QVariantMap GameLibrary::get(int row) const {
@@ -200,4 +203,79 @@ void GameLibrary::markStarted(const QString &id) {
 void GameLibrary::addPlayTime(const QString &id, int seconds) {
 	m_saved[id].second += seconds;
 	save_meta();
+}
+
+QVariantMap GameLibrary::byId(const QString &id) const {
+	for (int i = 0; i < m_games.size(); i++)
+		if (m_games[i].id == id) return get(i);
+	return {};
+}
+
+QString GameLibrary::lastLog(const QString &id, int lines) const {
+	QFile idf(m_home + "/last-game.id");
+	if (!idf.open(QIODevice::ReadOnly) || QString::fromUtf8(idf.readLine()).trimmed() != id) return {};
+	QFile f(m_home + "/last-game.log");
+	if (!f.open(QIODevice::ReadOnly)) return {};
+	if (f.size() > 64 * 1024) f.seek(f.size() - 64 * 1024);   // (nur das Ende lesen: Protokolle werden groß)
+	QStringList all = QString::fromUtf8(f.readAll()).split('\n');
+	while (!all.isEmpty() && all.last().trimmed().isEmpty()) all.removeLast();
+	return all.mid(qMax(0, int(all.size()) - lines)).join('\n');
+}
+
+LibraryProxy::LibraryProxy(GameLibrary *src, const QString &sortKey, QObject *parent)
+	: QSortFilterProxyModel(parent), m_src(src), m_sort(sortKey) {
+	setSourceModel(src);
+	setDynamicSortFilter(true);
+	sort(0);
+	connect(this, &QAbstractItemModel::rowsInserted, this, &LibraryProxy::countChanged);
+	connect(this, &QAbstractItemModel::rowsRemoved, this, &LibraryProxy::countChanged);
+	connect(this, &QAbstractItemModel::modelReset, this, &LibraryProxy::countChanged);
+	connect(this, &QAbstractItemModel::layoutChanged, this, &LibraryProxy::countChanged);
+}
+
+void LibraryProxy::setSortKey(const QString &k) {
+	if (k == m_sort) return;
+	m_sort = k;
+	invalidate();
+	sort(0);
+	emit sortKeyChanged();
+}
+
+void LibraryProxy::setFilter(const QString &f) {
+	if (f == m_filter) return;
+	m_filter = f;
+	invalidateFilter();
+	emit filterChanged();
+	emit countChanged();
+}
+
+bool LibraryProxy::lessThan(const QModelIndex &a, const QModelIndex &b) const {
+	const QString ta = a.data(GameLibrary::TitleRole).toString(), tb = b.data(GameLibrary::TitleRole).toString();
+	const int byName = QString::localeAwareCompare(ta, tb);
+	if (m_sort == "time") {
+		const double sa = a.data(GameLibrary::PlaySecondsRole).toDouble(), sb = b.data(GameLibrary::PlaySecondsRole).toDouble();
+		if (sa != sb) return sa > sb;
+	} else if (m_sort == "recent") {
+		const double la = a.data(GameLibrary::LastPlayedTsRole).toDouble(), lb = b.data(GameLibrary::LastPlayedTsRole).toDouble();
+		if (la != lb) return la > lb;
+	}
+	return byName < 0;
+}
+
+bool LibraryProxy::filterAcceptsRow(int row, const QModelIndex &parent) const {
+	if (m_filter.isEmpty()) return true;
+	const QModelIndex i = m_src->index(row, 0, parent);
+	return i.data(GameLibrary::TitleRole).toString().contains(m_filter, Qt::CaseInsensitive)
+	    || i.data(GameLibrary::IdRole).toString().contains(m_filter, Qt::CaseInsensitive);
+}
+
+QVariantMap LibraryProxy::get(int row) const {
+	if (row < 0 || row >= rowCount()) return {};
+	return m_src->get(mapToSource(index(row, 0)).row());
+}
+
+int LibraryProxy::indexOf(const QString &id) const {
+	for (int r = 0; r < rowCount(); r++)
+		if (index(r, 0).data(GameLibrary::IdRole).toString() == id) return r;
+	return -1;
 }

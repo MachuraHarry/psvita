@@ -4,6 +4,7 @@
 // eigene Daten (zuletzt gespielt, Spielzeit) in ~/vita/library.json. Neue oder entfernte Spiele werden über einen
 // Ordnerwächter erkannt (vita-native.sh auf dem Laptop schiebt sie herüber).
 #include <QAbstractListModel>
+#include <QSortFilterProxyModel>
 #include <QDateTime>
 #include <QFileSystemWatcher>
 #include <QTimer>
@@ -24,7 +25,7 @@ class GameLibrary : public QAbstractListModel {
 	Q_PROPERTY(int count READ count NOTIFY countChanged)
 public:
 	enum Role { IdRole = Qt::UserRole + 1, TitleRole, VersionRole, IconRole, BackgroundRole, ModeRole, NeedsRebuildRole,
-	            LastPlayedRole, PlayTimeRole, UpdateRole };
+	            LastPlayedRole, PlayTimeRole, UpdateRole, LastPlayedTsRole, PlaySecondsRole };
 	explicit GameLibrary(const QString &root, QObject *parent = nullptr);
 	int rowCount(const QModelIndex &parent = {}) const override;
 	QVariant data(const QModelIndex &index, int role) const override;
@@ -32,6 +33,10 @@ public:
 	int count() const { return m_games.size(); }
 
 	Q_INVOKABLE QVariantMap get(int row) const;               // alle Felder eines Spiels für QML
+	Q_INVOKABLE QVariantMap byId(const QString &id) const;    // dasselbe über die Titel-ID ({} wenn unbekannt)
+	// Ende des Protokolls des letzten Laufs (~/vita/home/last-game.log), wenn er zu diesem Spiel gehörte
+	// (session.sh schreibt die ID nach last-game.id); sonst ""
+	Q_INVOKABLE QString lastLog(const QString &id, int lines = 40) const;
 	Q_INVOKABLE void markStarted(const QString &id);          // zuletzt gespielt = jetzt
 	Q_INVOKABLE void addPlayTime(const QString &id, int seconds);
 	Q_INVOKABLE void rescan();
@@ -59,4 +64,32 @@ private:
 	QHash<QString, QPair<QDateTime, qint64>> m_saved;       // id -> (zuletzt gespielt, Spielzeit)
 	QVariantMap m_lastRun;
 	QString m_home;   // ~/vita/home: Anfrage (.launch), Spielzeiten (playtime.log), letzter Lauf (last-run)
+};
+
+// Sortierte/gefilterte Sicht auf die Bibliothek: Startseite (zuletzt gespielt vorne) und Bibliotheksraster.
+class LibraryProxy : public QSortFilterProxyModel {
+	Q_OBJECT
+	// "recent" (zuletzt gespielt, nie gespielte nach Name dahinter), "name", "time" (Spielzeit)
+	Q_PROPERTY(QString sortKey READ sortKey WRITE setSortKey NOTIFY sortKeyChanged)
+	Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged)   // Teil des Titels oder der ID
+	Q_PROPERTY(int count READ count NOTIFY countChanged)
+public:
+	explicit LibraryProxy(GameLibrary *src, const QString &sortKey, QObject *parent = nullptr);
+	QString sortKey() const { return m_sort; }
+	void setSortKey(const QString &k);
+	QString filter() const { return m_filter; }
+	void setFilter(const QString &f);
+	int count() const { return rowCount(); }
+	Q_INVOKABLE QVariantMap get(int row) const;
+	Q_INVOKABLE int indexOf(const QString &id) const;   // Zeile eines Spiels, -1 wenn nicht sichtbar
+signals:
+	void sortKeyChanged();
+	void filterChanged();
+	void countChanged();
+protected:
+	bool lessThan(const QModelIndex &a, const QModelIndex &b) const override;
+	bool filterAcceptsRow(int row, const QModelIndex &parent) const override;
+private:
+	GameLibrary *m_src;
+	QString m_sort, m_filter;
 };

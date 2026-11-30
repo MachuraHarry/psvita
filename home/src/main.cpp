@@ -7,6 +7,13 @@
 #include "system_status.h"
 #include "game_library.h"
 #include "gamepad_input.h"
+#include "display_control.h"
+#include "audio_control.h"
+#include "wifi_control.h"
+#include "bluetooth_control.h"
+#include "console_info.h"
+#include "save_manager.h"
+#include "media_library.h"
 #include <QDir>
 #include <QFile>
 #include <QUrl>
@@ -23,12 +30,31 @@ int main(int argc, char *argv[]) {
 	app.setApplicationName("NATIV Home");
 
 	SystemStatus status;
+	DisplayControl display;
+	AudioControl audio;
+	WifiControl wifi;
+	BluetoothControl bluetooth;
+	ConsoleInfo consoleInfo;
 	// Spiele: ~/vita/games (NATIV_GAMES für Tests)
 	const QString games_root = qEnvironmentVariableIsSet("NATIV_GAMES") ? qEnvironmentVariable("NATIV_GAMES") : QDir::homePath() + "/vita/games";
 	GameLibrary library(games_root);
+	LibraryProxy homeGames(&library, "recent");    // Startseite: zuletzt gespielt vorne
+	LibraryProxy libraryView(&library, "recent");  // Bibliotheksraster: Sortierung und Suche wählbar
+	SaveManager saves(games_root);
+	// Medien: NATIV_MEDIA, sonst ~/vita/media (musik, videos, bilder)
+	MediaLibrary media(qEnvironmentVariableIsSet("NATIV_MEDIA") ? qEnvironmentVariable("NATIV_MEDIA") : QDir::homePath() + "/vita/media");
 	QQmlApplicationEngine engine;
 	engine.rootContext()->setContextProperty("systemStatus", &status);
+	engine.rootContext()->setContextProperty("display", &display);
+	engine.rootContext()->setContextProperty("audio", &audio);
+	engine.rootContext()->setContextProperty("wifi", &wifi);
+	engine.rootContext()->setContextProperty("bluetooth", &bluetooth);
+	engine.rootContext()->setContextProperty("consoleInfo", &consoleInfo);
 	engine.rootContext()->setContextProperty("games", &library);
+	engine.rootContext()->setContextProperty("homeGames", &homeGames);
+	engine.rootContext()->setContextProperty("libraryView", &libraryView);
+	engine.rootContext()->setContextProperty("saves", &saves);
+	engine.rootContext()->setContextProperty("media", &media);
 	// Hintergrundmusik des Menüs: NATIV_MUSIC, sonst ~/vita/home/menu-music.mp3 (liegt nur auf dem Tablet, nicht im Repo)
 	const QString music = qEnvironmentVariableIsSet("NATIV_MUSIC") ? qEnvironmentVariable("NATIV_MUSIC") : QDir::homePath() + "/vita/home/menu-music.mp3";
 	engine.rootContext()->setContextProperty("menuMusic", QFile::exists(music) ? QUrl::fromLocalFile(music) : QUrl());

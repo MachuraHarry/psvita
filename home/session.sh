@@ -16,6 +16,8 @@ mkdir -p "$H"
 # gemeinsame Spiel-Einstellungen: Vollbild ohne Fensterrahmen, Touch statt Maus (Nativ: RECOMP_SETTINGS_SHARED)
 [ -f "$H/settings.ini" ] || printf '%s\n' '# NATIV: Einstellungen für alle Spiele (runtime/core/settings.h)' 'fullscreen = 1' 'input_mode = auto' 'mouse_look = 0' 'touch_intro_shown = 1' > "$H/settings.ini"
 grep -q '^fullscreen' "$H/settings.ini" || echo 'fullscreen = 1' >> "$H/settings.ini"
+# Bumper = Vita L/R, Trigger = Touch-Cursor (Steam Controller und Handy-Gamepad: die Schultertasten sitzen wie bei der Vita)
+grep -q '^shoulder_buttons' "$H/settings.ini" || echo 'shoulder_buttons = bumpers' >> "$H/settings.ini"
 export RECOMP_SETTINGS_SHARED=$H/settings.ini
 log() { echo "[$(date +%H:%M:%S)] $*" >> "$H/session.log"; }
 PAUSE=/tmp/auto-rotate-$(id -u).pause   # (auto-rotate.sh dreht nichts, solange sie da ist)
@@ -50,6 +52,7 @@ while :; do
     export RECOMP_WINDOW_ROTATE=$rot VITA_ROTATE=$rot
     log "Drehung $rot: X ungedreht, das Spiel dreht selbst" ;;
   esac
+  echo "$id" > "$H/last-game.id"   # (das Dashboard zeigt last-game.log nur beim Spiel, zu dem es gehört)
   t0=$(date +%s)
   ( cd "$G" && exec "./$script" ) > "$H/last-game.log" 2>&1 &
   game=$!

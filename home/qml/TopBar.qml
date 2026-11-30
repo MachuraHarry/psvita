@@ -2,19 +2,28 @@ import QtQuick
 import QtQuick.Layouts
 import Nativ
 
-// Obere Leiste im Stil der PS5: links die Bereiche (Spiele / Medien), rechts Suche, Einstellungen, Profil und Uhr.
+// Obere Leiste im Stil der PS5: links die Reiter (Spiele / Medien / Bibliothek), rechts Suche, Einstellungen, Profil
+// (öffnet das Schnellmenü) und Uhr. Mit dem Controller ist die Leiste eine eigene Zone: focusIndex 0-2 Reiter,
+// 3 Suche, 4 Einstellungen, 5 Profil; -1 = Fokus woanders.
 Item {
     id: bar
     property real fps: 0
-    property int section: 0          // 0 = Spiele, 1 = Medien
+    property int section: 0          // 0 = Spiele, 1 = Medien, 2 = Bibliothek
+    property int focusIndex: -1
+    readonly property var tabs: ["Spiele", "Medien", "Bibliothek"]
     signal sectionPicked(int index)
+    signal searchTapped()
+    signal settingsTapped()
+    signal profileTapped()
     height: 120
 
     Row {
+        id: tabRow
         anchors { left: parent.left; leftMargin: Theme.margin; verticalCenter: parent.verticalCenter }
         spacing: 48
         Repeater {
-            model: ["Spiele", "Medien"]
+            id: tabRep
+            model: bar.tabs
             delegate: Text {
                 required property int index
                 required property string modelData
@@ -23,9 +32,23 @@ Item {
                 opacity: index === bar.section ? 1.0 : 0.75
                 font { family: Theme.font; pixelSize: 34; weight: index === bar.section ? Font.DemiBold : Font.Light }
                 Behavior on color { ColorAnimation { duration: Theme.fast } }
+                Item { anchors.fill: parent; anchors.margins: -10; FocusFrame { shown: bar.focusIndex === index; baseRadius: 10 } }
                 TapHandler { onTapped: bar.sectionPicked(index) }
             }
         }
+    }
+
+    // Unterstrich des aktiven Reiters: gleitet beim Wechsel zum neuen Reiter (Breite passt sich an)
+    Rectangle {
+        readonly property Item target: tabRep.count > bar.section ? tabRep.itemAt(bar.section) : null
+        x: tabRow.x + (target ? target.x : 0)
+        y: tabRow.y + (target ? target.y + target.height + 8 : 0)
+        width: target ? target.width : 0
+        height: 3; radius: 1.5
+        color: Theme.text
+        opacity: 0.9
+        Behavior on x { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
+        Behavior on width { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
     }
 
     RowLayout {
@@ -38,10 +61,12 @@ Item {
             color: Theme.textMuted
             font { family: Theme.font; pixelSize: Theme.fontSmall }
         }
-        IconButton { glyph: "search" }
-        IconButton { glyph: "settings" }
-        Rectangle {   // Profil: runder Avatar mit Initiale
+        IconButton { glyph: "search"; onTapped: bar.searchTapped(); FocusFrame { shown: bar.focusIndex === 3; baseRadius: 26 } }
+        IconButton { glyph: "settings"; onTapped: bar.settingsTapped(); FocusFrame { shown: bar.focusIndex === 4; baseRadius: 26 } }
+        Rectangle {   // Profil: runder Avatar mit Initiale (öffnet das Schnellmenü)
             width: 52; height: 52; radius: 26
+            FocusFrame { shown: bar.focusIndex === 5; baseRadius: 26 }
+            TapHandler { onTapped: bar.profileTapped() }
             gradient: Gradient {
                 GradientStop { position: 0; color: Theme.accentSoft }
                 GradientStop { position: 1; color: Theme.accent }

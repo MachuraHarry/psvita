@@ -1,0 +1,13 @@
+// NATIV-Konsole: der angemeldete Benutzer darf WLAN schalten, suchen und verbinden.
+// Die Sitzung hat keinen Passwortdialog. Für die aktive LightDM-Sitzung erlaubt NetworkManager das
+// schon (allow_active=yes). Diese Regel hält es fest, falls eine spätere Fassung nur noch „auth“ sagt.
+polkit.addRule(function(action, subject) {
+    if (!subject.isInGroup("plugdev") || !subject.active)
+        return polkit.Result.NOT_HANDLED;
+    if (action.id == "org.freedesktop.NetworkManager.enable-disable-wifi" ||
+        action.id == "org.freedesktop.NetworkManager.wifi.scan" ||
+        action.id == "org.freedesktop.NetworkManager.network-control" ||
+        action.id == "org.freedesktop.NetworkManager.settings.modify.own" ||
+        action.id == "org.freedesktop.NetworkManager.settings.modify.system")
+        return polkit.Result.YES;
+});

@@ -62,6 +62,11 @@ void GamepadInput::read_dev(const QString &path) {
 				switch (e.code) {
 				case BTN_SOUTH: case BTN_START: key(Qt::Key_Return, down); break;   // ✕ / Start: spielen
 				case BTN_EAST: key(Qt::Key_Escape, down); break;                   // ○: zurück
+				case BTN_NORTH: key(Qt::Key_Menu, down); break;                    // △: Optionen
+				case BTN_WEST: key(Qt::Key_Space, down); break;                    // □: Zweitfunktion
+				case BTN_TL: key(Qt::Key_PageUp, down); break;                     // L1: Reiter links
+				case BTN_TR: key(Qt::Key_PageDown, down); break;                   // R1: Reiter rechts
+				case BTN_MODE: case BTN_SELECT: key(Qt::Key_Home, down); break;    // Guide/Select: Schnellmenü
 				case BTN_DPAD_LEFT: hat[0] = down ? -1 : 0; dir(0, hat[0]); break;
 				case BTN_DPAD_RIGHT: hat[0] = down ? 1 : 0; dir(0, hat[0]); break;
 				case BTN_DPAD_UP: hat[1] = down ? -1 : 0; dir(1, hat[1]); break;
@@ -70,6 +75,12 @@ void GamepadInput::read_dev(const QString &path) {
 			} else if (e.type == EV_ABS) {
 				if (e.code == ABS_HAT0X) { hat[0] = e.value < 0 ? -1 : e.value > 0; dir(0, hat[0] ? hat[0] : stick[0]); }
 				else if (e.code == ABS_HAT0Y) { hat[1] = e.value < 0 ? -1 : e.value > 0; dir(1, hat[1] ? hat[1] : stick[1]); }
+				else if (e.code == ABS_Z || e.code == ABS_RZ) {   // LT/RT (das Handy-Pad schickt L/R so): wie L1/R1
+					const int t = e.code == ABS_RZ;
+					input_absinfo ai {}; ioctl(d.fd, EVIOCGABS(e.code), &ai);
+					const bool on = e.value > ai.minimum + (ai.maximum - ai.minimum) / 2;
+					if (on != trig[t]) { trig[t] = on; key(t ? Qt::Key_PageDown : Qt::Key_PageUp, on); }
+				}
 				else if (e.code == ABS_X || e.code == ABS_Y) {   // linker Stick: über die halbe Auslenkung zählt als Richtung
 					const int a = e.code == ABS_Y;
 					input_absinfo ai {}; ioctl(d.fd, EVIOCGABS(e.code), &ai);

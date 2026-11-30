@@ -43,8 +43,8 @@
 </head>
 <body>
 <div id="pad">
-  <div class="shoulder" id="l" data-b="lt">L</div>
-  <div class="shoulder" id="r" data-b="rt">R</div>
+  <div class="shoulder" id="l" data-b="l">L</div>
+  <div class="shoulder" id="r" data-b="r">R</div>
   <div id="status">verbinde …</div>
   <div id="dpad"><div id="du" data-h="0,-1"></div><div id="dl" data-h="-1,0"></div><div id="dc"></div><div id="dr" data-h="1,0"></div><div id="dd" data-h="0,1"></div></div>
   <div class="mid" id="sel" data-b="select">SELECT</div>
@@ -83,7 +83,8 @@ function hatNow() {
   for (const h of held.values()) if (h.kind === "h") { x += h.h[0]; y += h.h[1]; }
   return [Math.max(-1, Math.min(1, x)), Math.max(-1, Math.min(1, y))];
 }
-// Nativ legt die Vita-Tasten L und R auf die Trigger (LT/RT, ui/padbind.h); die Schultertasten sind dort der Touch-Cursor.
+// L und R sind die Schultertasten (LB/RB): die NATIV-Sitzung setzt shoulder_buttons = bumpers (wie beim Steam Controller),
+// damit liegen die Vita-Tasten L und R auf den Schultertasten und die Trigger sind der Touch-Cursor (ui/padbind.h).
 let trig = [0, 0];
 function sendBtn(b, v) {
   if (b === "lt" || b === "rt") { trig[b === "lt" ? 0 : 1] = v; send({ t: trig }); }

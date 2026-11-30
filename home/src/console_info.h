@@ -1,0 +1,46 @@
+#pragma once
+// Energie, Speicher, angeschlossene Controller und der Weg zurück zum Desktop.
+#include <QObject>
+#include <QVariantList>
+#include <QTimer>
+
+class ConsoleInfo : public QObject {
+	Q_OBJECT
+	Q_PROPERTY(QString hostname READ hostname NOTIFY changed)
+	Q_PROPERTY(QString os READ os NOTIFY changed)
+	Q_PROPERTY(QString kernel READ kernel NOTIFY changed)
+	Q_PROPERTY(int cpuTemp READ cpuTemp NOTIFY changed)
+	Q_PROPERTY(int gpuTemp READ gpuTemp NOTIFY changed)
+	Q_PROPERTY(int batteryTemp READ batteryTemp NOTIFY changed)
+	Q_PROPERTY(qint64 rootTotal READ rootTotal NOTIFY changed)
+	Q_PROPERTY(qint64 rootFree READ rootFree NOTIFY changed)
+	Q_PROPERTY(qint64 dataTotal READ dataTotal NOTIFY changed)
+	Q_PROPERTY(qint64 dataFree READ dataFree NOTIFY changed)
+	Q_PROPERTY(bool rootLow READ rootLow NOTIFY changed)
+	Q_PROPERTY(QVariantList pads READ pads NOTIFY changed)
+public:
+	explicit ConsoleInfo(QObject *parent = nullptr);
+	QString hostname() const { return m_host; }
+	QString os() const { return m_os; }
+	QString kernel() const { return m_kernel; }
+	int cpuTemp() const { return m_cpu; }
+	int gpuTemp() const { return m_gpu; }
+	int batteryTemp() const { return m_bat; }
+	qint64 rootTotal() const { return m_rootTotal; }
+	qint64 rootFree() const { return m_rootFree; }
+	qint64 dataTotal() const { return m_dataTotal; }
+	qint64 dataFree() const { return m_dataFree; }
+	bool rootLow() const { return m_rootFree >= 0 && m_rootFree < 300LL * 1024 * 1024; }
+	QVariantList pads() const { return m_pads; }
+
+	Q_INVOKABLE void refresh();
+	Q_INVOKABLE void toDesktop();
+signals:
+	void changed();
+private:
+	QString m_host, m_os, m_kernel;
+	int m_cpu = -1, m_gpu = -1, m_bat = -1;
+	qint64 m_rootTotal = -1, m_rootFree = -1, m_dataTotal = -1, m_dataFree = -1;
+	QVariantList m_pads;
+	QTimer m_timer;
+};

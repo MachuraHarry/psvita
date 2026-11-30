@@ -1,5 +1,6 @@
 // Gamepads fürs Dashboard: Qt 6 hat keine Gamepad-Unterstützung, also direkt die Linux-Eingabegeräte (/dev/input/event*)
-// lesen und in die Tasten übersetzen, die die Oberfläche schon versteht (Pfeile, Enter, Escape). Jeder Controller, den
+// lesen und in Tasten übersetzen: Pfeile, Enter (✕/Start), Escape (○), Menu (△), Space (□), PageUp/PageDown (L/R,
+// auch als Trigger), Home (Guide/Select: Schnellmenü). Jeder Controller, den
 // der Kernel als Gamepad meldet: das Handy-Gamepad (vita-pad, uinput), ein Bluetooth- oder USB-Controller.
 #pragma once
 #include <QObject>
@@ -24,5 +25,6 @@ private:
 	QTimer rescan, repeat;
 	int held[2] = {0, 0};              // gehaltene Richtung je Achse
 	int stick[2] = {0, 0}, hat[2] = {0, 0};
+	bool trig[2] = {false, false};     // LT/RT über die halbe Auslenkung (Flanke löst einmal aus)
 	int repeatKey = 0;
 };

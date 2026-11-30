@@ -10,6 +10,20 @@ import glob, os, struct, subprocess, sys
 KEY_POWER = 116
 EVENT = struct.Struct("llHHi")
 TOUCH = "pointer:fts1ba90a"
+PREF = os.path.expanduser("~/.config/nativ-brightness")
+
+
+def read_pref():
+    try:
+        v = int(open(PREF).read().strip())
+    except (OSError, ValueError):
+        return None
+    return v if 1 <= v <= 255 else None
+
+
+def write_pref(v):
+    os.makedirs(os.path.dirname(PREF), exist_ok=True)
+    open(PREF, "w").write("%d\n" % v)
 
 
 def key_device():
@@ -37,7 +51,6 @@ def main():
     bl = (glob.glob("/sys/class/backlight/*/brightness") or [None])[0]
     if not dev or not bl:
         sys.exit("nativ-powerkey: keine Power-Taste oder Hintergrundbeleuchtung")
-    saved = None
     with open(dev, "rb") as f:
         while True:
             _, _, typ, code, val = EVENT.unpack(f.read(EVENT.size))
@@ -45,13 +58,13 @@ def main():
                 continue
             cur = int(open(bl).read())
             tid = tid or touch_id()
-            if cur > 0:   # aus
-                saved = cur
+            if cur > 0:   # aus: Wunschwert in die Datei, die das Dashboard auch schreibt
+                write_pref(cur)
                 open(bl, "w").write("0")
                 if tid:
                     subprocess.run(["xinput", "disable", tid], stderr=subprocess.DEVNULL)
             else:         # an
-                open(bl, "w").write(str(saved or 120))
+                open(bl, "w").write(str(read_pref() or 120))
                 if tid:
                     subprocess.run(["xinput", "enable", tid], stderr=subprocess.DEVNULL)
 

@@ -313,11 +313,48 @@ Befunde bei NFS (2026-11-29/30), Rennen ≈ 140–190 ms GPU-Zeit pro Bild:
 Nächste Schritte: Da NFS draw- und job-limitiert ist, an den Render-Passes/Draw-Batches ansetzen (mit
 `RECOMP_GPU_PASS_STATS=1` die teuersten Pass-Stellen finden), nicht an weiteren Fragment-Einsparungen.
 
+**Vertex/Fragment-Überlappung in PanVK (2026-11-30, `patches/mesa-0001-panvk-jm-overlap.patch`): technisch möglich,
+sicher aber ohne Gewinn.** PanVKs JM-Pfad (v6) serialisiert dreifach: Jede Vertex/Tiler-Kette wartet explizit auf
+`queue->sync` (den letzten Fragment-Job), jede Batch reicht alle BOs des Command Buffers ein (der Panfrost-Kernel macht
+daraus exklusive implizite Abhängigkeiten; die BO-Zugriffsflags von 2021 wurden nie gemergt), und es gibt nur einen
+Tiler-Heap. Der Patch hebt das auf: eigene Syncobjs je Jobart (das Ende einer Übergabe wird per `SYNCOBJ_TRANSFER` nach
+`queue->sync` kopiert), zwei Tiler-Heaps im Wechsel (auch über Bildgrenzen), BO-Liste nur mit Framebuffer/Blit-BOs am
+Fragment-Job. Voll gewartet wird nur, wenn eine Barriere Fragment-Ergebnisse vor Vertex/Compute/Transfer verlangt und
+beim Einreichen noch Fragment-Jobs offen sind. Ohne Variablen verhält sich der Treiber wie upstream.
+
+| Schalter | Wirkung |
+|---|---|
+| `PANVK_OVERLAP=1` | Überlappung mit Vulkan-genauen Regeln |
+| `PANVK_OVERLAP=2` | dazu: Vertex-Shader-Lesen zählt nicht (SDL meldet Sampler als `VERTEX\|FRAGMENT`), Transfer zählt nur nach einer Grafik-Batch als Fragment-Arbeit, Transfer-Ziele warten nicht in Grafik-Batches (Kopie per Draw) |
+| `PANVK_OVERLAP=3` | dazu: Uploads in **Puffer** warten nie -- **Bildfehler in Rayman**, nur zum Messen |
+| `PANVK_OVERLAP_FILE=/tmp/panvk-overlap` | Überlappung nur, solange die Datei existiert (jede Sekunde geprüft) -- A/B in derselben Szene |
+| `PANVK_OVERLAP_STATS=1`/`2` | Übergaben/Batches/Wartegründe pro Sekunde, jede Barrieren-Stufenkombination einmal; `2`: nach 20 s 80 Batches mit Stufenmasken |
+
+Gemessen mit `scripts/ab-toggle.sh` (schaltet die Datei im Wechsel, liest GPU-Zeit, Fenstertitel und Mali-Zähler; die
+Zähler brauchen `unstable_ioctls=Y`, als root zur Laufzeit setzbar: `echo Y > /sys/module/panfrost/parameters/unstable_ioctls`).
+Maß für echte Überlappung: (JS0_ACTIVE + JS1_ACTIVE) / GPU_ACTIVE > 1.
+
+| Rayman | (JS0+JS1)/GPU an | GPU-Zeit aus → an | Bild |
+|---|---|---|---|
+| Stufe 1, 2 | 1,01–1,02 | gleich | ok |
+| Stufe 3 | 1,20–1,26 | 31,7 → 27,9 ms (−12 %), 31,5 → 35,9 fps | flackernde Texturen in falschen Farben |
+
+Warum die sicheren Stufen nicht überlappen: Nativ übergibt pro Bild ~5 Command Buffer mit ~7 Batches. Am Bildanfang
+lädt die Runtime Vertex-/Index-/Fensterdaten in Ringpuffer und nullt die Sichtbarkeitszähler (`qbuf`); SDL setzt dafür
+Barrieren über den **ganzen** Puffer (Lesen in Vertex+Fragment → Transfer). Die Kopien laufen als Compute-Jobs, also muss
+jedes Bild auf alle Fragment-Jobs des vorigen warten -- das kettet die Bilder aneinander. Teilweise ist das echt: Der
+Fragment-Shader **schreibt** `qbuf`, obwohl SDL ihn nur zum Lesen gebunden hat, und Stufe 3 zeigt Bildfehler. Eine
+Lösung bräuchte Abhängigkeiten pro Ressource (welcher Fragment-Job hat diesen Puffer zuletzt benutzt) statt pro Queue,
+oder eine Runtime, die nicht über SDL3-GPU geht. Obergrenze laut Stufe 3: ~12 % in Rayman. Nicht weiter verfolgt.
+Die frühere Deutung („Vertex und Fragment teilen die Shader-Kerne“) ist widerlegt: Mit Stufe 3 laufen die Jobs
+parallel und die GPU-Zeit sinkt.
+
 ## Patches
 
 | Datei | Wofür |
 |---|---|
 | `patches/nativ-aarch64-musl-panvk.patch` | musl hat kein `execinfo.h` → `backtrace_compat.h` (`_Unwind_Backtrace` + `dladdr`). `shaderClipDistance` wird abgewählt (G71 hat es nicht, Nativ nutzt es nicht), dazu ein Fallback ohne Extras. Titel-IDs von Homebrew (`[A-Z0-9]{9}`) werden akzeptiert. |
+| `patches/mesa-0001-panvk-jm-overlap.patch` | PanVK (JM/v6): `PANVK_OVERLAP` (1–3), `PANVK_OVERLAP_FILE`, `PANVK_OVERLAP_STATS` (siehe Leistungsanalyse); ohne Variablen wie upstream. `setup-armv7-mesa.sh` wendet ihn an. |
 | `patches/sdl-0001-allow-nonconformant-vulkan.patch` | SDL lehnt nicht-konforme Vulkan-Treiber ab. Mit `SDL_GPU_VULKAN_ALLOW_NONCONFORMANT=1` wird PanVK trotzdem genutzt. |
 
 Beide sind so gehalten, dass sie upstream gehen können (Nativ: aarch64/musl-Support, SDL: Testschalter).
@@ -388,6 +425,58 @@ Querformat-Lagen), `auto` (alle vier) oder fest `left`/`right`/`normal`/`inverte
 Sensor und Lage, `--once` wendet sie einmal an.
 
     scp scripts/tablet/auto-rotate.sh "$TABLET":.local/bin/
+
+### NATIV Home: Startseite, Bedienung mit Controller und Touch
+
+Qt-Quick-Dashboard (`home/`, gebaut auf dem Tablet mit `home/build-on-tablet.sh`) im Stil der PS5: Reiter **Spiele**
+(Kachelreihe, zuletzt gespielt vorne), **Medien** (Musik, Videos, Bilder aus `~/vita/media/{musik,videos,bilder}`) und
+**Bibliothek** (Raster, sortierbar, Suche), dazu Spiel-Optionsmenü, Spielstände-Verwaltung und Schnellmenü.
+
+| Eingabe | Wirkung |
+|---|---|
+| Steuerkreuz / Stick | Fokus bewegen, ↑/↓ wechselt die Zone (Leiste, Kacheln, Knöpfe, Karten) |
+| ✕ / Start | auswählen, starten |
+| ○ | eine Ebene zurück; ganz oben: Rückfrage „Dashboard beenden?“ |
+| △ | Optionen des Spiels (Infos, Spielstände, Protokoll des letzten Laufs) |
+| □ | Bibliothek: Sortierung; Medien: Pause |
+| L / R (auch LT/RT) | Reiter wechseln |
+| Guide / Select / Steam | Schnellmenü (Lautstärke, Helligkeit, Status, Bildschirm aus, Desktop, Beenden) |
+| Touch | Kachel tippen = wählen, nochmal = starten; lange drücken = Optionen; vom unteren Rand wischen = Schnellmenü |
+
+- **Spielstände:** Sicherungen von `fs/savedata0` unter `/data/vita/saves/<ID>/<Zeitstempel>/`; ältere Kopien
+  `fs/savedata0.<name>` im Spielordner erscheinen mit. Zurückspielen sichert vorher automatisch den aktuellen Stand.
+- **Übergänge:** Das Dashboard blendet beim Start aus Schwarz ein und beim Spielstart (Icon fliegt aus der Kachel) nach
+  Schwarz aus; die Nativ-Runtime legt ihr Fenster unsichtbar und gleich im Vollbild an (kein Fensterrahmen beim Start).
+- **Animationen/Klänge:** Ken-Burns-Zoom des Spielmotivs, Lichtpartikel, Einflug-Sequenz, federnde Kacheln, gleitender
+  Reiter-Unterstrich; UI-Klänge sind eigene Synthese (`home/sounds/gen.py`).
+- Leistungsmessung: `NATIV_PROBE=fps` (Anzeige), `nobg,noshadow,notiles,noparticles` (Elemente abschalten).
+
+### Steam Controller (Model 1001) über den Funk-Dongle
+
+Der Dongle steckt per USB-C-OTG-Adapter am Tablet. Zwei Dinge waren nötig (Stand 2026-11-30):
+
+1. **USB-Host-Modus:** DWC3 schaltet erst in den Host-Modus, wenn die serielle Gadget-Konsole (`CONFIG_USB_G_SERIAL=y`)
+   frei ist; die Login-Konsole auf `ttyGS0` hielt sie fest (Umschalt-Thread hing in `gserial_free_port`). Abhilfe:
+   die Zeile `ttyGS0::respawn:…` in `/etc/inittab` auskommentiert (Sicherung `/etc/inittab.vor-steam-controller`).
+   Dauerhaft besser: `CONFIG_USB_G_SERIAL=n` im Kernel.
+2. **Treiber:** `CONFIG_HID_STEAM` fehlt im Tablet-Kernel. `hid-steam.ko` wurde aus demselben Kernel-Stand (Commit
+   `57b3b268`, Konfiguration aus `/proc/config.gz`, nur `CONFIG_HID_STEAM=m` dazu) gebaut und nach
+   `/lib/modules/$(uname -r)/extra/` gelegt (`depmod`, lädt beim Einstecken). Passt nur zu genau diesem Kernel; für
+   Dauerhaftigkeit `CONFIG_HID_STEAM=m` in die pmaports-Config des Kernels.
+
+```sh
+# Modul passend zum laufenden Kernel bauen (Laptop, aarch64-Cross-GCC)
+git -C ~/Projects/kernel/linux-gta3xl archive <commit> | tar -x -C kbuild
+ssh "$TABLET" 'zcat /proc/config.gz' > kbuild/.config && sed -i 's/^# CONFIG_HID_STEAM is not set/CONFIG_HID_STEAM=m/' kbuild/.config
+make -C kbuild ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig modules_prepare
+make -C kbuild ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- M=drivers/hid KBUILD_MODPOST_WARN=1 modules
+```
+
+Der Controller meldet sich als „Wireless Steam Controller“ (dazu „Steam Controller Motion Sensors“); SDL3 kennt die
+Belegung (`28DE:1142`). Vita-Belegung für alle Spiele über `shoulder_buttons = bumpers` (`~/vita/home/settings.ini`,
+`session.sh` setzt es): A/B/X/Y = ✕/○/□/△, Bumper = L/R, Trigger halten = Touch-Cursor (links vorne, rechts hinten),
+linkes Touchpad = Steuerkreuz, rechtes Touchpad = rechter Stick, Back/Start = Select/Start, Steam = Menü.
+Das Handy-Gamepad sendet L/R dafür ebenfalls als Schultertasten.
 
 ### Handy als Gamepad (vita-pad)
 

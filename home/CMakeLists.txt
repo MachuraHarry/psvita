@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Network ShaderTools)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Network ShaderTools Concurrent)
 qt_standard_project_setup(REQUIRES 6.5)
 
 qt_add_executable(nativ-home
@@ -15,6 +15,13 @@ qt_add_executable(nativ-home
     src/system_status.cpp src/system_status.h
     src/game_library.cpp src/game_library.h
     src/gamepad_input.cpp src/gamepad_input.h
+    src/display_control.cpp src/display_control.h
+    src/audio_control.cpp src/audio_control.h
+    src/wifi_control.cpp src/wifi_control.h
+    src/bluetooth_control.cpp src/bluetooth_control.h
+    src/console_info.cpp src/console_info.h
+    src/save_manager.cpp src/save_manager.h
+    src/media_library.cpp src/media_library.h
 )
 
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -30,6 +37,18 @@ qt_add_qml_module(nativ-home
         qml/MoreButton.qml
         qml/ShelfCard.qml
         qml/HeroBackground.qml
+        qml/SettingsPage.qml
+        qml/FocusFrame.qml
+        qml/MenuButton.qml
+        qml/ConfirmDialog.qml
+        qml/HomePage.qml
+        qml/LibraryPage.qml
+        qml/MediaPage.qml
+        qml/GameOptions.qml
+        qml/SavesPage.qml
+        qml/QuickMenu.qml
+        qml/OnScreenKeyboard.qml
+        qml/SearchOverlay.qml
 )
 
 qt_add_shaders(nativ-home "shaders"
@@ -37,5 +56,11 @@ qt_add_shaders(nativ-home "shaders"
     FILES shaders/background.frag shaders/overlay.frag shaders/hero.frag
 )
 
-target_link_libraries(nativ-home PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Network)
+# UI-Klänge (eigene Synthese: sounds/gen.py)
+qt_add_resources(nativ-home "sounds"
+    PREFIX "/"
+    FILES sounds/move.wav sounds/select.wav sounds/back.wav sounds/open.wav sounds/start.wav
+)
+
+target_link_libraries(nativ-home PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::Concurrent)
 install(TARGETS nativ-home RUNTIME DESTINATION bin)

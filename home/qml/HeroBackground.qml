@@ -16,16 +16,23 @@ Item {
         const next = front === 0 ? layerA : layerB   // die gerade unsichtbare Ebene bekommt das neue Bild, dann wird sie eingeblendet
         next.picture = source
         next.icon = source == "" ? fallbackIcon : ""
-        next.zoom = 1.0
         front = 1 - front
+        next.kenBurns()
     }
 
     component Layer: Item {
         id: l
         property url picture: ""
         property url icon: ""
-        property real zoom: 1.0
+        property real zoom: 1.0          // langsames Hineinzoomen (PS5): 1.0 -> 1.08 über 24 s nach jedem Wechsel
+        property real drift: 0.0         // dabei leicht seitlich wandern (Anteil der Breite)
         property bool shown: false
+        function kenBurns() { zoomAnim.restart() }
+        ParallelAnimation {
+            id: zoomAnim
+            NumberAnimation { target: l; property: "zoom"; from: 1.0; to: 1.08; duration: 24000; easing.type: Easing.OutSine }
+            NumberAnimation { target: l; property: "drift"; from: 0.0; to: -0.015; duration: 24000; easing.type: Easing.InOutSine }
+        }
         anchors.fill: parent
         opacity: shown ? 1 : 0
         visible: opacity > 0
@@ -46,10 +53,14 @@ Item {
             // PreserveAspectCrop: das Bild füllt die Fläche, der Überstand wird mittig abgeschnitten
             readonly property real ia: pic.implicitWidth / Math.max(1, pic.implicitHeight)
             readonly property real sa: width / Math.max(1, height)
-            property vector4d crop: ia > sa ? Qt.vector4d(sa / ia, 1, (1 - sa / ia) / 2, 0) : Qt.vector4d(1, ia / sa, 0, (1 - ia / sa) / 2)
+            // dazu Zoom und Wandern: kleinerer Ausschnitt um die Mitte, leicht verschoben
+            readonly property real cx: (ia > sa ? sa / ia : 1) / l.zoom
+            readonly property real cy: (ia > sa ? 1 : ia / sa) / l.zoom
+            property vector4d crop: Qt.vector4d(cx, cy, (1 - cx) / 2 + l.drift * cx, (1 - cy) / 2)
         }
         Image {   // ohne Motiv: das Icon, groß und weich (einmal unscharf gerechnet, danach nur angezeigt)
             anchors.fill: parent
+            scale: l.zoom
             source: l.icon
             fillMode: Image.PreserveAspectCrop
             sourceSize: Qt.size(128, 128)

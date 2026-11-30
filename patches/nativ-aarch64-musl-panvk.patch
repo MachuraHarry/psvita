@@ -2035,7 +2035,7 @@ index f051b47..59e3b15 100644
  double plat_cpu_seconds(void) {
  	struct rusage ru; getrusage(RUSAGE_SELF, &ru);
 diff --git c/runtime/ui/window.c w/runtime/ui/window.c
-index 24f7e93..71d5ffc 100644
+index 24f7e93..1ba668c 100644
 --- c/runtime/ui/window.c
 +++ w/runtime/ui/window.c
 @@ -30,6 +30,7 @@
@@ -2144,7 +2144,31 @@ index 24f7e93..71d5ffc 100644
  }
  
  /* frame generation (runtime/gfx/framegen): a game drawing fewer frames than the display refreshes has each frame shown
-@@ -1122,6 +1151,12 @@ void window_run(void *(*fn)(void *), void *arg) {
+@@ -1066,7 +1095,12 @@ void window_run(void *(*fn)(void *), void *arg) {
+ 	}
+ 	int scale = getenv("RECOMP_SCALE") ? atoi(getenv("RECOMP_SCALE")) : 1;
+ 	if (scale < 1) scale = 1;
+-	{ const char *name = getenv("RECOMP_GAME_NAME"); win = SDL_CreateWindow(name && *name ? name : "Project Nativ", 960 * scale, 544 * scale, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY); }
++	/* created hidden (and already fullscreen when the settings say so), shown once set up below: otherwise the window
++	 * appears framed at 960x544 first and only then goes fullscreen -- a visible flash of the window manager's frame
++	 * when a launcher hands over to the game (NATIV Home on the tablet) */
++	const int start_fullscreen = settings_int("fullscreen", 0);
++	{ const char *name = getenv("RECOMP_GAME_NAME"); win = SDL_CreateWindow(name && *name ? name : "Project Nativ", 960 * scale, 544 * scale,
++	      SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN | (start_fullscreen ? SDL_WINDOW_FULLSCREEN : 0)); }
+ 	{	/* the app icon (assets/brand): the install's, as vitarecomp run names it (an AppImage's moves on every start), else
+ 		 * the one the build saw */
+ 		const char *ip = getenv("RECOMP_ICON");
+@@ -1108,7 +1142,8 @@ void window_run(void *(*fn)(void *), void *arg) {
+ 	 * scripted test that cares what the window looks like */
+ 	{ char b[16]; settings_str("aspect", "fit", b, sizeof b);
+ 	  aspect_mode = !strcmp(b, "stretch") ? ASPECT_STRETCH : !strcmp(b, "fill") ? ASPECT_FILL : ASPECT_FIT; }   /* window_set_aspect also saves: read it in directly instead, nothing changed yet */
+-	if (settings_int("fullscreen", 0)) SDL_SetWindowFullscreen(win, true);
++	if (start_fullscreen) SDL_SetWindowFullscreen(win, true);
++	SDL_ShowWindow(win);
+ 	if (gpu) overlay_init(gpu, win, SDL_GetGPUSwapchainTextureFormat(gpu, win));
+ 	SDL_Gamepad *pad = 0;
+ 	int pad_back = 0, pad_start = 0, pad_combo_latch = 0;
+@@ -1122,6 +1157,12 @@ void window_run(void *(*fn)(void *), void *arg) {
  		SDL_Event e;
  		finger_script();
  		while (SDL_PollEvent(&e)) {
@@ -2157,7 +2181,7 @@ index 24f7e93..71d5ffc 100644
  			/* _exit, not SDL_Quit()+exit(): the game thread is still running and may be mid-call
  			 * into SDL (audio_output, window_present) or guest code; tearing down SDL subsystems
  			 * out from under it raced into a SIGSEGV at a null host function pointer. The OS
-@@ -1515,7 +1550,12 @@ void window_run(void *(*fn)(void *), void *arg) {
+@@ -1515,7 +1556,12 @@ void window_run(void *(*fn)(void *), void *arg) {
  		if (overlay_game_paused()) { extern void gfx_shader_prep_tick(void); gfx_shader_prep_tick(); }   /* (a paused game doesn't present: the shader warm-up steps on from here, its prep card's too) */
  		if (self_paced) {   /* no vsync wait paces this loop: a present once the game has a new frame, else once a refresh (menus, the overlay); spinning presented ~1200 times a second and slowed the game */
  			const SDL_DisplayMode *dm = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win));
@@ -2171,7 +2195,7 @@ index 24f7e93..71d5ffc 100644
  			while (!__atomic_load_n(&gnew, __ATOMIC_ACQUIRE) && !__atomic_load_n(&new_frame, __ATOMIC_ACQUIRE) && now_us() - last_paced_us < period) SDL_DelayPrecise(250000);
  			last_paced_us = now_us();
  		}
-@@ -1544,8 +1584,10 @@ void window_run(void *(*fn)(void *), void *arg) {
+@@ -1544,8 +1590,10 @@ void window_run(void *(*fn)(void *), void *arg) {
  		 * host's lock itself; see gpulock.h. The pacing is what it was: the acquire's wait finds the
  		 * fence done and blocks only in nextDrawable, for vsync, as before. */
  		static SDL_GPUFence *frame_fence[3]; static int frame_fi;
@@ -2182,7 +2206,7 @@ index 24f7e93..71d5ffc 100644
  		/* this loop's SDL_GPU calls under the renderer's lock (gfx_dispatch.c), with Vulkan: SDL's Vulkan backend (3.4.16) isn't
  		 * safe against this thread recording and submitting while the renderer creates, records and submits on others. With
  		 * GPU transfers and snapshots on (gfx_gpu.c), which make and copy more each frame, Killzone crashed inside SDL in this
-@@ -1555,7 +1597,9 @@ void window_run(void *(*fn)(void *), void *arg) {
+@@ -1555,7 +1603,9 @@ void window_run(void *(*fn)(void *), void *arg) {
  		extern void gfx_lock_enter(void), gfx_lock_leave(void);
  		static int wlock = -1; if (wlock < 0) { const char *e = getenv("RECOMP_WINDOW_LOCK"), *dv = SDL_GetGPUDeviceDriver(gpu); wlock = e && *e ? *e != '0' : dv && !strcmp(dv, "vulkan"); }
  		if (wlock) gfx_lock_enter();
@@ -2192,7 +2216,7 @@ index 24f7e93..71d5ffc 100644
  		if (wlock && !self_paced) gfx_lock_leave();   /* (vsync: the acquire waits a refresh, outside the lock) */
  		SDL_GPUTexture *swap = 0;
  		uint32_t ww = 0, wh = 0;
-@@ -1596,14 +1640,18 @@ void window_run(void *(*fn)(void *), void *arg) {
+@@ -1596,14 +1646,18 @@ void window_run(void *(*fn)(void *), void *arg) {
  			 * overlay's Display page picked (present_rect, above: fit/stretch/fill) */
  			uint32_t sw = gsrc ? gw : stw, sh = gsrc ? gh : sth;
  			float px, py, pw2, ph2, dx, dy, dw, dh;
@@ -2213,7 +2237,7 @@ index 24f7e93..71d5ffc 100644
  				SDL_GPUBlitInfo blit = {
  					.source = { .texture = gsrc ? gsrc : src_tex, .mip_level = lv, .x = (Uint32)px >> lv, .y = (Uint32)py >> lv, .w = (Uint32)pw2 >> lv, .h = (Uint32)ph2 >> lv },
  					.destination = { .texture = swap, .x = (Uint32)dx, .y = (Uint32)dy, .w = (Uint32)dw, .h = (Uint32)dh },
-@@ -1643,9 +1691,25 @@ void window_run(void *(*fn)(void *), void *arg) {
+@@ -1643,9 +1697,25 @@ void window_run(void *(*fn)(void *), void *arg) {
  			if (rear_in_play) { float x0, y0, x1, y1; touch_to_point(0, REAR_Y0, &x0, &y0); touch_to_point(1920, REAR_Y1 + 1, &x1, &y1); rear[0] = x0; rear[1] = y0; rear[2] = x1 - x0; rear[3] = y1 - y0; }
  			overlay_marks(cmd, swap, ww, wh, dt, mk, nm, rear);
  		}
