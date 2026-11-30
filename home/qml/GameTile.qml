@@ -2,40 +2,38 @@ import QtQuick
 import QtQuick.Effects
 import Nativ
 
-// Spielkachel wie bei der PS5: klein, dicht an dicht, oben ausgerichtet. Die gewählte ist größer, hat einen dünnen
-// hellen Rahmen, und ihr Name steht klein darunter (linksbündig).
+// Kachel der Startseite wie bei der PS5: klein, dicht an dicht, oben ausgerichtet. Die gewählte ist größer, und ihr
+// Name steht rechts neben ihr; die folgenden Kacheln rücken dafür nach rechts. kind: "game", "store" (blaue Kachel
+// mit Tüte, erste der Reihe) oder "library" (Raster, letzte der Reihe). progress >= 0: Download läuft (Balken unten).
 Item {
     id: tile
-    property bool focused: false     // gewählte Kachel (groß, Name darunter)
+    property string kind: "game"
+    property bool focused: false     // gewählte Kachel (groß, Name daneben)
     property bool framed: focused    // Fokusrahmen (Controller-Fokus liegt auf der Reihe)
     property string title: ""
     property url icon: ""
-    property url background: ""      // (für den Hintergrund und die Infozeile der Startseite)
-    property string mode: ""
-    property string lastPlayed: ""
-    property string playTime: ""
-    property string version: ""
-    property string update: ""       // neuere Version auf Sonys Server ("" = aktuell)
+    property real progress: -1
     signal activated()               // angetippt
     signal held()                    // lange gedrückt: Optionen
 
     readonly property real side: focused ? Theme.tileSizeFocus : Theme.tileSize
-    width: side
-    height: Theme.tileSizeFocus + 56          // Platz für den Namen unter der gewählten Kachel
-    // die gewählte Kachel wächst mit leichtem Nachfedern (PS5)
-    Behavior on width { NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
+    property real nameWidth: focused ? Math.min(560, name.implicitWidth) + 30 : 0
+    width: box.width + nameWidth
+    height: Theme.tileSizeFocus
+    Behavior on nameWidth { NumberAnimation { duration: Theme.tileGrow; easing.type: Theme.easeStrong } }
 
     Item {
         id: box
         width: tile.side; height: width       // oben ausgerichtet (y = 0), wie bei der PS5
-        Behavior on width { NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
+        Behavior on width { NumberAnimation { duration: Theme.tileGrow; easing.type: Theme.easeStrong } }
 
         RectangularShadow {
             visible: tile.focused && probe.indexOf("noshadow") < 0
             anchors.fill: card
             radius: Theme.radius
+            offset.y: 8
             blur: 28
-            color: Qt.rgba(0.0, 0.0, 0.0, 0.45)
+            color: Qt.rgba(0.0, 0.0, 0.0, 0.5)
         }
 
         Rectangle {
@@ -44,39 +42,58 @@ Item {
             radius: Theme.radius
             clip: true
             gradient: Gradient {
-                GradientStop { position: 0; color: Theme.tileTop }
-                GradientStop { position: 1; color: Theme.tileBottom }
+                GradientStop { position: 0; color: tile.kind === "store" ? "#2a7de8" : Theme.tileTop }
+                GradientStop { position: 1; color: tile.kind === "store" ? "#0b3a9c" : Theme.tileBottom }
             }
             Image {
                 anchors.fill: parent
-                source: tile.icon
+                source: tile.kind === "game" ? tile.icon : ""
                 fillMode: Image.PreserveAspectCrop
                 smooth: true; mipmap: true
+                sourceSize: Qt.size(Theme.tileSizeFocus * 1.5, Theme.tileSizeFocus * 1.5)
                 visible: status === Image.Ready
             }
-            Text {   // ohne Icon: Anfangsbuchstabe als Platzhalter
-                visible: tile.icon == ""
+            Glyph {
+                visible: tile.kind !== "game"
+                anchors.centerIn: parent
+                name: tile.kind === "store" ? "bag" : "grid"
+                size: tile.side * 0.42
+                line: 2.0
+            }
+            Text {   // Spiel ohne Icon: Anfangsbuchstabe als Platzhalter
+                visible: tile.kind === "game" && tile.icon == ""
                 anchors.centerIn: parent
                 text: tile.title.length ? tile.title.charAt(0).toUpperCase() : ""
-                color: Qt.rgba(1, 1, 1, 0.55)
+                color: Qt.rgba(1, 1, 1, 0.5)
                 font { family: Theme.font; pixelSize: tile.side * 0.42; weight: Font.Light }
+            }
+            Rectangle {   // Download läuft
+                visible: tile.progress >= 0
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 10 }
+                height: 6; radius: 3
+                color: Qt.rgba(0, 0, 0, 0.55)
+                Rectangle {
+                    width: parent.width * Math.max(0, Math.min(1, tile.progress)); height: parent.height; radius: 3
+                    color: Theme.accent
+                }
             }
         }
 
-        Item {   // dünner heller Rahmen der gewählten Kachel, wenn der Fokus auf der Reihe liegt
-            anchors.fill: card
-            FocusFrame { shown: tile.focused && tile.framed }
-        }
+        FocusFrame { shown: tile.focused && tile.framed }
     }
 
-    Text {   // Name unter der gewählten Kachel: blendet ein und gleitet dabei leicht nach oben
-        anchors { left: box.left; top: box.bottom; topMargin: tile.focused ? 14 : 26 }
+    Text {   // Name rechts neben der gewählten Kachel: blendet ein und gleitet dabei leicht von links herein
+        id: name
+        x: box.width + 30 - (tile.focused ? 0 : 16)
+        anchors.verticalCenter: box.verticalCenter
+        width: Math.min(560, implicitWidth)
+        elide: Text.ElideRight
         text: tile.title
         color: Theme.text
         opacity: tile.focused ? 1 : 0
-        font { family: Theme.font; pixelSize: 26; weight: Font.Normal }
-        Behavior on opacity { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
-        Behavior on anchors.topMargin { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
+        font { family: Theme.font; pixelSize: 30; weight: Font.Normal }
+        Behavior on opacity { NumberAnimation { duration: Theme.normal; easing.type: Theme.ease } }
+        Behavior on x { NumberAnimation { duration: Theme.normal; easing.type: Theme.ease } }
     }
 
     TapHandler { onTapped: tile.activated(); onLongPressed: tile.held() }

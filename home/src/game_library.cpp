@@ -69,6 +69,22 @@ void GameLibrary::take_session_results() {
 	}
 }
 
+QVariantList GameLibrary::media(const QString &id) const {
+	QVariantList out;
+	for (const GameEntry &g : m_games) {
+		if (g.id != id) continue;
+		const QString sys = g.dir + "/fs/app0/sce_sys";
+		QStringList files;
+		if (QFileInfo::exists(sys + "/pic0.png")) files << sys + "/pic0.png";
+		const QDir live(sys + "/livearea/contents");
+		for (const QFileInfo &fi : live.entryInfoList({ "*.png", "*.PNG" }, QDir::Files, QDir::Name))
+			if (fi.size() > 40 * 1024) files << fi.absoluteFilePath();   // (kleine Rahmen und Knöpfe auslassen)
+		for (const QString &f : files.mid(0, 8)) out << QUrl::fromLocalFile(f);
+		break;
+	}
+	return out;
+}
+
 void GameLibrary::dismissLastRun() { m_lastRun.clear(); emit lastRunChanged(); }
 
 bool GameLibrary::requestLaunch(const QString &id) {
@@ -313,4 +329,53 @@ void GameLibrary::finishBootFade() {
 	QFile::remove(BOOT_FADE);
 	QFile f(BOOT_DONE);
 	if (f.open(QIODevice::WriteOnly)) f.write("1");
+}
+
+// ---- Kachelreihe der Startseite ----
+HomeRowModel::HomeRowModel(LibraryProxy *src, QObject *parent) : QAbstractListModel(parent), m_src(src) {
+	auto reset = [this] { beginResetModel(); endResetModel(); emit countChanged(); };
+	connect(src, &QAbstractItemModel::modelReset, this, reset);
+	connect(src, &QAbstractItemModel::rowsInserted, this, reset);
+	connect(src, &QAbstractItemModel::rowsRemoved, this, reset);
+	connect(src, &QAbstractItemModel::layoutChanged, this, reset);
+	connect(src, &QAbstractItemModel::dataChanged, this, [this](const QModelIndex &a, const QModelIndex &b, const QList<int> &roles) {
+		emit dataChanged(index(a.row() + 1), index(b.row() + 1), roles);
+	});
+}
+
+int HomeRowModel::rowCount(const QModelIndex &parent) const { return parent.isValid() ? 0 : m_src->rowCount() + 2; }
+
+QVariant HomeRowModel::data(const QModelIndex &index, int role) const {
+	const int r = index.row(), n = m_src->rowCount();
+	if (r < 0 || r > n + 1) return {};
+	if (r == 0 || r == n + 1) {
+		const bool store = r == 0;
+		switch (role) {
+		case KindRole: return store ? QStringLiteral("store") : QStringLiteral("library");
+		case GameLibrary::TitleRole: return store ? QStringLiteral("Store") : QStringLiteral("Spielbibliothek");
+		case GameLibrary::IdRole: return QString();
+		default: return {};
+		}
+	}
+	if (role == KindRole) return QStringLiteral("game");
+	return m_src->index(r - 1, 0).data(role);
+}
+
+QHash<int, QByteArray> HomeRowModel::roleNames() const {
+	QHash<int, QByteArray> r = m_src->roleNames();
+	r.insert(KindRole, "kind");
+	return r;
+}
+
+QVariantMap HomeRowModel::get(int row) const {
+	QVariantMap m;
+	if (row < 0 || row >= rowCount()) return m;
+	const auto roles = roleNames();
+	for (auto it = roles.begin(); it != roles.end(); ++it) m.insert(QString::fromUtf8(it.value()), data(index(row), it.key()));
+	return m;
+}
+
+int HomeRowModel::indexOf(const QString &id) const {
+	const int r = m_src->indexOf(id);
+	return r < 0 ? -1 : r + 1;
 }

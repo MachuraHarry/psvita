@@ -5,12 +5,13 @@ import QtMultimedia
 import QtQuick.Particles
 import Nativ
 
-// NATIV Home: Startbildschirm im Stil der PS5 mit vier Reitern (Spiele, Medien, Bibliothek, Store), oberer Leiste und
-// Overlays (Spiel-Optionen, Spielstände, Schnellmenü, Suche, Rückfragen). Bedienung mit Controller und Touch:
-// Alle Tasten (auch vom Gamepad, gamepad_input.cpp) laufen durch route(): zuerst das oberste offene Overlay, dann die
-// obere Leiste (wenn sie den Fokus hat), dann die aktuelle Seite. Eine Seite, die eine Taste nicht braucht (↑ an
-// ihrem oberen Rand, ○ auf oberster Ebene), gibt sie zurück: ↑ geht in die Leiste, ○ zur Startseite bzw. zur
-// Rückfrage "Dashboard beenden?".
+// NATIV Home: Startbildschirm im Stil der PS5 mit zwei Reitern (Spiele, Medien), oberer Leiste, zwei Vollbild-Apps
+// (Store: erste Kachel der Spielreihe, Spielbibliothek: letzte Kachel) und Overlays (Spiel-Optionen, Spielstände,
+// Kontrollzentrum, Suche, Rückfragen). Bedienung mit Controller und Touch: Alle Tasten (auch vom Gamepad,
+// gamepad_input.cpp) laufen durch route(): zuerst das oberste offene Overlay, dann die offene App, dann die obere
+// Leiste (wenn sie den Fokus hat), dann die aktuelle Seite. Eine Seite, die eine Taste nicht braucht (↑ an ihrem
+// oberen Rand, ○ auf oberster Ebene), gibt sie zurück: ↑ geht in die Leiste, ○ schließt die App bzw. führt zur
+// Startseite oder zur Rückfrage "Dashboard beenden?".
 //   ✕/Enter auswählen   ○/Esc zurück   △/Menu Optionen   □/Space Zweitfunktion   L/R Reiter   Home/Select Schnellmenü
 Window {
     id: win
@@ -36,13 +37,15 @@ Window {
     }
     Timer { interval: 1000; running: true; repeat: true; onTriggered: { win.fps = win.frames; win.frames = 0 } }
 
-    property int tab: 0                  // 0 Spiele, 1 Medien, 2 Bibliothek, 3 Store
+    property int tab: 0                  // 0 Spiele, 1 Medien
+    property string app: ""              // offene Vollbild-App: "", "store", "library"
     property bool barFocus: false        // Controller-Fokus in der oberen Leiste
     property int barIdx: 0
     property bool settingsOpen: false
-    readonly property var pages: [homePage, mediaPage, libraryPage, storePage]
-    // Motiv im Hintergrund: das gewählte Spiel der Start- bzw. Bibliotheksseite
-    readonly property var heroGame: tab === 0 ? homePage.current : tab === 2 ? libraryPage.current : ({})
+    readonly property var pages: [homePage, mediaPage]
+    readonly property var appItem: app === "store" ? storePage : app === "library" ? libraryPage : null
+    // Motiv im Hintergrund: Kachel der Startseite (Spiel oder Store-Motiv), in der Bibliothek das gewählte Spiel
+    readonly property var heroGame: app === "library" ? libraryPage.current : app === "" && tab === 0 ? homePage.hero : ({})
 
     function setTab(t) {
         t = Math.max(0, Math.min(pages.length - 1, t))
@@ -50,14 +53,16 @@ Window {
         tab = t
     }
     function barActivate(i) {
-        if (i <= 3) { setTab(i); barFocus = false }
-        else if (i === 4) openSearch()
-        else if (i === 5) { barFocus = false; notificationCenter.show() }
-        else if (i === 6) settingsOpen = true
-        else if (i === 7) { barFocus = false; powerMenu.show() }
-        else quickMenu.show()
+        if (i < topBar.icons) { setTab(i); barFocus = false }
+        else if (i === topBar.icons) openSearch()
+        else if (i === topBar.icons + 1) settingsOpen = true
+        else { barFocus = false; quickMenu.show() }
     }
-    function openSearch() { barFocus = false; setTab(2); search.show() }
+    // Apps öffnen und schließen (PS5: die Startseite zoomt nach vorn weg, die App wächst herein)
+    function openApp(name) { barFocus = false; app = name; sfx.play("open") }
+    function closeApp() { app = ""; keys.forceActiveFocus() }
+    function openStore(id) { openApp("store"); if (id) storePage.showProduct(id) }
+    function openSearch() { openApp("library"); search.show() }
     function askQuit() {
         confirm.ask("Dashboard beenden?", "Die NATIV-Sitzung startet es danach neu. Zum Desktop geht es über das Schnellmenü.",
                     "Beenden", "Abbrechen", function() { Qt.quit() })
@@ -102,11 +107,16 @@ Window {
         if (notificationCenter.open) return notificationCenter.key(k)
         if (options.open) return options.key(k)
         if (k === Qt.Key_Home) { quickMenu.show(); return true }
+        if (appItem) {
+            if (appItem.key(k)) return true
+            if (k === Qt.Key_Escape || k === Qt.Key_Back) closeApp()
+            return true
+        }
         if (k === Qt.Key_PageUp) { setTab(tab - 1); return true }
         if (k === Qt.Key_PageDown) { setTab(tab + 1); return true }
         if (barFocus) {
             if (k === Qt.Key_Left) { barIdx = Math.max(0, barIdx - 1); return true }
-            if (k === Qt.Key_Right) { barIdx = Math.min(8, barIdx + 1); return true }
+            if (k === Qt.Key_Right) { barIdx = Math.min(topBar.count - 1, barIdx + 1); return true }
             if (k === Qt.Key_Down || k === Qt.Key_Escape || k === Qt.Key_Back) { barFocus = false; return true }
             if (k === Qt.Key_Return || k === Qt.Key_Enter) { barActivate(barIdx); return true }
             return true
@@ -120,7 +130,7 @@ Window {
     // Hintergrund: Verlauf + Lichtflecken in einem Shader-Durchgang (shaders/background.frag)
     ShaderEffect {
         id: bg
-        visible: probe.indexOf("nobg") < 0 && (!hero.covered || win.tab === 1 || win.tab === 3)
+        visible: probe.indexOf("nobg") < 0 && (!hero.covered || hero.opacity < 1)
         anchors.fill: parent
         // in halber Auflösung gerechnet (ein Viertel der Pixel) und hochskaliert: weiche Verläufe sehen gleich aus
         layer.enabled: true
@@ -143,8 +153,18 @@ Window {
         anchors.fill: parent
         source: win.heroGame.background || ""
         fallbackIcon: win.heroGame.icon || ""
-        opacity: win.tab === 1 || win.tab === 3 ? 0 : win.tab === 2 ? 0.35 : 1   // Bibliothek nur angedeutet, Medien und Store ohne Motiv
+        opacity: win.app === "store" ? 0 : win.app === "library" ? 0.3 : win.tab === 1 ? 0 : 1   // Bibliothek nur angedeutet, Medien ohne Motiv
         Behavior on opacity { NumberAnimation { duration: Theme.normal } }
+    }
+    // Spiel-Hub (Startseite nach unten gescrollt): das Motiv wird unscharf und dunkler. Die Unschärfe wird in kleiner
+    // Auflösung gerechnet und nur, solange sie zu sehen ist.
+    Item {
+        id: heroBlur
+        anchors.fill: parent
+        opacity: win.app === "" && win.tab === 0 ? homePage.scrollPos : 0
+        visible: opacity > 0.01 && probe.indexOf("noblur") < 0
+        ShaderEffectSource { id: heroSrc; anchors.fill: parent; sourceItem: hero; textureSize: Qt.size(480, 300); visible: false }
+        MultiEffect { anchors.fill: parent; source: heroSrc; blurEnabled: true; blur: 1.0; blurMax: 32; brightness: -0.3 }
     }
 
     // Weiße Lichtkegel, dieselbe Helligkeit wie die Partikel, kein Blau
@@ -232,10 +252,16 @@ Window {
         }
     }
 
-    // Seiten: füllen das Fenster (Inhalt unter der Leiste), Wechsel mit Überblendung und leichtem Versatz
+    // Seiten: füllen das Fenster (Inhalt unter der Leiste), Wechsel mit Überblendung und leichtem Versatz.
+    // Öffnet eine App, zoomt die Seite nach vorn weg und blendet aus.
     Item {
         id: pageArea
         anchors.fill: parent
+        opacity: win.app === "" ? 1 : 0
+        visible: opacity > 0
+        scale: win.app === "" ? 1 : 1.06
+        Behavior on opacity { NumberAnimation { duration: Theme.app; easing.type: Theme.easeStrong } }
+        Behavior on scale { NumberAnimation { duration: Theme.app; easing.type: Theme.easeStrong } }
         component PageSlot: Item {
             property int index: 0
             anchors.fill: parent
@@ -252,13 +278,12 @@ Window {
                 id: homePage
                 anchors.fill: parent
                 topInset: topBar.height
-                active: win.tab === 0 && !win.barFocus
+                active: win.tab === 0 && !win.barFocus && win.app === ""
                 onLaunchGame: (id) => win.launch(id)
                 onOptions: (id) => options.show(id)
                 onSaves: (id) => savesPage.show(id)
-                onSettings: win.settingsOpen = true
-                onLibrary: win.setTab(2)
-                onAddInfo: win.addInfo()
+                onOpenStore: (id) => win.openStore(id)
+                onOpenLibrary: win.openApp("library")
             }
         }
         PageSlot {
@@ -267,28 +292,61 @@ Window {
                 id: mediaPage
                 anchors.fill: parent
                 topInset: topBar.height
-                active: win.tab === 1 && !win.barFocus
+                active: win.tab === 1 && !win.barFocus && win.app === ""
             }
         }
-        PageSlot {
-            index: 2
+    }
+
+    TopBar {
+        id: topBar
+        anchors { left: parent.left; right: parent.right; top: parent.top }
+        transform: Translate { id: topBarShift }
+        visible: mediaPage.viewer === "" && opacity > 0
+        opacity: (win.app === "" ? 1 : 0) * (win.tab === 0 ? 1 - homePage.scrollPos : 1)
+        Behavior on opacity { enabled: introAnim.running === false; NumberAnimation { duration: Theme.normal } }
+        fps: win.fps
+        section: win.tab
+        focusIndex: win.barFocus ? win.barIdx : -1
+        onSectionPicked: (i) => { win.barFocus = false; win.setTab(i) }
+        onSearchTapped: win.openSearch()
+        onSettingsTapped: win.settingsOpen = true
+        onProfileTapped: quickMenu.show()
+    }
+
+    // Vollbild-Apps über den Seiten: wachsen beim Öffnen leicht heran, ○ schließt sie wieder
+    Item {
+        id: appArea
+        anchors.fill: parent
+        component AppSlot: Item {
+            property string name: ""
+            readonly property bool shown: win.app === name
+            anchors.fill: parent
+            opacity: shown ? 1 : 0
+            visible: opacity > 0
+            scale: shown ? 1 : 0.94
+            Behavior on opacity { NumberAnimation { duration: Theme.app; easing.type: Theme.easeStrong } }
+            Behavior on scale { NumberAnimation { duration: Theme.app; easing.type: Theme.easeStrong } }
+        }
+        AppSlot {
+            name: "library"
             LibraryPage {
                 id: libraryPage
                 anchors.fill: parent
-                topInset: topBar.height
-                active: win.tab === 2 && !win.barFocus
+                topInset: 40
+                active: win.app === "library"
                 onLaunchGame: (id) => win.launch(id)
                 onOptions: (id) => options.show(id)
-                onSearch: win.openSearch()
+                onSearch: search.show()
+                onAddInfo: win.addInfo()
             }
         }
-        PageSlot {
-            index: 3
+        AppSlot {
+            name: "store"
             StorePage {
                 id: storePage
                 anchors.fill: parent
-                topInset: topBar.height
-                active: win.tab === 3 && !win.barFocus
+                topInset: 40
+                active: win.app === "store"
                 onLaunchGame: (id) => win.launch(id)
                 onConfirmRemove: (id, title, dlc) => confirm.ask(
                     dlc ? "DLC löschen?" : "Spiel löschen?",
@@ -299,22 +357,6 @@ Window {
                     true)
             }
         }
-    }
-
-    TopBar {
-        id: topBar
-        anchors { left: parent.left; right: parent.right; top: parent.top }
-        transform: Translate { id: topBarShift }
-        visible: mediaPage.viewer === ""
-        fps: win.fps
-        section: win.tab
-        focusIndex: win.barFocus ? win.barIdx : -1
-        onSectionPicked: (i) => { win.barFocus = false; win.setTab(i) }
-        onSearchTapped: win.openSearch()
-        onSettingsTapped: win.settingsOpen = true
-        onPowerTapped: { win.barFocus = false; powerMenu.show() }
-        onProfileTapped: quickMenu.show()
-        onBellTapped: { win.barFocus = false; notificationCenter.show() }
     }
 
     // vom unteren Rand nach oben wischen: Schnellmenü
@@ -364,7 +406,7 @@ Window {
         launchTitle.text = g.title || id
         launchId = id
         // Start: die gewählte Kachel (Startseite), sonst klein in der Mitte
-        const r = tab === 0 ? homePage.tileRect() : null
+        const r = tab === 0 && app === "" ? homePage.tileRect() : null
         const size = 300
         flyFromX.value = r ? r.x : (width - size * 0.6) / 2
         flyFromY.value = r ? r.y : (height - size * 0.6) / 2

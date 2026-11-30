@@ -1,38 +1,63 @@
 pragma Singleton
 import QtQuick
 
-// Gestaltungsgrundlagen: Farben, Abstände, Schriftgrößen, Animationszeiten (Raster 1920x1200).
+// Gestaltungsgrundlagen im Stil der PS5 (Raster 1920x1200): Farben, Abstände, Schrift, Bewegung.
+// Grund: tiefes Blau bis fast Schwarz. Text und Flächen neutral weiß/grau (nicht bläulich), Blau nur als Akzent
+// für Fortschritt, Schalter und Haken. Fokus immer weiß: weißer Rahmen um Kacheln und Karten, weiß gefüllte Knöpfe.
 QtObject {
-    // Farben: eine Blau-Palette (kühl, wie bei der PlayStation), keine Spielfarben
-    readonly property color bgTop: "#06163d"        // Marineblau oben
-    readonly property color bgBottom: "#01040f"     // fast Schwarz unten
-    readonly property color glowDeep: "#0b3a8c"     // Lichtfläche links: gedecktes Blau
-    readonly property color glowBright: "#1f6fff"   // Lichtfläche rechts: helles Blau
-    readonly property color accent: "#1f6fff"       // Knopf, Hervorhebung
-    readonly property color accentSoft: "#6fa8ff"   // Rand der gewählten Kachel
-    readonly property color text: "#f2f6ff"
-    readonly property color textMuted: "#8ea3c7"
-    readonly property color tileTop: "#16305f"      // Kachel: Glas-Verlauf in Blau
-    readonly property color tileBottom: "#0a1a3a"
-    readonly property color tileBorder: "#2a4a85"
+    // Hintergrund (shaders/background.frag)
+    readonly property color bgTop: "#071433"        // tiefes Blau oben
+    readonly property color bgBottom: "#01030a"     // fast Schwarz unten
+    readonly property color glowDeep: "#0b3a8c"     // Lichtfläche links
+    readonly property color glowBright: "#1f6fff"   // Lichtfläche rechts
+
+    // Text
+    readonly property color text: "#ffffff"
+    readonly property color textMuted: Qt.rgba(1, 1, 1, 0.64)   // Zweittext (Infozeilen, inaktive Reiter)
+    readonly property color textDim: Qt.rgba(1, 1, 1, 0.42)     // Drittes (Hinweise, Einheiten)
+    readonly property color textOnLight: "#101216"               // Schrift auf weißem (fokussiertem) Knopf
+
+    // Flächen: durchscheinendes Weiß auf dem Hintergrund, Menüs und Dialoge in dunklem Grau
+    readonly property color panel: Qt.rgba(1, 1, 1, 0.08)
+    readonly property color panelHi: Qt.rgba(1, 1, 1, 0.14)
+    readonly property color panelLine: Qt.rgba(1, 1, 1, 0.10)
+    readonly property color menu: "#f21c1e24"                    // Kontrollzentrum, Optionen, Dialoge
+    readonly property color menuSolid: "#1c1e24"
+    readonly property color scrim: "#a6000000"                   // Abdunkeln hinter Overlays
+
+    // Akzent (eigenes Blau): Fortschritt, Schalter, Haken, Zähler
+    readonly property color accent: "#1d6fe0"
+    readonly property color accentSoft: "#5b9bf0"
+    readonly property color online: "#3fd26b"
+    readonly property color danger: "#ff6159"
+
+    // Kacheln ohne Bild und Karten
+    readonly property color tileTop: "#2a2e38"
+    readonly property color tileBottom: "#17191f"
+    readonly property color tileBorder: Qt.rgba(1, 1, 1, 0.12)
     readonly property color tile: tileBottom
 
     // Abstände (Pixel bei 1920x1200)
     readonly property int margin: 92       // obere Leiste
-    readonly property int rowIndent: 168    // Kachelreihe und Inhalt (PS5: eingerückt gegenüber den Reitern)
-    readonly property int gap: 10
+    readonly property int rowIndent: 168    // Kachelreihe und Inhalt (eingerückt gegenüber den Reitern)
+    readonly property int gap: 12
     readonly property int tileSize: 116
     readonly property int tileSizeFocus: 178
     readonly property int radius: 14
+    readonly property int buttonHeight: 76
 
-    // Schrift
+    // Schrift: Noto Sans in Light, Regular, Medium und Bold (fest im Programm)
     readonly property string font: "Noto Sans"
     readonly property int fontSmall: 22
     readonly property int fontBody: 28
     readonly property int fontTitle: 64
 
-    // Bewegung
-    readonly property int fast: 160
-    readonly property int normal: 320
-    readonly property int slow: 700
+    // Bewegung: zügig und ohne Nachfedern
+    readonly property int fast: 150        // Fokus wandert, Rahmen, Farben
+    readonly property int tileGrow: 220    // gewählte Kachel wächst
+    readonly property int normal: 300      // Inhalte wechseln, Seiten
+    readonly property int app: 420         // Apps und Overlays öffnen
+    readonly property int slow: 700        // Hintergründe überblenden
+    readonly property int ease: Easing.OutCubic
+    readonly property int easeStrong: Easing.OutQuint
 }

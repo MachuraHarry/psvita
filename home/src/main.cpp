@@ -17,9 +17,42 @@
 #include "notification_store.h"
 #include "store_client.h"
 #include <QDir>
+#include <QFontDatabase>
 #include <QTimer>
 #include <QFile>
 #include <QUrl>
+#include <QKeyEvent>
+#include <QMetaEnum>
+#include <QImage>
+
+// Entwicklung: Tasten nachspielen und Bildschirmfotos speichern, ohne Controller und Bildschirm (auch offscreen).
+//   NATIV_KEYS="1500:Right,1800:Down,2400:Return"   (ms seit Start: Taste; Namen wie Qt::Key_<Name>)
+//   NATIV_SHOT="/pfad/a.png:2000,/pfad/b.png:3000"  (Fenster nach ms als PNG); NATIV_QUIT=<ms> beendet danach
+static void devAutomation(QQmlApplicationEngine &engine) {
+	QQuickWindow *win = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+	if (!win) return;
+	const QMetaEnum keys = QMetaEnum::fromType<Qt::Key>();
+	for (const QString &item : qEnvironmentVariable("NATIV_KEYS").split(',', Qt::SkipEmptyParts)) {
+		const QStringList p = item.split(':');
+		if (p.size() != 2) continue;
+		bool ok = false;
+		const int key = keys.keyToValue(("Key_" + p[1].trimmed()).toLatin1(), &ok);
+		if (!ok) { qWarning("NATIV_KEYS: unbekannte Taste %s", qPrintable(p[1])); continue; }
+		QTimer::singleShot(p[0].toInt(), win, [win, key] {
+			QKeyEvent down(QEvent::KeyPress, key, Qt::NoModifier), up(QEvent::KeyRelease, key, Qt::NoModifier);
+			QCoreApplication::sendEvent(win, &down);
+			QCoreApplication::sendEvent(win, &up);
+		});
+	}
+	for (const QString &item : qEnvironmentVariable("NATIV_SHOT").split(',', Qt::SkipEmptyParts)) {
+		const int c = item.lastIndexOf(':');
+		if (c <= 0) continue;
+		const QString path = item.left(c);
+		QTimer::singleShot(item.mid(c + 1).toInt(), win, [win, path] { win->grabWindow().save(path); });
+	}
+	if (qEnvironmentVariableIsSet("NATIV_QUIT"))
+		QTimer::singleShot(qEnvironmentVariableIntValue("NATIV_QUIT"), qApp, &QCoreApplication::quit);
+}
 
 int main(int argc, char *argv[]) {
 	// OpenGL ES über Panfrost (auf der Mali-G71 ausgereifter als PanVK); vsync, 60 Hz
@@ -31,6 +64,12 @@ int main(int argc, char *argv[]) {
 
 	QGuiApplication app(argc, argv);
 	app.setApplicationName("NATIV Home");
+	// Noto Sans aus dem Programm (Light, Regular, Medium, Bold): sonst fiele das Tablet auf DejaVu Sans zurück
+	for (const char *w : { "Light", "Regular", "Medium", "Bold" })
+		QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/NotoSans-%1.ttf").arg(QLatin1String(w)));
+	QFont base(QStringLiteral("Noto Sans"));
+	base.setHintingPreference(QFont::PreferNoHinting);
+	app.setFont(base);
 
 	SystemStatus status;
 	DisplayControl display;
@@ -42,6 +81,7 @@ int main(int argc, char *argv[]) {
 	const QString games_root = qEnvironmentVariableIsSet("NATIV_GAMES") ? qEnvironmentVariable("NATIV_GAMES") : QDir::homePath() + "/vita/games";
 	GameLibrary library(games_root);
 	LibraryProxy homeGames(&library, "recent");    // Startseite: zuletzt gespielt vorne
+	HomeRowModel homeRow(&homeGames);                // Kachelreihe: Store-Kachel, Spiele, Bibliothek-Kachel
 	LibraryProxy libraryView(&library, "recent");  // Bibliotheksraster: Sortierung und Suche wählbar
 	SaveManager saves(games_root);
 	NotificationStore notifications;   // Verlauf des Dienstes nativ-notify
@@ -59,6 +99,7 @@ int main(int argc, char *argv[]) {
 	engine.rootContext()->setContextProperty("consoleInfo", &consoleInfo);
 	engine.rootContext()->setContextProperty("games", &library);
 	engine.rootContext()->setContextProperty("homeGames", &homeGames);
+	engine.rootContext()->setContextProperty("homeRow", &homeRow);
 	engine.rootContext()->setContextProperty("libraryView", &libraryView);
 	engine.rootContext()->setContextProperty("saves", &saves);
 	engine.rootContext()->setContextProperty("media", &media);
@@ -72,5 +113,6 @@ int main(int argc, char *argv[]) {
 	QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
 	engine.loadFromModule("Nativ", "Main");
 	GamepadInput gamepads;   // Controller (auch das Handy-Gamepad) als Pfeile/Enter/Escape
+	devAutomation(engine);
 	return app.exec();
 }

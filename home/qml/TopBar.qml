@@ -2,28 +2,27 @@ import QtQuick
 import QtQuick.Layouts
 import Nativ
 
-// Obere Leiste im Stil der PS5: links die Reiter (Spiele / Medien / Bibliothek / Store), rechts Suche, Einstellungen, Profil
-// (öffnet das Schnellmenü) und Uhr. Mit dem Controller ist die Leiste eine eigene Zone: focusIndex 0-2 Reiter,
-// 3 Suche, 4 Benachrichtigungen, 5 Einstellungen, 6 Strom, 7 Profil; -1 = Fokus woanders.
+// Obere Leiste wie bei der PS5: links die Reiter "Spiele" und "Medien", rechts Suche, Einstellungen, Profil (mit
+// grünem Online-Punkt, öffnet das Kontrollzentrum), Akku und Uhr. Benachrichtigungen und Strom liegen im
+// Kontrollzentrum. Controller: focusIndex 0-1 Reiter, 2 Suche, 3 Einstellungen, 4 Profil; -1 = Fokus woanders.
 Item {
     id: bar
     property real fps: 0
-    property int section: 0          // 0 = Spiele, 1 = Medien, 2 = Bibliothek, 3 = Store
+    property int section: 0          // 0 = Spiele, 1 = Medien
     property int focusIndex: -1
-    readonly property var tabs: ["Spiele", "Medien", "Bibliothek", "Store"]
-    readonly property int icons: tabs.length   // Suche, Glocke, Einstellungen, Strom, Profil folgen den Reitern
+    readonly property var tabs: ["Spiele", "Medien"]
+    readonly property int icons: tabs.length   // Suche, Einstellungen, Profil folgen den Reitern
+    readonly property int count: icons + 3
     signal sectionPicked(int index)
     signal searchTapped()
     signal settingsTapped()
-    signal powerTapped()
     signal profileTapped()
-    signal bellTapped()
     height: 120
 
     Row {
         id: tabRow
         anchors { left: parent.left; leftMargin: Theme.margin; verticalCenter: parent.verticalCenter }
-        spacing: 48
+        spacing: 52
         Repeater {
             id: tabRep
             model: bar.tabs
@@ -32,10 +31,9 @@ Item {
                 required property string modelData
                 text: modelData
                 color: index === bar.section ? Theme.text : Theme.textMuted
-                opacity: index === bar.section ? 1.0 : 0.75
-                font { family: Theme.font; pixelSize: 34; weight: index === bar.section ? Font.DemiBold : Font.Light }
+                font { family: Theme.font; pixelSize: 34; weight: index === bar.section ? Font.Medium : Font.Light }
                 Behavior on color { ColorAnimation { duration: Theme.fast } }
-                Item { anchors.fill: parent; anchors.margins: -10; FocusFrame { shown: bar.focusIndex === index; baseRadius: 10 } }
+                Item { anchors.fill: parent; anchors.margins: -12; anchors.leftMargin: -18; anchors.rightMargin: -18; FocusFrame { shown: bar.focusIndex === index; baseRadius: 12; gap: 0 } }
                 TapHandler { onTapped: bar.sectionPicked(index) }
             }
         }
@@ -49,62 +47,62 @@ Item {
         width: target ? target.width : 0
         height: 3; radius: 1.5
         color: Theme.text
-        opacity: 0.9
-        Behavior on x { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
-        Behavior on width { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
+        Behavior on x { NumberAnimation { duration: Theme.normal; easing.type: Theme.ease } }
+        Behavior on width { NumberAnimation { duration: Theme.normal; easing.type: Theme.ease } }
     }
 
     RowLayout {
         anchors { right: parent.right; rightMargin: Theme.margin; verticalCenter: parent.verticalCenter }
-        spacing: 40
+        spacing: 26
 
-        Text {   // Entwicklung: Messwert, kommt später weg
+        Text {   // Entwicklung: Messwert
             visible: probe.indexOf("fps") >= 0
             text: Math.round(bar.fps) + " fps"
             color: Theme.textMuted
             font { family: Theme.font; pixelSize: Theme.fontSmall }
         }
-        IconButton { glyph: "search"; onTapped: bar.searchTapped(); FocusFrame { shown: bar.focusIndex === bar.icons; baseRadius: 26 } }
-        IconButton {   // Benachrichtigungen, mit Zähler der ungelesenen
-            glyph: "bell"
-            onTapped: bar.bellTapped()
-            FocusFrame { shown: bar.focusIndex === bar.icons + 1; baseRadius: 26 }
+        IconButton { glyph: "search"; focused: bar.focusIndex === bar.icons; onTapped: bar.searchTapped() }
+        IconButton { glyph: "settings"; focused: bar.focusIndex === bar.icons + 1; onTapped: bar.settingsTapped() }
+        Item {   // Profil: runder Avatar mit Initiale und Online-Punkt (öffnet das Kontrollzentrum)
+            Layout.leftMargin: 8
+            width: 56; height: 56
             Rectangle {
-                visible: notifications.unread > 0
-                anchors { right: parent.right; top: parent.top; rightMargin: -4; topMargin: -2 }
-                width: Math.max(24, badge.implicitWidth + 12); height: 24; radius: 12
-                color: Theme.accent
-                border.width: 2; border.color: Theme.bgBottom
-                Text { id: badge; anchors.centerIn: parent; text: notifications.unread > 9 ? "9+" : notifications.unread; color: "white"; font { family: Theme.font; pixelSize: 14; weight: Font.DemiBold } }
-                SequentialAnimation on scale {   // kurzes Aufploppen bei neuen Meldungen
-                    id: pop
-                    running: false
-                    NumberAnimation { to: 1.35; duration: 140; easing.type: Easing.OutQuad }
-                    NumberAnimation { to: 1.0; duration: 260; easing.type: Easing.OutBack }
+                anchors.fill: parent
+                radius: width / 2
+                gradient: Gradient {
+                    GradientStop { position: 0; color: "#5b9bf0" }
+                    GradientStop { position: 1; color: "#1d4fb8" }
                 }
-                Connections { target: notifications; function onUnreadChanged() { pop.restart() } }
+                Text { anchors.centerIn: parent; text: "N"; color: "white"; font { family: Theme.font; pixelSize: 25; weight: Font.Medium } }
             }
-        }
-        IconButton { glyph: "settings"; onTapped: bar.settingsTapped(); FocusFrame { shown: bar.focusIndex === bar.icons + 2; baseRadius: 26 } }
-        IconButton { glyph: "power"; onTapped: bar.powerTapped(); FocusFrame { shown: bar.focusIndex === bar.icons + 3; baseRadius: 26 } }
-        Rectangle {   // Profil: runder Avatar mit Initiale (öffnet das Schnellmenü)
-            width: 52; height: 52; radius: 26
-            FocusFrame { shown: bar.focusIndex === bar.icons + 4; baseRadius: 26 }
+            Rectangle {
+                anchors { right: parent.right; bottom: parent.bottom; rightMargin: -2; bottomMargin: -2 }
+                width: 18; height: 18; radius: 9
+                color: Theme.online
+                border.width: 3; border.color: Theme.bgBottom
+            }
+            FocusFrame { shown: bar.focusIndex === bar.icons + 2; baseRadius: 28; gap: 4 }
             TapHandler { onTapped: bar.profileTapped() }
-            gradient: Gradient {
-                GradientStop { position: 0; color: Theme.accentSoft }
-                GradientStop { position: 1; color: Theme.accent }
-            }
-            Text { anchors.centerIn: parent; text: "N"; color: "white"; font { family: Theme.font; pixelSize: 24; weight: Font.DemiBold } }
         }
-        Text {
+        Row {   // Akku (das Tablet hat einen, die PS5 nicht): klein und ruhig neben der Uhr
+            Layout.leftMargin: 14
             visible: systemStatus.battery >= 0
-            text: (systemStatus.charging ? "⚡" : "") + systemStatus.battery + "%"
-            color: systemStatus.battery <= 15 && !systemStatus.charging ? "#ff6b6b" : Theme.textMuted
-            font { family: Theme.font; pixelSize: Theme.fontSmall }
+            spacing: 6
+            Glyph {
+                anchors.verticalCenter: parent.verticalCenter
+                name: "battery"; size: 28
+                color: systemStatus.battery <= 15 && !systemStatus.charging ? Theme.danger : Theme.textMuted
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: systemStatus.battery + " %" + (systemStatus.charging ? " ⚡" : "")
+                color: systemStatus.battery <= 15 && !systemStatus.charging ? Theme.danger : Theme.textMuted
+                font { family: Theme.font; pixelSize: 21 }
+            }
         }
         Text {
             id: clock
+            Layout.leftMargin: 14
             color: Theme.text
             font { family: Theme.font; pixelSize: 32; weight: Font.Light }
             function update() { text = Qt.formatTime(new Date(), "HH:mm") }

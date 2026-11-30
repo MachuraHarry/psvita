@@ -37,6 +37,8 @@ public:
 	// Ende des Protokolls des letzten Laufs (~/vita/home/last-game.log), wenn er zu diesem Spiel gehörte
 	// (session.sh schreibt die ID nach last-game.id); sonst ""
 	Q_INVOKABLE QString lastLog(const QString &id, int lines = 40) const;
+	// Bilder eines Spiels für den Spiel-Hub (pic0, große LiveArea-Bilder), höchstens acht
+	Q_INVOKABLE QVariantList media(const QString &id) const;
 	Q_INVOKABLE void markStarted(const QString &id);          // zuletzt gespielt = jetzt
 	Q_INVOKABLE void addPlayTime(const QString &id, int seconds);
 	Q_INVOKABLE void rescan();
@@ -102,4 +104,26 @@ protected:
 private:
 	GameLibrary *m_src;
 	QString m_sort, m_filter;
+};
+
+// Kachelreihe der Startseite (PS5): vorne die Store-Kachel, dann die Spiele (zuletzt gespielt zuerst), hinten die
+// Bibliothek-Kachel. Dieselben Rollen wie die Bibliothek, dazu "kind" ("store", "game", "library").
+class HomeRowModel : public QAbstractListModel {
+	Q_OBJECT
+	Q_PROPERTY(int count READ count NOTIFY countChanged)
+	Q_PROPERTY(int games READ games NOTIFY countChanged)
+public:
+	enum { KindRole = GameLibrary::PlaySecondsRole + 1 };
+	explicit HomeRowModel(LibraryProxy *src, QObject *parent = nullptr);
+	int rowCount(const QModelIndex &parent = {}) const override;
+	QVariant data(const QModelIndex &index, int role) const override;
+	QHash<int, QByteArray> roleNames() const override;
+	int count() const { return rowCount(); }
+	int games() const { return m_src->rowCount(); }
+	Q_INVOKABLE QVariantMap get(int row) const;
+	Q_INVOKABLE int indexOf(const QString &id) const;   // Zeile eines Spiels in der Reihe, -1 wenn unbekannt
+signals:
+	void countChanged();
+private:
+	LibraryProxy *m_src;
 };

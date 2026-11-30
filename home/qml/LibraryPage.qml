@@ -1,9 +1,10 @@
 import QtQuick
 import Nativ
 
-// Reiter "Bibliothek": alle Spiele als Raster, sortierbar (zuletzt gespielt / Name / Spielzeit) und per Suche
-// gefiltert (libraryView.filter). Controller-Zonen: head (Sortierung, Suche aufheben) -> grid. □ wechselt die
-// Sortierung überall, △ öffnet die Optionen des gewählten Spiels, ✕ startet es.
+// App "Spielbibliothek" (letzte Kachel der Startseite, wie bei der PS5): alle Spiele als Raster, sortierbar (zuletzt
+// gespielt / Name / Spielzeit) und per Suche gefiltert (libraryView.filter). Controller-Zonen: head (Sortierung,
+// Suchen, Spiel hinzufügen, Suche aufheben) -> grid. □ wechselt die Sortierung überall, △ öffnet die Optionen des
+// gewählten Spiels, ✕ startet es. ○ gibt key() zurück (false): Main schließt die App.
 Item {
     id: page
     property bool active: true
@@ -16,6 +17,7 @@ Item {
     signal launchGame(string id)
     signal options(string id)
     signal search()
+    signal addInfo()
 
     function sortLabel() { for (const s of sorts) if (s.key === libraryView.sortKey) return s.label; return "" }
     function cycleSort() {
@@ -23,10 +25,11 @@ Item {
         libraryView.sortKey = sorts[(i + 1) % sorts.length].key
         grid.currentIndex = 0
     }
-    function headCount() { return libraryView.filter ? 3 : 2 }   // Sortierung, Suchen, (Suche aufheben)
+    function headCount() { return libraryView.filter ? 4 : 3 }   // Sortierung, Suchen, Spiel hinzufügen, (Suche aufheben)
     function head(i) {
         if (i === 0) cycleSort()
         else if (i === 1) search()
+        else if (i === 2) addInfo()
         else { libraryView.filter = ""; grid.currentIndex = 0 }
     }
     function lit(z, i) { return active && zone === z && (i === undefined || idx === i) }
@@ -37,7 +40,8 @@ Item {
             if (k === Qt.Key_Right) { idx = Math.min(headCount() - 1, idx + 1); return true }
             if (k === Qt.Key_Down || k === Qt.Key_Escape || k === Qt.Key_Back) { if (libraryView.count) zone = "grid"; return k === Qt.Key_Down || libraryView.count > 0 }
             if (k === Qt.Key_Return || k === Qt.Key_Enter) { head(idx); return true }
-            return false   // ↑ -> obere Leiste
+            if (k === Qt.Key_Up) return true
+            return false   // ○ -> App schließen
         }
         if (k === Qt.Key_Menu) { if (current.gameId) options(current.gameId); return true }
         if (k === Qt.Key_Return || k === Qt.Key_Enter) { if (current.gameId) launchGame(current.gameId); return true }
@@ -60,7 +64,7 @@ Item {
         spacing: 22
         Text {
             anchors.verticalCenter: parent.verticalCenter
-            text: "Bibliothek"
+            text: "Spielbibliothek"
             color: Theme.text
             font { family: Theme.font; pixelSize: 52; weight: Font.Medium }
         }
@@ -75,19 +79,22 @@ Item {
             model: page.headCount()
             delegate: Rectangle {
                 required property int index
+                readonly property bool lit: page.lit("head", index)
                 anchors.verticalCenter: parent.verticalCenter
-                width: chip.implicitWidth + 48; height: 64; radius: 32
-                color: Qt.rgba(1, 1, 1, chipTap.pressed ? 0.24 : 0.10)
-                border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.18)
-                FocusFrame { shown: page.lit("head", index); baseRadius: 32 }
+                width: chip.implicitWidth + 48; height: 60; radius: 30
+                color: lit ? "white" : Qt.rgba(1, 1, 1, chipTap.pressed ? 0.24 : 0.12)
+                scale: lit ? 1.04 : 1.0
+                Behavior on color { ColorAnimation { duration: Theme.fast } }
+                Behavior on scale { NumberAnimation { duration: Theme.fast; easing.type: Theme.ease } }
                 Text {
                     id: chip
                     anchors.centerIn: parent
-                    text: index === 0 ? "Sortierung: " + page.sortLabel() + "   □"
+                    text: index === 0 ? "Sortierung: " + page.sortLabel()
                         : index === 1 ? "Suchen"
-                        : "Suche: „" + libraryView.filter + "“   ✕"
-                    color: Theme.text
-                    font { family: Theme.font; pixelSize: 24 }
+                        : index === 2 ? "Spiel hinzufügen"
+                        : "Suche: „" + libraryView.filter + "“  ✕"
+                    color: parent.lit ? Theme.textOnLight : Theme.text
+                    font { family: Theme.font; pixelSize: 23; weight: Font.Medium }
                 }
                 TapHandler { id: chipTap; onTapped: { page.zone = "head"; page.idx = index; page.head(index) } }
             }
@@ -116,8 +123,8 @@ Item {
                 id: art
                 x: 16; y: 16
                 width: 228; height: 228
-                scale: cell.sel ? 1.04 : 1.0
-                Behavior on scale { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
+                scale: cell.sel && page.lit("grid") ? 1.04 : 1.0
+                Behavior on scale { NumberAnimation { duration: Theme.fast; easing.type: Theme.ease } }
                 Rectangle {
                     anchors.fill: parent
                     radius: Theme.radius
@@ -146,7 +153,7 @@ Item {
                         anchors { right: parent.right; top: parent.top; margins: 10 }
                         width: badge.implicitWidth + 20; height: 32; radius: 16
                         color: cell.model.needsRebuild ? "#ffb020" : Theme.accent
-                        Text { id: badge; anchors.centerIn: parent; text: cell.model.needsRebuild ? "Nachbauen" : "Update"; color: "white"; font { family: Theme.font; pixelSize: 17; weight: Font.DemiBold } }
+                        Text { id: badge; anchors.centerIn: parent; text: cell.model.needsRebuild ? "Nachbauen" : "Update"; color: "white"; font { family: Theme.font; pixelSize: 17; weight: Font.Medium } }
                     }
                 }
                 FocusFrame { shown: cell.sel && page.lit("grid") }

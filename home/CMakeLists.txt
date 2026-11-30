@@ -54,6 +54,9 @@ qt_add_qml_module(nativ-home
         qml/OnScreenKeyboard.qml
         qml/SearchOverlay.qml
         qml/NotificationCenter.qml
+        qml/PsButton.qml
+        qml/PsCard.qml
+        qml/Glyph.qml
 )
 
 qt_add_shaders(nativ-home "shaders"
@@ -65,6 +68,13 @@ qt_add_shaders(nativ-home "shaders"
 qt_add_resources(nativ-home "sounds"
     PREFIX "/"
     FILES sounds/move.wav sounds/select.wav sounds/back.wav sounds/open.wav sounds/start.wav sounds/notify.wav
+)
+
+# Schrift: Noto Sans in vier Schnitten (SIL OFL 1.1, assets/fonts/LICENSE-Noto.txt). Fest im Programm, das Tablet hat sie nicht.
+qt_add_resources(nativ-home "fonts"
+    PREFIX "/"
+    BASE assets
+    FILES assets/fonts/NotoSans-Light.ttf assets/fonts/NotoSans-Regular.ttf assets/fonts/NotoSans-Medium.ttf assets/fonts/NotoSans-Bold.ttf
 )
 
 target_link_libraries(nativ-home PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::Concurrent Qt6::DBus)

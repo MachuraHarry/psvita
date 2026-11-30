@@ -13,7 +13,7 @@ ssh_() { ssh -o BatchMode=yes -o ConnectTimeout=8 "$TAB" "$@"; }
 
 echo "== Quellen aufs Tablet"
 ssh_ 'mkdir -p /data/vita/src/nativ-home'
-tar -C "$H" -c CMakeLists.txt src qml shaders sounds session.sh assets/nativ-boot.png | ssh_ 'tar -C /data/vita/src/nativ-home -x'
+tar -C "$H" -c CMakeLists.txt src qml shaders sounds session.sh assets/nativ-boot.png assets/fonts | ssh_ 'tar -C /data/vita/src/nativ-home -x'
 tar -C "$H/../store" -c client.py | ssh_ 'tar -C /data/vita/src/nativ-home -x && mv /data/vita/src/nativ-home/client.py /data/vita/src/nativ-home/store-client.py'
 echo "== Bauen auf dem Tablet"
 ssh_ 'mkdir -p /data/vita/tmp; export TMPDIR=/data/vita/tmp; cd /data/vita/src/nativ-home && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release > build-config.log 2>&1 || { tail -20 build-config.log; exit 1; }

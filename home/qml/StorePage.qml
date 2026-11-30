@@ -24,6 +24,7 @@ Item {
     signal launchGame(string id)
 
     function dlcs() { return current.dlcs || [] }
+    function showProduct(id) { for (let i = 0; i < store.count; i++) if (store.get(i).id === id) { selectGame(i); zone = "action"; return } }
 
     function selectGame(i) {
         if (!store.count) return
