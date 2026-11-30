@@ -322,8 +322,12 @@ einzelne `LOAD.i32` (Bifrost v6 bündelt nur bei beweisbarer 16-Byte-Ausrichtung
 - **Ohne Wirkung:** die Fenster als ausgerichtete uvec4-Blöcke lesen (`RECOMP_GPU_LDST_VEC=1`, im Übersetzer vorhanden,
   standardmäßig aus): Loads gebündelt, aber Lade-Takte gleich (69 → 70, 114 → 118) und mehr Spills -- auf der G71 zählen die
   geladenen Bytes, nicht die Zahl der Befehle.
-- **Ohne IDVS** (`BIFROST_MESA_DEBUG=noidvs`) braucht derselbe Shader 120 statt 69 + 114 = 183 Takte (offline gemessen); der
-  Test im Spiel läuft (Vergleich im Kampf `lchb19_a` mit IDVS: 7,6 fps, Vertex/Tiler 79 %, Fragment 25 %).
+- **Ohne IDVS** (`BIFROST_MESA_DEBUG=noidvs`) braucht derselbe Shader 120 statt 69 + 114 = 183 Takte (offline gemessen).
+  Im Spiel (`native32/gpuload.py`, je 10 s): Kampf `lchb19_a` 7,6 → **8,5 fps** (Vertex/Tiler 79 → 74 %, Fragment 25 → 27 %),
+  Konzert `lchb19` unverändert ~10 fps (Vertex/Tiler 77 → 61 %, Fragment 27 → 44 %): Ohne IDVS schreibt der Vertex-Job die
+  Varyings in den Speicher, die Fragment-Seite liest sie wieder -- was die Vertex-Seite spart, zahlt dort zum Teil die
+  Fragment-Seite. Kleiner Gewinn, kein Durchbruch. Für FFX-2 im Startskript gesetzt, mit eigenem Shader-Cache
+  (`MESA_SHADER_CACHE_DIR=…/mesa-cache-noidvs`); `vita-native.sh` schreibt das Startskript neu, dann die Zeile wieder eintragen.
 
 
 ### Leistungsanalyse auf der Mali-G71
