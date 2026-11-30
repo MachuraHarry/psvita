@@ -32,3 +32,5 @@ dashboard/out/
 !home/sounds/*.wav
 updates/
 __pycache__/
+# gebaute Messwerkzeuge
+tests/shaderstat/shaderstat

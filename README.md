@@ -313,6 +313,18 @@ gemessen über Panfrost-fdinfo mit `profiling=1`). Teuerste Posten laut `RECOMP_
 `vs 0x13bb1ef0 / fs 0x13bb25d0` (39 Draws, ~17 ms), `vs 0x130c9db0 / fs 0x130d8bf0` (7 Draws mit 40 000 Indizes, ~13 ms),
 ein View-Pass im Hauptbild (~10 ms) und die View-Pässe der kleinen Szenen `0x1bb00000`/`0x1be00000`/`0x1c100000`.
 
+Genauer (2026-11-30): Die View-Pässe sind 1:1-Kopien des Hauptbildes `0x21180100` (960×544, Modus 0, nur andere
+Kanalreihenfolge, `RECOMP_GPU_VIEW_LOG=1`) und kosten selbst ~1 ms; die teuren Mini-Szenen verdanken ihre Zeit dem
+Effekt-Draw darin. Die teuersten Shader sind Skinning-Vertex-Shader (~4000 SPIR-V-Befehle, davon ~480 echte Rechnung).
+Mesa (`tests/shaderstat`) teilt sie per IDVS in Positions- und Varying-Shader, **beide lade-gebunden** (69 bzw. 114 Takte
+Laden/Speichern gegen 47 bzw. 63 Takte Rechnen) und beide mit dem kompletten Skinning; die Knochenmatrizen kommen als
+einzelne `LOAD.i32` (Bifrost v6 bündelt nur bei beweisbarer 16-Byte-Ausrichtung).
+- **Ohne Wirkung:** die Fenster als ausgerichtete uvec4-Blöcke lesen (`RECOMP_GPU_LDST_VEC=1`, im Übersetzer vorhanden,
+  standardmäßig aus): Loads gebündelt, aber Lade-Takte gleich (69 → 70, 114 → 118) und mehr Spills -- auf der G71 zählen die
+  geladenen Bytes, nicht die Zahl der Befehle.
+- **Ohne IDVS** (`BIFROST_MESA_DEBUG=noidvs`) braucht derselbe Shader 120 statt 69 + 114 = 183 Takte (offline gemessen); der
+  Test im Spiel läuft (Vergleich im Kampf `lchb19_a` mit IDVS: 7,6 fps, Vertex/Tiler 79 %, Fragment 25 %).
+
 
 ### Leistungsanalyse auf der Mali-G71
 
@@ -327,6 +339,9 @@ Alle Schalter kommen als `export …`-Zeile vor `exec` ins Startskript des Spiel
 | `BIFROST_MESA_DEBUG=shaderdb MESA_SHADER_CACHE_DISABLE=true` | Mesas Befehle/Takte je Shader |
 | `RECOMP_GPU_SKIP_FS=0x…,0x…`, `RECOMP_GPU_ALL_NULL_FS=1` | Effekte abschalten (einzelne Fragment-Programme, alle) |
 | `tests/mperf` (`build.sh`, auf dem Tablet `mperf 2 1 2`) | Mali-Hardwarezähler, auch als 32-Bit-Programm; braucht `unstable_ioctls=Y` als root |
+| `native32/gpuload.py [s]` (auf dem Tablet) | GPU-Auslastung Vertex/Tiler und Fragment des laufenden Spiels (Panfrost-fdinfo, braucht `profiling=1` als root) plus fps |
+| `tests/shaderstat` (`build.sh`; Aufruf siehe Kopf von `shaderstat.c`) | übersetzte Shader aus `RECOMP_SPIRV_DUMP` offline vom echten PanVK kompilieren: mit `BIFROST_MESA_DEBUG=shaderdb` Befehle, Takte (Rechnen/Laden), Spills, Register je Shader; `...=shaders` die Disassembly. Ein Vertex-Shader allein oder ein Paar `vs.spv,fs.spv` |
+| `RECOMP_GPU_VIEW_LOG=1` | jede Art View-Pass einmal: Textur, Größe, Format, Dekodiermodus, Quelle |
 
 Befunde bei NFS (2026-11-29/30), Rennen ≈ 140–190 ms GPU-Zeit pro Bild:
 
