@@ -94,15 +94,16 @@ QImage ToastWindow::render(const QString &app, const QString &title, const QStri
 void ToastWindow::present(const QString &app, const QString &title, const QString &body, const QImage &icon, int ms) {
 	m_busy = true; m_out = false;
 	m_hold = ms > 0 ? qBound(2500, ms, 12000) : 5000;
-	// Lage des Bildschirms: quer (Dashboard) -> normal; hochkant mit drehendem Spiel -> Karte mitdrehen
+	// Lage des Bildschirms: quer -> normal; hochkant (Phoenix: immer, Dashboard und Spiele drehen selbst) -> Karte mitdrehen
 	const QRect sg = QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->geometry() : QRect(0, 0, 1920, 1200);
 	m_rot = 0;
-	if (sg.width() < sg.height()) {
-		QFile f("/tmp/phoenix-game-rotate");
-		if (f.open(QIODevice::ReadOnly)) {
-			const QByteArray r = f.readAll().trimmed();
-			if (r == "left") m_rot = -90; else if (r == "right") m_rot = 90;
+	if (sg.width() < sg.height()) {   // X hochkant: wie das Spiel dreht, sonst die Lage des Tablets (auto-rotate.sh --self), sonst rechts
+		QByteArray r;
+		for (const char *path : { "/tmp/phoenix-game-rotate", "/tmp/phoenix-orientation" }) {
+			QFile f(path);
+			if (f.open(QIODevice::ReadOnly)) { r = f.readAll().trimmed(); if (r == "left" || r == "right") break; }
 		}
+		m_rot = r == "left" ? -90 : 90;
 	}
 	m_logical = m_rot ? QSize(sg.height(), sg.width()) : sg.size();
 	QImage card = render(app, title, body, icon);

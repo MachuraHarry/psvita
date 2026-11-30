@@ -19,7 +19,7 @@ Item {
     function tileRect() {
         const it = tiles.currentItem
         if (!it) return null
-        const p = it.mapToItem(null, 0, 0)
+        const p = it.mapToItem(Window.contentItem, 0, 0)   // (Bühnenkoordinaten: das contentItem ist bei hochkant stehendem X gedreht, Main.qml)
         return { x: p.x, y: p.y, w: it.side, h: it.side }
     }
 

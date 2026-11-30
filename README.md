@@ -792,6 +792,11 @@ vergleicht). Rückweg: die Sicherung genauso schreiben, notfalls im Download-Mod
   bevor es sichtbar wird; Anwendungen stapeln sich nicht selbst. **Halten** (`phoenix-wm --hold 1|0`, Root-Property
   `_NATIV_HOLD`): neue Fenster entstehen *unter* dem Vorhang -- kein aufblitzendes Spielfenster mehr. Rückfall auf
   xfwm4: `touch ~/vita/home/use-xfwm4`, Sitzung neu. Protokoll `/data/vita/tmp/phoenix-wm.log`.
+- **X bleibt hochkant** (Panel-Lage 1200×1920, kein `xrandr` mehr in der Phoenix-Sitzung): `auto-rotate.sh --self`
+  meldet nur die Lage nach `/tmp/phoenix-orientation` (links/rechts), Touch bleibt bei der Einheitsmatrix. Das
+  Dashboard rechnet in 1920×1200 und dreht sein `contentItem` selbst (Wechsel links↔rechts als 400-ms-Drehung), Vorhang
+  und Toasts zeichnen gedreht, Spiele bekommen die Lage als `RECOMP_WINDOW_ROTATE`. Kein Modeset beim Spielwechsel,
+  kein Drehpass des X-Servers auf der GPU.
 - **Übergänge Dashboard ↔ Spiel:** `phoenix-curtain` (`home/src/curtain_main.cpp`) zeigt Spiel-Icon und Titel, das
   Dashboard öffnet ihn am Ende seiner Startanimation mit demselben Bild und setzt Halten. Die Runtime legt nach den
   ersten drei Bildern des Spiels `$RECOMP_READY_FILE` an (`/tmp/phoenix-game.ready`); dann blendet der Vorhang auf

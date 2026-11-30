@@ -1,8 +1,8 @@
 #!/bin/sh
 # LightDM display-setup-script, root. Läuft sobald X steht, vor der Sitzung.
 # X hat beim Start das Bootbild übernommen (-background none, 80-phoenix.conf; phoenix-splash hat es in den fbdev-Puffer
-# gelegt) und steht noch hochkant. Reihenfolge, damit nichts aufblitzt: zuerst der Vorhang mit demselben Bild (er
-# zeichnet es hochkant gedreht wie der Bootloader), erst dahinter drehen und den Hintergrund färben.
+# gelegt) und steht hochkant -- und bleibt so: das Dashboard dreht sein Bild selbst (auto-rotate.sh --self). Zuerst der
+# Vorhang mit demselben Bild (gedreht gezeichnet wie beim Bootloader), erst dahinter den Hintergrund färben.
 export DISPLAY="${DISPLAY:-:0}"
 if [ ! -f /tmp/phoenix-booted ]; then
 	CURTAIN=/data/vita/src/phoenix-home/build/phoenix-curtain
@@ -23,11 +23,5 @@ if [ ! -f /tmp/phoenix-booted ]; then
 		done
 	fi
 fi
-i=0
-while [ "$i" -lt 30 ]; do
-	xrandr --output DSI-1 --rotate right 2>/dev/null && break
-	i=$((i + 1))
-	sleep 0.1
-done
 xsetroot -solid "#070201" 2>/dev/null
 exit 0

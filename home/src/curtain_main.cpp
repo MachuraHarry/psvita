@@ -49,10 +49,14 @@ public:
 	}
 	int rotation() const {   // 0, -90 (left), 90 (right): wie das Spiel sein Bild dreht
 		if (width() >= height()) return 0;
-		QFile f("/tmp/phoenix-game-rotate");
+		// X steht hochkant: wie das Spiel dreht (phoenix-game-rotate), sonst die Lage des Tablets (auto-rotate.sh --self),
+		// sonst "right" -- wie das Bootbild beim Bootloader, 90° im Uhrzeigersinn
 		QByteArray r;
-		if (f.open(QIODevice::ReadOnly)) r = f.readAll().trimmed();
-		else if (boot) r = "right";   // (X startet hochkant: das Bootbild steht wie beim Bootloader, 90° im Uhrzeigersinn)
+		for (const char *path : { "/tmp/phoenix-game-rotate", "/tmp/phoenix-orientation" }) {
+			QFile f(path);
+			if (f.open(QIODevice::ReadOnly)) { r = f.readAll().trimmed(); if (r == "left" || r == "right") break; }
+		}
+		if (r != "left" && r != "right") r = "right";
 		return r == "left" ? -90 : r == "right" ? 90 : 0;
 	}
 protected:

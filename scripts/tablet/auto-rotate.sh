@@ -6,6 +6,9 @@
 #     landscape   automatisch, nur die beiden Querformat-Lagen (Dashboard und Spiele brauchen Querformat)
 #     auto        automatisch, alle vier Lagen
 #     left | right | normal | inverted   fest
+#   auto-rotate.sh --self      X nicht drehen (bleibt hochkant), nur die Lage melden: /tmp/phoenix-orientation (left/right).
+#                              Das Dashboard und die Spiele drehen ihr Bild selbst; die Touch-Matrix bleibt die Einheitsmatrix.
+#                              (die Phoenix-Sitzung; kombinierbar mit --once/--status)
 #   auto-rotate.sh --once      die aktuelle Lage einmal anwenden und beenden
 #   auto-rotate.sh --status    Sensorwerte und erkannte Lage anzeigen
 #   /tmp/auto-rotate-<uid>.pause vorhanden: nichts drehen (ein Spiel dreht sein Bild selbst, RECOMP_WINDOW_ROTATE)
@@ -13,6 +16,8 @@
 # Das Display steht nach dem Start auf "normal" (Hochformat 1200x1920); der Touchscreen meldet immer
 # Hochformat-Koordinaten, daher braucht jede Drehung auch ihre Coordinate Transformation Matrix.
 export DISPLAY=${DISPLAY:-:0}
+SELF=0; [ "${1:-}" = --self ] && { SELF=1; shift; }
+ORIENT=/tmp/phoenix-orientation
 OUT=DSI-1
 TOUCH="pointer:fts1ba90a"
 if [ -r "$HOME/.config/phoenix-rotation" ]; then CONF=$HOME/.config/phoenix-rotation
@@ -27,7 +32,10 @@ done
 
 mode() { m=$(head -n1 "$CONF" 2>/dev/null | tr -d ' \t\r'); echo "${m:-landscape}"; }
 
-current() { xrandr --query 2>/dev/null | awk -v o="$OUT" '$1 == o && $2 == "connected" { r = "normal"; for (k = 3; k <= NF; k++) { if ($k ~ /^\(/) break; if ($k ~ /^(left|right|inverted)$/) r = $k } print r; exit }'; }
+current() {
+	if [ $SELF = 1 ]; then o=$(cat "$ORIENT" 2>/dev/null); echo "${o:-right}"; return; fi
+	xrandr --query 2>/dev/null | awk -v o="$OUT" '$1 == o && $2 == "connected" { r = "normal"; for (k = 3; k <= NF; k++) { if ($k ~ /^\(/) break; if ($k ~ /^(left|right|inverted)$/) r = $k } print r; exit }'
+}
 
 # Lage aus dem Sensor: die Rohwerte durch die Mount-Matrix des Geräts (in Gerätekoordinaten), dann wie
 # iio-sensor-proxy: die größere waagrechte Achse entscheidet, ihr Vorzeichen die Richtung. Flach (die
@@ -49,6 +57,7 @@ sense() {
 }
 
 touch_matrix() {
+	[ $SELF = 1 ] && { echo "1 0 0 0 1 0 0 0 1"; return; }   # (X ungedreht: Touch ohne Umrechnung, die Anwendung dreht)
 	case $1 in
 		left)     echo "0 -1 1 1 0 0 0 0 1" ;;
 		right)    echo "0 1 0 -1 0 1 0 0 1" ;;
@@ -58,6 +67,12 @@ touch_matrix() {
 }
 
 apply() {
+	if [ $SELF = 1 ]; then   # nur melden: das Dashboard (DisplayControl) und der Vorhang lesen die Datei, Spiele beim Start
+		case $1 in left|right) ;; *) return ;; esac
+		[ "$(cat "$ORIENT" 2>/dev/null)" = "$1" ] || { echo "$1" > "$ORIENT.neu" && mv "$ORIENT.neu" "$ORIENT"; echo "auto-rotate: $1 (selbst gedreht)"; }
+		xinput set-prop "$TOUCH" "Coordinate Transformation Matrix" $(touch_matrix "$1") 2>/dev/null
+		return
+	fi
 	[ "$(current)" = "$1" ] || xrandr --output "$OUT" --rotate "$1"
 	xinput set-prop "$TOUCH" "Coordinate Transformation Matrix" $(touch_matrix "$1") 2>/dev/null
 	echo "auto-rotate: $1"
@@ -67,6 +82,7 @@ apply() {
 # gehalten oder flach bleibt es bei der jetzigen Querformat-Lage, beim ersten Mal left)
 want() {
 	m=$(mode); s=$(sense); c=$(current)
+	[ $SELF = 1 ] && case $m in normal|inverted|auto) m=landscape ;; esac   # (selbst gedreht: nur die Querformat-Lagen)
 	case $m in
 		left|right|normal|inverted) echo "$m" ;;
 		auto) echo "${s:-$c}" ;;

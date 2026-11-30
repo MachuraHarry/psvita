@@ -31,11 +31,15 @@ if [ ! -f /tmp/phoenix-booted ]; then
 			>>/data/vita/tmp/phoenix-boot-curtain.log 2>&1 &
 		n=0; while [ $n -lt 50 ] && [ ! -f /tmp/phoenix-boot.ready ]; do usleep 40000; n=$((n+1)); done
 	fi
-	xrandr --output DSI-1 --rotate right 2>/dev/null
 	touch /tmp/phoenix-boot.fade
 	# das Dashboard entsteht unter dem Boot-Vorhang (phoenix-wm "Halten"); der Vorhang nimmt es weg, wenn er geht
 	pgrep -x phoenix-curtain >/dev/null && [ -x "$WM" ] && "$WM" --hold 1
 fi
+# X bleibt hochkant (Panel-Lage): Dashboard, Vorhang, Toasts und Spiele drehen ihr Bild selbst (auto-rotate.sh --self meldet
+# die Lage in /tmp/phoenix-orientation). Kein Modeset beim Wechsel zum Spiel, kein Drehpass des X-Servers auf der GPU.
+# Stand X noch quer (eine Sitzung von früher), hier zurück -- hinter dem Vorhang
+xrandr --output DSI-1 --rotate normal 2>/dev/null
+xinput set-prop "pointer:fts1ba90a" "Coordinate Transformation Matrix" 1 0 0 0 1 0 0 0 1 2>/dev/null
 xsetroot -solid "#070201" 2>/dev/null
 xset s off; xset s noblank; xset -dpms   # (die Power-Taste schaltet das Display, nicht ein Zeitgeber)
 pulseaudio --start 2>/dev/null
@@ -46,7 +50,7 @@ else xfwm4 --compositor=off --sm-client-disable & fi   # (Rückfall: xfwm4 ohne 
 # Handy-Benachrichtigungen hier ankommen (org.freedesktop.Notifications)
 NOTIFY=${PHOENIX_NOTIFY_BIN:-${NATIV_NOTIFY_BIN:-/data/vita/src/phoenix-home/build/phoenix-notify}}
 [ -x "$NOTIFY" ] && { "$NOTIFY" >> /data/vita/tmp/phoenix-notify.log 2>&1 & sleep 0.5; }
-"$B/auto-rotate.sh" &
+"$B/auto-rotate.sh" --self &
 python3 "$B/vita-pad.py" >> /data/vita/tmp/vita-pad.log 2>&1 &
 python3 "$B/phoenix-powerkey.py" &
 [ -x /usr/bin/kdeconnectd ] && /usr/bin/kdeconnectd &

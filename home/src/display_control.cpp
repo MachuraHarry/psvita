@@ -32,6 +32,13 @@ DisplayControl::DisplayControl(QObject *parent) : QObject(parent) {
 	}
 	connect(&m_timer, &QTimer::timeout, this, &DisplayControl::readNow);
 	m_timer.start(1000);
+	auto readOrient = [this] {
+		const QString o = readLine("/tmp/phoenix-orientation");
+		if ((o == "left" || o == "right") && o != m_orient) { m_orient = o; emit orientationChanged(); }
+	};
+	connect(&m_orientTimer, &QTimer::timeout, this, readOrient);
+	m_orientTimer.start(250);
+	readOrient();
 	readNow();
 	if (m_brightness > 0 && readPreferred() <= 0) writePreferred(m_brightness);
 	touchId();

@@ -21,6 +21,27 @@ Window {
     color: Theme.bgBottom
     title: "Phoenix"
 
+    // X bleibt hochkant (1200x1920): kein Modeset beim Wechsel zum Spiel, kein Drehpass des X-Servers auf der GPU. Das
+    // Dashboard rechnet weiter in 1920x1200 und dreht sein Bild selbst -- das contentItem des Fensters wird aufs Querformat
+    // gesetzt und um 90° gedreht, Touch läuft über dieselbe Transformation. Links/rechts (auto-rotate.sh --self schreibt
+    // /tmp/phoenix-orientation) dreht es in 400 ms um 180°. Steht X quer (XFCE, ältere Sitzung), bleibt alles wie es war.
+    readonly property bool portraitX: width < height
+    readonly property real stageAngle: !portraitX ? 0 : display.orientation === "left" ? -90 : 90
+    property real stageRot: stageAngle
+    Behavior on stageRot {
+        enabled: win.firstFrame
+        RotationAnimation { duration: 400; direction: RotationAnimation.Shortest; easing.type: Easing.InOutCubic }
+    }
+    onStageRotChanged: contentItem.rotation = stageRot
+    function applyStage() {
+        const ci = contentItem
+        if (portraitX) { ci.width = 1920; ci.height = 1200; ci.x = (width - 1920) / 2; ci.y = (height - 1200) / 2 }
+        else { ci.x = 0; ci.y = 0; ci.width = width; ci.height = height }
+        ci.rotation = stageRot
+    }
+    onWidthChanged: Qt.callLater(applyStage)
+    onHeightChanged: Qt.callLater(applyStage)
+
     // fps über die tatsächlich ausgegebenen Bilder
     property int frames: 0
     property real fps: 0
@@ -414,8 +435,8 @@ Window {
         // Start: die gewählte Kachel (Startseite), sonst klein in der Mitte
         const r = tab === 0 && app === "" ? homePage.tileRect() : null
         const size = 300
-        flyFromX.value = r ? r.x : (width - size * 0.6) / 2
-        flyFromY.value = r ? r.y : (height - size * 0.6) / 2
+        flyFromX.value = r ? r.x : (contentItem.width - size * 0.6) / 2
+        flyFromY.value = r ? r.y : (contentItem.height - size * 0.6) / 2
         flyFromW.value = r ? r.w : size * 0.6
         launching = true
         sfx.play("start")
@@ -453,8 +474,8 @@ Window {
         ParallelAnimation {
             NumberAnimation { target: curtain; property: "opacity"; to: 0.92; duration: 520; easing.type: Easing.OutCubic }
             NumberAnimation { target: hero; property: "scale"; to: 1.08; duration: 900; easing.type: Easing.OutCubic }
-            NumberAnimation { target: launchIcon; property: "x"; to: (win.width - 300) / 2; duration: 620; easing.type: Easing.OutCubic }
-            NumberAnimation { target: launchIcon; property: "y"; to: (win.height - 300) / 2 - 60; duration: 620; easing.type: Easing.OutCubic }
+            NumberAnimation { target: launchIcon; property: "x"; to: (win.contentItem.width - 300) / 2; duration: 620; easing.type: Easing.OutCubic }
+            NumberAnimation { target: launchIcon; property: "y"; to: (win.contentItem.height - 300) / 2 - 60; duration: 620; easing.type: Easing.OutCubic }
             NumberAnimation { target: launchIcon; property: "width"; to: 300; duration: 620; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
             NumberAnimation { target: musicOut; property: "volume"; to: 0; duration: 700 }
             SequentialAnimation {
@@ -728,5 +749,5 @@ Window {
             NumberAnimation { target: homePage; property: "intro"; to: 1; duration: 1500; easing.type: Easing.Linear }
         }
     }
-    Component.onCompleted: { keys.forceActiveFocus(); introAnim.start() }
+    Component.onCompleted: { keys.forceActiveFocus(); introAnim.start(); Qt.callLater(applyStage) }
 }

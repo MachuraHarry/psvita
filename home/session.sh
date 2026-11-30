@@ -66,14 +66,20 @@ while :; do
   log "Start $id ($script)"
   # Drehung: X bleibt während des Spiels ungedreht, das Spiel dreht sein Bild selbst (RECOMP_WINDOW_ROTATE) -- die
   # Drehung des X-Servers (glamor) kostete auf der Mali-G71 die halbe GPU (Rayman 15 -> 25-31 fps, 2026-11-29)
+  # Phoenix-Sitzung: X steht ohnehin hochkant (auto-rotate.sh --self), die Lage kommt aus /tmp/phoenix-orientation -- kein
+  # Modeset. Steht X quer (XFCE-Desktop, ältere Sitzung), wird wie früher für die Dauer des Spiels auf hochkant gestellt.
   rot=$(xrandr --query 2>/dev/null | awk '$1 == "DSI-1" && $2 == "connected" { r = "normal"; for (k = 3; k <= NF; k++) { if ($k ~ /^\(/) break; if ($k ~ /^(left|right)$/) r = $k } print r; exit }')
+  xrot=$rot
+  if [ "$rot" = normal ]; then rot=$(cat /tmp/phoenix-orientation 2>/dev/null); case $rot in left|right) ;; *) rot=right ;; esac; fi
   case $rot in left|right)
-    touch "$PAUSE"
-    echo "$rot" > /tmp/phoenix-game-rotate   # (vor dem Drehen: Vorhang und phoenix-notify zeichnen dann passend gedreht)
-    xrandr --output DSI-1 --rotate normal
-    xinput set-prop "pointer:fts1ba90a" "Coordinate Transformation Matrix" 1 0 0 0 1 0 0 0 1 2>/dev/null
+    touch "$PAUSE"   # (auto-rotate meldet während des Spiels keine neue Lage: das Spiel dreht nur beim Start)
+    echo "$rot" > /tmp/phoenix-game-rotate   # (Vorhang und phoenix-notify zeichnen passend gedreht)
+    if [ "$xrot" != normal ]; then
+      xrandr --output DSI-1 --rotate normal
+      xinput set-prop "pointer:fts1ba90a" "Coordinate Transformation Matrix" 1 0 0 0 1 0 0 0 1 2>/dev/null
+    fi
     export RECOMP_WINDOW_ROTATE=$rot
-    log "Drehung $rot: X ungedreht, das Spiel dreht selbst" ;;
+    log "Drehung $rot: das Spiel dreht selbst (X $xrot)" ;;
   esac
   echo "$id" > "$H/last-game.id"   # (das Dashboard zeigt last-game.log nur beim Spiel, zu dem es gehört)
   t0=$(date +%s)
@@ -103,15 +109,15 @@ while :; do
   wait "$game"; rc=$?
   [ -n "$guard" ] && { kill "$guard" 2>/dev/null; wait "$guard" 2>/dev/null; }
   kill "$watcher" 2>/dev/null
-  curtain_up   # schwarz, bevor zurückgedreht wird; das Dashboard nimmt den Vorhang nach seinem ersten Bild weg
+  curtain_up   # sofort der Vorhang (kein Blick auf den Hintergrund); das Dashboard nimmt ihn nach seinem ersten Bild weg
   t1=$(date +%s)
-  case $rot in left|right)   # Drehung zurück (auto-rotate übernimmt danach wieder)
-    xrandr --output DSI-1 --rotate "$rot"
-    if [ "$rot" = left ]; then m="0 -1 1 1 0 0 0 0 1"; else m="0 1 0 -1 0 1 0 0 1"; fi
-    xinput set-prop "pointer:fts1ba90a" "Coordinate Transformation Matrix" $m 2>/dev/null
-    rm -f /tmp/phoenix-game-rotate
-    unset RECOMP_WINDOW_ROTATE ;;
+  case $xrot in left|right)   # (nur wenn X vorher quer stand) Drehung zurück, auto-rotate übernimmt danach wieder
+    xrandr --output DSI-1 --rotate "$xrot"
+    if [ "$xrot" = left ]; then m="0 -1 1 1 0 0 0 0 1"; else m="0 1 0 -1 0 1 0 0 1"; fi
+    xinput set-prop "pointer:fts1ba90a" "Coordinate Transformation Matrix" $m 2>/dev/null ;;
   esac
+  rm -f /tmp/phoenix-game-rotate
+  unset RECOMP_WINDOW_ROTATE
   rm -f "$PAUSE"
   log "Ende $id (Exit $rc, $((t1 - t0)) s)"
   echo "$id $((t1 - t0))" >> "$H/playtime.log"
