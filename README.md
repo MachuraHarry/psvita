@@ -22,6 +22,7 @@ SIL OFL 1.1 (`dashboard/assets/LICENSE-Noto.txt`).
 | 3 Port aarch64 + musl | 🔶 Runtime kompiliert und linkt, osu!octave-Build fürs Tablet läuft |
 | 4–7 | 🔶 Dashboard/Launcher läuft auf dem Tablet (Kacheln, Touch/Stick, Start + Rückkehr), Rest offen |
 | **Direkter Weg** (ohne Übersetzen) | ✅ Vita-Code läuft nativ im 32-Bit-Modus (`native32/`), Mesa PanVK 26.3.1 als 32-Bit-Treiber (Vulkan 1.3 auf der G71). Spielbar: Rayman Origins, osu!octave, Pingo, Final Fantasy X-2 HD (bis ins Intro-Video); NFS Most Wanted startet |
+| **Lokaler Store** | ✅ Fertige Spielordner auf dem Laptop, Reiter **Store** auf dem Tablet. Nur das Heimnetz, kein PKG und kein Entschlüsseln auf dem Tablet |
 
 ## Kurzfassung: ein Spiel übersetzen und bauen
 
@@ -262,6 +263,79 @@ Vita `ux0:addcont/<Titel-ID>/<DLC-ID>/`). Sonst antwortet `sceAppUtilDrmOpen` mi
 has been added“. DLCs aus dem eigenen Dump: `library/decrypted/<ID>/addcont/<DLC-ID>/` -- `vita-native.sh` kopiert sie mit.
 `RECOMP_ADDCONT_ALL=1` im Startskript: alle DLCs gekauft (altes Verhalten). Protokoll: `addcont: <ID> -> licensed / not
 installed`.
+
+### Lokaler Store (seit 2026-11-30)
+
+Die Spiele passen nicht alle gleichzeitig auf das Tablet. Entschlüsselt wird weiterhin nur auf dem Laptop
+(`vita-native.sh`, Abbilder und `app0` liegen unter `library/decrypted/<ID>/`). Der Store verteilt danach genau den
+Ordner, den das Tablet schon spielt: kein PKG, kein RIF, kein Schlüssel und kein Entschlüsseln auf dem Tablet.
+Dieselbe Serverdatei läuft zum Test auf dem Laptop und später auf dem Linux-Rechner; es gibt kein zweites Format.
+Pakete und das Zugangstoken liegen unter `store/library/` und bleiben aus dem Git (die Regel `library/` in
+`.gitignore`).
+
+**Was ein Paket ist.** `native32/store-publish.sh <TITEL-ID>` schreibt den Baum, den `vita-native.sh` per `tar`
+auf das Tablet legt. Grundspiel und jedes DLC sind getrennte Pakete.
+
+| Paket | Inhalt |
+|---|---|
+| `store/library/packages/<ID>/base/` | `game.img`, Modul-Bilder, `native.tbl`, `start-native.sh`, `fs/app0/` ohne `*.elf` |
+| `store/library/packages/<ID>/dlc/<DLC-ID>/` | `fs/addcont0/<DLC-ID>/` aus `library/decrypted/<ID>/addcont/` |
+
+`manifest.json` nennt jeden relativen Pfad mit Größe, SHA-256 und Dateirechten. `meta.json` trägt Titel und Version
+aus `app0/game.json`. Nicht im Paket: `vita32` und `~/vita/rt32/` (einmal auf dem Tablet), `fs/sa0` (nur ein Verweis
+auf die gemeinsame Schrift), Spielstände (`fs/savedata0`), Trophäen (`fs/ux0`), Shader-Cache und Protokolle. Beim
+erneuten Laden ersetzt das veröffentlichte `start-native.sh` eine danach von Hand geänderte Fassung auf dem Tablet.
+`DEMO00001` bekommt wie bei `vita-native.sh` die Zeile `RECOMP_GAME_OPTIONS=online`; Sony-Hosts bleiben gesperrt.
+
+```sh
+native32/vita-native.sh PCSB00079          # wie bisher: entschlüsseln, Abbilder, einmal aufs Tablet
+native32/store-publish.sh PCSB00079        # denselben Baum in den Store legen (Grundspiel und DLCs)
+python3 store/server.py --self-test        # Bind, Token, Bereichsanfrage, Ablehnung einer öffentlichen Adresse
+```
+
+**Server** (`store/server.py`, nur die Python-Standardbibliothek, Port **8765**). Er bindet die LAN-Adresse, über die
+der Rechner `192.168.178.1` erreicht (auf dem Laptop `192.168.178.95`), nie `0.0.0.0`. Eine öffentliche Adresse lehnt
+er vor dem `listen` ab. Jede Verbindung, deren Gegenstelle nicht privat ist (`192.168.0.0/16`, `10.0.0.0/8`,
+`172.16.0.0/12`), bekommt 403; `127.0.0.1` gilt dafür nicht als LAN (`--trust-loopback` nur für den Selbsttest).
+Ohne `Authorization: Bearer <token>` kommt 401. Das Token erzeugt der erste Start (`store/library/token`, Modus
+`0600`) und steht nicht in der mDNS-Antwort (`_nativstore._tcp`, leerer TXT-Eintrag). Bereichsanfragen (`Range`)
+setzen einen abgebrochenen Download fort. Pfade mit `..` werden nicht ausgeliefert.
+
+Die Firewall des Rechners muss den Port zusätzlich auf das Heimnetz begrenzen. Auf dem Laptop:
+
+```sh
+sudo ufw allow from 192.168.178.0/24 to any port 8765 proto tcp comment 'NATIV store, LAN only'
+systemd-run --user --unit=nativ-store --description='NATIV store, LAN only' \
+  python3 -I /home/harry/psvita/store/server.py
+```
+
+`NATIV_STORE` oder `--root` setzt das Paketverzeichnis, `--bind` die Adresse, wenn der Rechner nicht über
+`192.168.178.1` hinausgeht. `systemctl --user status nativ-store` zeigt den laufenden Dienst; ein so gestarteter
+Dienst gilt bis zum Abmelden.
+
+**Tablet.** `home/build-on-tablet.sh` legt `store/client.py` nach `~/vita/store-client.py`. Daneben einmal
+`~/vita/store.json` (Modus `0600`), der Rechner im URL muss eine private Adresse sein:
+
+```json
+{ "url": "http://192.168.178.95:8765", "token": "…" }
+```
+
+Der Client folgt keinen HTTP-Weiterleitungen. Er lädt nach `~/vita/incoming/<ID>/`, prüft Größe und SHA-256, setzt
+die Rechte aus dem Manifest und benennt den Ordner erst dann auf `~/vita/games/<ID>/` um. Eine unvollständige Datei
+wird per Bereichsanfrage fortgesetzt; stimmt die Prüfsumme danach nicht, lädt er sie einmal neu. Läuft das Spiel
+(Arbeitsverzeichnis des `vita32`-Prozesses), wird nicht ersetzt und nicht gelöscht. Vor dem Löschen wandern
+`fs/savedata0` und `fs/ux0` nach `~/vita/saves/<ID>/` und kommen bei der nächsten Installation desselben Titels
+zurück. `fs/sa0` wird wieder auf `~/vita/system/sa0` gezeigt, wenn die Schrift dort liegt. Ein DLC löscht nur
+`fs/addcont0/<DLC-ID>/`. Freier Platz: Paketgröße plus 64 MiB.
+
+**Reiter im Dashboard.** NATIV Home hat den Reiter **Store** (`home/qml/StorePage.qml`, `home/src/store_client.cpp`).
+Er zeigt Titel, Version, Größe und ob das Spiel liegt. ✕ lädt oder fragt vor dem Löschen; links/rechts wählen ein
+DLC; ○ geht zurück. Fortschritt und Fehlertext stehen unter der Überschrift. Ein neuer Ordner mit `start-native.sh`
+erscheint von selbst in der Bibliothek. Der Reiter spricht nur mit `~/vita/store-client.py`.
+
+Geprüft am 2026-11-30 mit Pingo (`GRZB00003`, etwa 10 MB, 148 Dateien): jede Datei des Pakets stimmt mit
+`~/vita/games/GRZB00003` überein, außer dem dort von Hand ergänzten `start-native.sh`. Laden, Löschen und erneutes
+Laden vom Tablet behält eine Marker-Datei in `fs/savedata0`. Das schon installierte Pingo wurde dafür nicht ersetzt.
 
 ### Hänger untersuchen (seit 2026-11-30)
 
@@ -509,7 +583,8 @@ Beide sind so gehalten, dass sie upstream gehen können (Nativ: aarch64/musl-Sup
 | Pfad | Inhalt | im Git |
 |---|---|---|
 | `scripts/` | Bauen, Deploy, Toolchain, Tablet-Helfer | ja |
-| `native32/` | Direkter Modus: `vita32` bauen und zentral einspielen (`build-vita32.sh`, `deploy-runtime.sh`, `nativ-env.sh`), Spiele vorbereiten (`vita-native.sh`, `vita-native-exec.sh`), Tabelle (`mktable.py`), Laufzeit-Module (`mkplugin.py`), Startskript-Vorlage | ja |
+| `native32/` | Direkter Modus: `vita32` bauen und zentral einspielen (`build-vita32.sh`, `deploy-runtime.sh`, `nativ-env.sh`), Spiele vorbereiten (`vita-native.sh`, `vita-native-exec.sh`), Store füllen (`store-publish.sh`), Tabelle (`mktable.py`), Laufzeit-Module (`mkplugin.py`), Startskript-Vorlage | ja |
+| `store/` | Lokaler Store: `publish.py`, `server.py`, `client.py`. Pakete und Token unter `store/library/` | Programme ja, Pakete **nie** |
 | `home/` | NATIV Home, Qt-Quick-Startbildschirm | ja |
 | `dashboard/` | SDL-Launcher, Touch-Wächter, Sitzungs-Wrapper, Schrift (OFL) | ja |
 | `patches/` | Patches für Nativ und SDL | ja |
@@ -574,8 +649,9 @@ Sensor und Lage, `--once` wendet sie einmal an.
 ### NATIV Home: Startseite, Bedienung mit Controller und Touch
 
 Qt-Quick-Dashboard (`home/`, gebaut auf dem Tablet mit `home/build-on-tablet.sh`) im Stil der PS5: Reiter **Spiele**
-(Kachelreihe, zuletzt gespielt vorne), **Medien** (Musik, Videos, Bilder aus `~/vita/media/{musik,videos,bilder}`) und
-**Bibliothek** (Raster, sortierbar, Suche), dazu Spiel-Optionsmenü, Spielstände-Verwaltung und Schnellmenü.
+(Kachelreihe, zuletzt gespielt vorne), **Medien** (Musik, Videos, Bilder aus `~/vita/media/{musik,videos,bilder}`),
+**Bibliothek** (Raster, sortierbar, Suche) und **Store** (fertige Spiele und DLCs aus dem lokalen Netz laden und
+löschen, siehe „Lokaler Store“), dazu Spiel-Optionsmenü, Spielstände-Verwaltung und Schnellmenü.
 
 | Eingabe | Wirkung |
 |---|---|

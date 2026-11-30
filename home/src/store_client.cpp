@@ -29,7 +29,7 @@ QVariant StoreClient::data(const QModelIndex &index, int role) const {
 	case IdRole: return e.id;
 	case TitleRole: return e.title;
 	case VersionRole: return e.version;
-	case BytesRole: return e.bytes;
+	case BytesRole: return static_cast<double>(e.bytes);
 	case InstalledRole: return e.installed;
 	case DlcsRole: return e.dlcs;
 	default: return {};
