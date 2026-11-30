@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -65,6 +66,31 @@ def write_package(files_dir, meta, manifest_dir):
     return manifest
 
 
+def sfo_value(path, key):
+    if not os.path.isfile(path):
+        return ""
+    data = open(path, "rb").read()
+    if len(data) < 20:
+        return ""
+    _, _, key_off, data_off, count = struct.unpack_from("<4sIIII", data, 0)
+    for i in range(count):
+        koff, _, ln, _, doff = struct.unpack_from("<HHIII", data, 20 + 16 * i)
+        name = data[key_off + koff:data.index(b"\0", key_off + koff)].decode()
+        if name == key:
+            return data[data_off + doff:data_off + doff + ln].split(b"\0", 1)[0].decode("utf-8", "replace")
+    return ""
+
+
+def clean_version(version):
+    # "00.61".lstrip("0") wurde zu ".61". Vor dem Punkt bleibt eine Ziffer stehen.
+    v = (version or "").strip()
+    while v.startswith("0") and len(v) > 1 and v[1] != ".":
+        v = v[1:]
+    if v.startswith("."):
+        v = "0" + v
+    return v or "1.00"
+
+
 def title_meta(app, title_id):
     game_json = os.path.join(app, "game.json")
     title, version = title_id, "1.00"
@@ -72,7 +98,7 @@ def title_meta(app, title_id):
         g = json.load(open(game_json, encoding="utf-8"))
         title = g.get("title") or title
         version = g.get("version") or version
-    return {"id": title_id, "title": title, "version": version}
+    return {"id": title_id, "title": title, "version": clean_version(version)}
 
 
 def start_script(repo, title_id, modules, entry):
@@ -144,9 +170,9 @@ def publish(title_id, repo=REPO, dump=None, store=None):
                 shutil.rmtree(dlc_files)
             copy_tree(src, os.path.join(dlc_files, "fs", "addcont0", name), skip_elf=True)
             dmeta = {"id": name, "title": name, "version": meta["version"], "kind": "dlc", "game": title_id}
-            sfo = os.path.join(src, "sce_sys", "param.sfo")
-            if os.path.isfile(os.path.join(src, "param.sfo")):
-                dmeta["title"] = name
+            title = sfo_value(os.path.join(src, "sce_sys", "param.sfo"), "TITLE")
+            if title:
+                dmeta["title"] = title
             dm = write_package(dlc_files, dmeta, dlc_dir)
             dlcs.append((name, dm["bytes"]))
     return man, dlcs

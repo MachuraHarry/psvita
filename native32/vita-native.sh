@@ -46,7 +46,10 @@ d = open(os.path.join(sys.argv[1], "sce_sys", "param.sfo"), "rb").read(); _, _, 
 for i in range(n):
     kof, _, ln, _, dof = struct.unpack("<HHIII", d[20 + 16 * i:36 + 16 * i]); v[d[ko + kof:d.index(b"\0", ko + kof)].decode()] = d[do + dof:do + dof + ln]
 s = lambda k: v.get(k, b"").rstrip(b"\0").decode(errors="replace")
-json.dump({"title_id": sys.argv[2], "title": s("TITLE"), "version": s("APP_VER").lstrip("0") or "1.00", "content_id": s("CONTENT_ID"),
+ver = s("APP_VER").strip()
+while ver.startswith("0") and len(ver) > 1 and ver[1] != ".": ver = ver[1:]
+if ver.startswith("."): ver = "0" + ver
+json.dump({"title_id": sys.argv[2], "title": s("TITLE"), "version": ver or "1.00", "content_id": s("CONTENT_ID"),
            "category": s("CATEGORY"), "source": "decrypted", "klicensee_source": "none", "selfs_decrypted": 1, "selfs_failed": 0},
           open(os.path.join(sys.argv[1], "game.json"), "w"), indent=1)
 EOF

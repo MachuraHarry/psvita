@@ -120,7 +120,7 @@ Window {
     // Hintergrund: Verlauf + Lichtflecken in einem Shader-Durchgang (shaders/background.frag)
     ShaderEffect {
         id: bg
-        visible: probe.indexOf("nobg") < 0 && (!hero.covered || win.tab === 1)
+        visible: probe.indexOf("nobg") < 0 && (!hero.covered || win.tab === 1 || win.tab === 3)
         anchors.fill: parent
         // in halber Auflösung gerechnet (ein Viertel der Pixel) und hochskaliert: weiche Verläufe sehen gleich aus
         layer.enabled: true
@@ -147,28 +147,78 @@ Window {
         Behavior on opacity { NumberAnimation { duration: Theme.normal } }
     }
 
-    // schwebende Lichtpunkte über dem Hintergrund (PS5): wenige, weich, langsam aufsteigend
+    // Weiße Lichtkegel, dieselbe Helligkeit wie die Partikel, kein Blau
+    Item {
+        anchors.fill: parent
+        visible: motes.running
+        Repeater {
+            model: 2
+            Rectangle {
+                required property int index
+                x: -180 + index * 160
+                y: -260
+                width: index === 0 ? 460 : 260
+                height: parent.height * 1.5
+                rotation: 16 + index * 11
+                transformOrigin: Item.Top
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.0; color: "#00000000" }
+                    GradientStop { position: 0.5; color: Qt.rgba(1, 1, 1, index === 0 ? 0.018 : 0.01) }
+                    GradientStop { position: 1.0; color: "#00000000" }
+                }
+            }
+        }
+    }
+
+    // Weiße Unschärfekreise: ein paar große und eine lockere Schicht mittlerer, weicher Punkte.
+    // Keine scharfen Staubkörner, kein Blau.
     ParticleSystem {
         id: motes
         anchors.fill: parent
+        opacity: 0.18
         running: !win.launching && probe.indexOf("noparticles") < 0
         ImageParticle {
+            groups: ["large"]
             source: "qrc:///particleresources/fuzzydot.png"
-            color: "#a8c8ff"
-            colorVariation: 0.08
-            alpha: 0.55
-            alphaVariation: 0.3
+            color: "#ffffff"
+            colorVariation: 0
+            alpha: 0.04
+            alphaVariation: 0.015
+            entryEffect: ImageParticle.Fade
+        }
+        ImageParticle {
+            groups: ["mid"]
+            source: "qrc:///particleresources/fuzzydot.png"
+            color: "#ffffff"
+            colorVariation: 0
+            alpha: 0.08
+            alphaVariation: 0.03
             entryEffect: ImageParticle.Fade
         }
         Emitter {
-            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-            height: parent.height * 0.7
-            emitRate: 5
-            lifeSpan: 9000; lifeSpanVariation: 3000
-            size: 14; sizeVariation: 12; endSize: 6
-            velocity: AngleDirection { angle: 270; angleVariation: 30; magnitude: 22; magnitudeVariation: 12 }
+            id: largeEmit
+            group: "large"
+            anchors.fill: parent
+            emitRate: 0.22
+            maximumEmitted: 6
+            lifeSpan: 28000; lifeSpanVariation: 6000
+            size: 420; sizeVariation: 90; endSize: 380
+            velocity: AngleDirection { angle: 270; angleVariation: 22; magnitude: 6; magnitudeVariation: 3 }
+            Component.onCompleted: burst(5)
         }
-        Wander { xVariance: 50; pace: 25 }
+        Emitter {
+            id: midEmit
+            group: "mid"
+            anchors.fill: parent
+            emitRate: 1.1
+            maximumEmitted: 18
+            lifeSpan: 18000; lifeSpanVariation: 4000
+            size: 72; sizeVariation: 28; endSize: 64
+            velocity: AngleDirection { angle: 275; angleVariation: 30; magnitude: 10; magnitudeVariation: 5 }
+            Component.onCompleted: burst(14)
+        }
+        Wander { xVariance: 22; pace: 16 }
     }
 
     // Tasten: ein Element hält den Fokus und verteilt (Einstellungen haben ihren eigenen)
@@ -239,6 +289,7 @@ Window {
                 anchors.fill: parent
                 topInset: topBar.height
                 active: win.tab === 3 && !win.barFocus
+                onLaunchGame: (id) => win.launch(id)
                 onConfirmRemove: (id, title, dlc) => confirm.ask(
                     dlc ? "DLC löschen?" : "Spiel löschen?",
                     dlc ? (title + " wird vom Tablet genommen. Das Spiel bleibt.")

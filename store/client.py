@@ -155,13 +155,26 @@ def disk_free(path):
 def download_package(store, prefix, incoming):
     raw = store.get(prefix + "/manifest.json")
     manifest = json.loads(raw)
-    need = manifest.get("bytes") or 0
+    need = int(manifest.get("bytes") or 0)
+    files = manifest["files"]
     anchor = incoming
     while anchor and not os.path.isdir(anchor):
         anchor = os.path.dirname(anchor)
-    if disk_free(anchor or ".") < need + 64 * 1024 * 1024:
-        sys.exit("not enough free space (%d bytes needed)" % need)
-    files = manifest["files"]
+    # Schon geladene Bytes zählen nicht noch einmal. Sonst scheitert Fortsetzen,
+    # obwohl nur der Rest auf die Platte muss.
+    already = 0
+    for item in files:
+        rel = item["path"]
+        if not rel or rel.startswith("/") or ".." in rel.split("/"):
+            sys.exit("ungültiger Pfad: %s" % rel)
+        dest = os.path.join(incoming, rel)
+        size = int(item["size"])
+        have = os.path.getsize(dest) if os.path.isfile(dest) else 0
+        if 0 < have <= size:
+            already += have
+    remain = max(0, need - already)
+    if disk_free(anchor or ".") < remain + 64 * 1024 * 1024:
+        sys.exit("Zu wenig freier Speicher (noch %d MB nötig)" % ((remain + 64 * 1024 * 1024) // (1024 * 1024)))
     done = 0
     total = max(need, 1)
     os.makedirs(incoming, exist_ok=True)
@@ -169,7 +182,7 @@ def download_package(store, prefix, incoming):
     for item in files:
         rel = item["path"]
         if not rel or rel.startswith("/") or ".." in rel.split("/"):
-            sys.exit("bad path: %s" % rel)
+            sys.exit("ungültiger Pfad: %s" % rel)
         expected.add(rel)
         dest = os.path.join(incoming, rel)
         have = os.path.getsize(dest) if os.path.isfile(dest) else -1
@@ -185,7 +198,7 @@ def download_package(store, prefix, incoming):
             if sha256_file(dest) == item["sha256"] and os.path.getsize(dest) == item["size"]:
                 break
             if attempt == 2:
-                sys.exit("checksum mismatch: %s" % rel)
+                sys.exit("Prüfsumme stimmt nicht: %s" % rel)
             if os.path.isfile(dest):
                 os.remove(dest)
             resume_at = 0
@@ -206,7 +219,7 @@ def download_package(store, prefix, incoming):
 def install_base(store, game_id, games_root, home):
     live = os.path.join(games_root, game_id)
     if running(game_id, games_root):
-        sys.exit("%s is running" % game_id)
+        sys.exit("%s läuft gerade" % game_id)
     incoming_root = os.path.join(os.path.dirname(games_root), "incoming")
     incoming = os.path.join(incoming_root, game_id)
     download_package(store, "/packages/%s/base" % quote(game_id, safe=""), incoming)
@@ -224,7 +237,7 @@ def install_base(store, game_id, games_root, home):
 def remove_base(game_id, games_root, home):
     live = os.path.join(games_root, game_id)
     if running(game_id, games_root):
-        sys.exit("%s is running" % game_id)
+        sys.exit("%s läuft gerade" % game_id)
     if not os.path.isdir(live):
         say("done %s" % game_id)
         return
@@ -236,9 +249,9 @@ def remove_base(game_id, games_root, home):
 def install_dlc(store, game_id, dlc, games_root, home):
     live = os.path.join(games_root, game_id)
     if not os.path.isfile(os.path.join(live, "start-native.sh")) and not os.path.isfile(os.path.join(live, "start.sh")):
-        sys.exit("%s is not installed" % game_id)
+        sys.exit("%s ist nicht installiert" % game_id)
     if running(game_id, games_root):
-        sys.exit("%s is running" % game_id)
+        sys.exit("%s läuft gerade" % game_id)
     incoming = os.path.join(os.path.dirname(games_root), "incoming", game_id + "-" + dlc)
     download_package(store, "/packages/%s/dlc/%s" % (quote(game_id, safe=""), quote(dlc, safe="")), incoming)
     for dirpath, _, filenames in os.walk(incoming):
@@ -255,14 +268,85 @@ def install_dlc(store, game_id, dlc, games_root, home):
 def remove_dlc(game_id, dlc, games_root):
     live = os.path.join(games_root, game_id, "fs", "addcont0", dlc)
     if running(game_id, games_root):
-        sys.exit("%s is running" % game_id)
+        sys.exit("%s läuft gerade" % game_id)
     if os.path.isdir(live):
         shutil.rmtree(live)
     say("done %s %s" % (game_id, dlc))
 
 
-def catalog(store):
-    say(store.get("/catalog").decode())
+# Cover und Key-Art, klein genug für den Store-Reiter. pic0 deckt das LiveArea-Bild ab.
+ART_FILES = (
+    "fs/app0/sce_sys/icon0.png",
+    "fs/app0/sce_sys/pic0.png",
+    "fs/app0/sce_sys/livearea/contents/bg0.png",
+    "fs/app0/sce_sys/livearea/contents/bg.png",
+)
+
+
+def _nonempty(path):
+    return os.path.isfile(path) and os.path.getsize(path) > 0
+
+
+def ensure_art(store, game_id, games_root, home):
+    """Keep icon and key art in a cache so a deleted game still has a cover.
+
+    Copies from the installed tree when it is there. Only missing pictures are
+    fetched, and only those files, not the whole manifest.
+    """
+    if not game_id or "/" in game_id or "\\" in game_id or game_id in (".", ".."):
+        return
+    cache_root = os.path.join(home, "vita", "store-art", game_id)
+    missing = []
+    for rel in ART_FILES:
+        installed = os.path.join(games_root, game_id, rel)
+        dest = os.path.join(cache_root, rel)
+        if _nonempty(installed):
+            if not _nonempty(dest) or os.path.getsize(dest) != os.path.getsize(installed):
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                shutil.copy2(installed, dest)
+            continue
+        if _nonempty(dest):
+            continue
+        missing.append(rel)
+    pic = "fs/app0/sce_sys/pic0.png"
+    if _nonempty(os.path.join(cache_root, pic)) or _nonempty(os.path.join(games_root, game_id, pic)):
+        missing = [rel for rel in missing if "livearea" not in rel]
+    if not missing:
+        return
+    prefix = "/packages/%s/base/files/" % quote(game_id, safe="")
+    for rel in missing:
+        dest = os.path.join(cache_root, rel)
+        try:
+            store.get(prefix + url_rel(rel), dest)
+        except urllib.error.HTTPError as e:
+            if os.path.isfile(dest):
+                try:
+                    os.remove(dest)
+                except OSError:
+                    pass
+            if e.code != 404:
+                return
+        except (urllib.error.URLError, OSError):
+            if os.path.isfile(dest):
+                try:
+                    os.remove(dest)
+                except OSError:
+                    pass
+            return
+
+
+def catalog(store, games_root, home):
+    raw = store.get("/catalog")
+    say(raw.decode())
+    try:
+        games = json.loads(raw).get("games") or []
+    except ValueError:
+        return
+    for game in games:
+        gid = game.get("id") or ""
+        ensure_art(store, gid, games_root, home)
+        if gid:
+            say("art " + gid)
 
 
 def main(argv):
@@ -275,7 +359,7 @@ def main(argv):
     store = Store(url, token)
     cmd = argv[1]
     if cmd == "catalog":
-        catalog(store)
+        catalog(store, games, home)
     elif cmd == "install" and len(argv) == 3:
         install_base(store, argv[2], games, home)
     elif cmd == "remove" and len(argv) == 3:
@@ -292,6 +376,6 @@ if __name__ == "__main__":
     try:
         main(sys.argv)
     except urllib.error.HTTPError as e:
-        sys.exit("store http %s" % e.code)
+        sys.exit("Store-HTTP %s" % e.code)
     except urllib.error.URLError as e:
-        sys.exit("store unreachable: %s" % e.reason)
+        sys.exit("Store nicht erreichbar: %s" % e.reason)
