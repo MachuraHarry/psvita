@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Effects
-import Nativ
+import Phoenix
 
 // Karte im Stil der PS5 (Aktivitäten, Store-Reihen, Erweiterungen): Bild mit runden Ecken, Titel und Zeile entweder
 // unten im Bild über einem Verlauf (captionBelow: false) oder darunter (Store). Mit Fokus hebt sich die Karte etwas,

@@ -12,11 +12,19 @@ static QString readLine(const QString &path) {
 	return QString::fromUtf8(f.readLine()).trimmed();
 }
 
+static QString configFile(const QString &cfg, const QString &name) {
+	const QString neu = cfg + "/phoenix-" + name;
+	if (QFile::exists(neu)) return neu;
+	const QString alt = cfg + "/nativ-" + name;
+	if (QFile::exists(alt)) return alt;
+	return neu;
+}
+
 DisplayControl::DisplayControl(QObject *parent) : QObject(parent) {
 	const QString cfg = QDir::homePath() + "/.config";
 	QDir().mkpath(cfg);
-	m_pref = cfg + "/nativ-brightness";
-	m_rotPath = cfg + "/nativ-rotation";
+	m_pref = configFile(cfg, "brightness");
+	m_rotPath = configFile(cfg, "rotation");
 	const QDir bl("/sys/class/backlight");
 	for (const QString &n : bl.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
 		const QString p = bl.filePath(n + "/brightness");

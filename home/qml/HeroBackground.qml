@@ -1,8 +1,8 @@
 import QtQuick
 import QtQuick.Effects
-import Nativ
+import Phoenix
 
-// Vollbild-Motiv des gewählten Spiels (PS5: Key-Art). Zwei Ebenen, die beim Wechsel weich überblenden. Ohne eigenes Hintergrundbild: das Icon, groß und unscharf. Darüber blaue Verläufe (links, unten),
+// Vollbild-Motiv des gewählten Spiels (PS5: Key-Art). Zwei Ebenen, die beim Wechsel weich überblenden. Ohne eigenes Hintergrundbild: das Icon, groß und unscharf. Darüber warme Verläufe (links, unten),
 // damit Titel und Knöpfe lesbar bleiben.
 Item {
     id: hero
@@ -49,7 +49,7 @@ Item {
             visible: l.picture != "" && pic.status === Image.Ready
             fragmentShader: "qrc:/shaders/hero.frag.qsb"
             property variant source: pic
-            property color tint: Qt.rgba(0.01, 0.04, 0.13, 1)
+            property color tint: Qt.rgba(0.07, 0.02, 0.01, 1)
             // PreserveAspectCrop: das Bild füllt die Fläche, der Überstand wird mittig abgeschnitten
             readonly property real ia: pic.implicitWidth / Math.max(1, pic.implicitHeight)
             readonly property real sa: width / Math.max(1, height)
@@ -79,7 +79,7 @@ Item {
         anchors.fill: parent
         visible: !hero.covered
         fragmentShader: "qrc:/shaders/overlay.frag.qsb"
-        property color tint: Qt.rgba(0.01, 0.04, 0.13, 1)
+        property color tint: Qt.rgba(0.07, 0.02, 0.01, 1)
         blending: true
     }
     // verdeckt das Motiv den ganzen Bildschirm? Dann braucht es den Grund-Hintergrund darunter nicht

@@ -1,0 +1,19 @@
+#!/sbin/openrc-run
+# Phoenix-Bootbild an DRM übergeben, bevor LightDM und X das Display übernehmen (einmal, siehe phoenix-splash-hold).
+# Nicht vor localmount: die Rohdaten liegen auf /data.
+
+name="phoenix-splash"
+description="Phoenix-Bootbild an den fbdev-Puffer übergeben"
+
+depend() {
+	after localmount
+	before display-manager
+}
+
+start() {
+	ebegin "Phoenix-Bootbild"
+	/usr/local/bin/phoenix-splash-hold
+	eend $?
+	# Leistungsanzeige im Entwicklermodus an: die GPU-Zeit pro Engine messen lassen (Panfrost profiling, phoenix-power)
+	if [ -f /data/vita/home/devmode ] && [ -f /data/vita/home/perf-overlay ]; then /usr/local/sbin/phoenix-power gpuprof on; fi
+}

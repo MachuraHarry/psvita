@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Erzeugt die UI-Klänge von NATIV Home (eigene Synthese, keine fremden Aufnahmen): weiche, kurze Töne im Stil einer
+# Erzeugt die UI-Klänge von Phoenix (eigene Synthese, keine fremden Aufnahmen): weiche, kurze Töne im Stil einer
 # Konsolen-Oberfläche. Aufruf: python3 home/sounds/gen.py  -> home/sounds/*.wav (44,1 kHz, 16 Bit, mono)
 import math, os, random, struct, wave
 

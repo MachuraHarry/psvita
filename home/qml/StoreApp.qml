@@ -1,5 +1,5 @@
 import QtQuick
-import Nativ
+import Phoenix
 
 // App "Store" (erste Kachel der Startseite) im Aufbau des PS5-Stores: eigene Leiste mit Entdecken | Durchsuchen |
 // Downloads und Suche, darunter
@@ -359,7 +359,7 @@ Item {
                 Rectangle {
                     width: 46; height: 46; radius: 12
                     anchors.verticalCenter: parent.verticalCenter
-                    gradient: Gradient { GradientStop { position: 0; color: "#2a7de8" } GradientStop { position: 1; color: "#0b3a9c" } }
+                    gradient: Gradient { GradientStop { position: 0; color: "#e23b2f" } GradientStop { position: 1; color: "#ff7a18" } }
                     Glyph { anchors.centerIn: parent; name: "bag"; size: 26; line: 2.4 }
                 }
                 Text { text: "Store"; color: Theme.text; anchors.verticalCenter: parent.verticalCenter; font { family: Theme.font; pixelSize: 34; weight: Font.Bold } }

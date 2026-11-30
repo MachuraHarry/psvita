@@ -1,5 +1,5 @@
 import QtQuick
-import Nativ
+import Phoenix
 
 // Optionsmenü eines Spiels (△, "…"-Knopf, lange drücken): Panel von rechts mit Infos (Version, Update, Modus,
 // Spielzeit, zuletzt gespielt) und Einträgen Spielen / Spielstände / Protokoll des letzten Laufs / Schließen.
@@ -103,7 +103,7 @@ Item {
                 Text { visible: !!opt.game.update; text: "Update"; color: Theme.textMuted; font { family: Theme.font; pixelSize: 22 } }
                 Text { visible: !!opt.game.update; text: "v" + (opt.game.update || "").replace(/^0/, "") + " verfügbar (Laptop: scripts/vita-update.py)"; color: Theme.accentSoft; font { family: Theme.font; pixelSize: 22 } }
                 Text { visible: !!opt.game.needsRebuild; text: "Hinweis"; color: Theme.textMuted; font { family: Theme.font; pixelSize: 22 } }
-                Text { visible: !!opt.game.needsRebuild; text: "Fehlende Funktionen gefunden: nachbauen"; color: "#ffb020"; font { family: Theme.font; pixelSize: 22 } }
+                Text { visible: !!opt.game.needsRebuild; text: "Fehlende Funktionen gefunden: nachbauen"; color: Theme.warn; font { family: Theme.font; pixelSize: 22 } }
             }
         }
 

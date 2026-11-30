@@ -1,5 +1,5 @@
 import QtQuick
-import Nativ
+import Phoenix
 
 // Selbst gezeichnete Linien-Symbole (keine fremden Icon-Grafiken), einheitlich auf einem 30er-Raster.
 // Canvas statt Shape: Kurven von Shape werden auf dem Tablet als einzelne Striche gezeichnet. Bögen werden als

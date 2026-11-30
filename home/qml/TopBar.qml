@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import Nativ
+import Phoenix
 
 // Obere Leiste wie bei der PS5: links die Reiter "Spiele" und "Medien", rechts Suche, Einstellungen, Profil (mit
 // grünem Online-Punkt, öffnet das Kontrollzentrum), Akku und Uhr. Benachrichtigungen und Strom liegen im
@@ -70,8 +70,8 @@ Item {
                 anchors.fill: parent
                 radius: width / 2
                 gradient: Gradient {
-                    GradientStop { position: 0; color: "#5b9bf0" }
-                    GradientStop { position: 1; color: "#1d4fb8" }
+                    GradientStop { position: 0; color: "#ff7a18" }
+                    GradientStop { position: 1; color: "#e23b2f" }
                 }
                 Text { anchors.centerIn: parent; text: "N"; color: "white"; font { family: Theme.font; pixelSize: 25; weight: Font.Medium } }
             }

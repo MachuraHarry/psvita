@@ -1,5 +1,5 @@
 import QtQuick
-import Nativ
+import Phoenix
 
 // Bildschirmtastatur (die Konsole hat keine echte): Tippen oder Controller (Pfeile wählen die Taste, ✕ drückt sie).
 // Meldet Zeichen klein (typed); die Großschreibung wendet der Empfänger an (shift zeigt sie nur an).

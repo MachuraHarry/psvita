@@ -1,5 +1,5 @@
 import QtQuick
-import Nativ
+import Phoenix
 
 // Rückfrage / Hinweis über allem: Titel, Text, ein oder zwei Knöpfe. Controller: ←/→ wählt, ✕ bestätigt, ○ bricht ab.
 //   confirm.ask("Dashboard beenden?", "…", "Beenden", "Abbrechen", function() { Qt.quit() })

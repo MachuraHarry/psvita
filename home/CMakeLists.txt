@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
-project(nativ-home LANGUAGES CXX)
+project(phoenix-home LANGUAGES CXX)
 
-# NATIV Home: Startoberfläche fürs Tablet (Qt Quick, 64 Bit, OpenGL ES über Panfrost).
+# Phoenix: Startoberfläche fürs Tablet (Qt Quick, 64 Bit, OpenGL ES über Panfrost).
 # Gebaut auf dem Tablet selbst (home/build-on-tablet.sh): Qt 6.10 aus Alpine.
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -10,7 +10,7 @@ set(CMAKE_AUTOMOC ON)
 find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Network ShaderTools Concurrent DBus Widgets)
 qt_standard_project_setup(REQUIRES 6.5)
 
-qt_add_executable(nativ-home
+qt_add_executable(phoenix-home
     src/main.cpp
     src/system_status.cpp src/system_status.h
     src/game_library.cpp src/game_library.h
@@ -27,8 +27,8 @@ qt_add_executable(nativ-home
 )
 
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
-qt_add_qml_module(nativ-home
-    URI Nativ
+qt_add_qml_module(phoenix-home
+    URI Phoenix
     VERSION 1.0
     QML_FILES
         qml/Main.qml
@@ -58,38 +58,48 @@ qt_add_qml_module(nativ-home
         qml/Glyph.qml
 )
 
-qt_add_shaders(nativ-home "shaders"
+qt_add_shaders(phoenix-home "shaders"
     PREFIX "/"
     FILES shaders/background.frag shaders/overlay.frag shaders/hero.frag
 )
 
 # UI-Klänge (eigene Synthese: sounds/gen.py)
-qt_add_resources(nativ-home "sounds"
+qt_add_resources(phoenix-home "sounds"
     PREFIX "/"
     FILES sounds/move.wav sounds/select.wav sounds/back.wav sounds/open.wav sounds/start.wav sounds/notify.wav
 )
 
 # Schrift: Noto Sans in vier Schnitten (SIL OFL 1.1, assets/fonts/LICENSE-Noto.txt). Fest im Programm, das Tablet hat sie nicht.
-qt_add_resources(nativ-home "fonts"
+qt_add_resources(phoenix-home "fonts"
     PREFIX "/"
     BASE assets
     FILES assets/fonts/NotoSans-Light.ttf assets/fonts/NotoSans-Regular.ttf assets/fonts/NotoSans-Medium.ttf assets/fonts/NotoSans-Bold.ttf
 )
 
-target_link_libraries(nativ-home PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::Concurrent Qt6::DBus)
+target_link_libraries(phoenix-home PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::Concurrent Qt6::DBus)
 
-# nativ-notify: Benachrichtigungsdienst der Sitzung (org.freedesktop.Notifications, Toasts auch über Spielen).
+# phoenix-notify: Benachrichtigungsdienst der Sitzung (org.freedesktop.Notifications, Toasts auch über Spielen).
 # Absichtlich Qt Widgets statt Quick: im Spiel kein zweiter GL-Kontext, die Karte wird in Software gezeichnet.
-qt_add_executable(nativ-notify
+qt_add_executable(phoenix-notify
     src/notify_main.cpp
     src/notify_server.cpp src/notify_server.h
     src/toast_window.cpp src/toast_window.h
 )
-qt_add_resources(nativ-notify "notify_sounds" PREFIX "/" FILES sounds/notify.wav)
-qt_add_resources(nativ-notify "notify_fonts" PREFIX "/" BASE assets FILES assets/fonts/NotoSans-Regular.ttf assets/fonts/NotoSans-Medium.ttf)
-target_link_libraries(nativ-notify PRIVATE Qt6::Widgets Qt6::DBus)
-# nativ-curtain: schwarzer Vorhang über den Übergängen Dashboard <-> Spiel (Fensterwechsel und Bildschirmdrehung unsichtbar)
-qt_add_executable(nativ-curtain src/curtain_main.cpp)
-target_link_libraries(nativ-curtain PRIVATE Qt6::Widgets)
+qt_add_resources(phoenix-notify "notify_sounds" PREFIX "/" FILES sounds/notify.wav)
+qt_add_resources(phoenix-notify "notify_fonts" PREFIX "/" BASE assets FILES assets/fonts/NotoSans-Regular.ttf assets/fonts/NotoSans-Medium.ttf)
+target_link_libraries(phoenix-notify PRIVATE Qt6::Widgets Qt6::DBus)
+# phoenix-curtain: schwarzer Vorhang über den Übergängen Dashboard <-> Spiel (Fensterwechsel und Bildschirmdrehung unsichtbar)
+qt_add_executable(phoenix-curtain src/curtain_main.cpp)
+target_link_libraries(phoenix-curtain PRIVATE Qt6::Widgets)
 
-install(TARGETS nativ-home nativ-notify nativ-curtain RUNTIME DESTINATION bin)
+# phoenix-watchdog: Notbremse neben jedem Spiel (Guide 3 s halten oder F12), ohne Fenster -- ersetzt das Touch-Kreuz
+add_executable(phoenix-watchdog src/watchdog_main.cpp)
+set_target_properties(phoenix-watchdog PROPERTIES AUTOMOC OFF)
+
+# phoenix-wm: Fenstermanager der Phoenix-Sitzung (Vollbild ohne Rahmen; "Halten": neue Fenster entstehen unter dem Vorhang)
+find_package(X11 REQUIRED)
+add_executable(phoenix-wm src/wm_main.cpp)
+set_target_properties(phoenix-wm PROPERTIES AUTOMOC OFF)
+target_link_libraries(phoenix-wm PRIVATE X11::X11)
+
+install(TARGETS phoenix-home phoenix-notify phoenix-curtain phoenix-watchdog phoenix-wm RUNTIME DESTINATION bin)

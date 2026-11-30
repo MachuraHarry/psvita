@@ -1,5 +1,5 @@
 import QtQuick
-import Nativ
+import Phoenix
 
 // Suche (Lupe in der oberen Leiste oder im Store): Eingabezeile mit Bildschirmtastatur, filtert live ein Ziel mit den
 // Eigenschaften filter und count (Bibliothek: libraryView, Store: die Store-App). "Fertig" oder ○ schließt; der Filter
@@ -26,7 +26,7 @@ Item {
     visible: opacity > 0
     opacity: open ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: Theme.fast } }
-    Rectangle { anchors.fill: parent; color: "#f2060810"; MouseArea { anchors.fill: parent } }
+    Rectangle { anchors.fill: parent; color: "#f2070201"; MouseArea { anchors.fill: parent } }
 
     Column {
         anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 120 }

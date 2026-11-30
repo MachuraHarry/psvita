@@ -6,7 +6,7 @@ layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
-    vec4 tint;      // Farbe des Verlaufs (dunkles Blau)
+    vec4 tint;      // Farbe des Verlaufs (warmes Schwarz)
 };
 void main() {
     vec2 uv = qt_TexCoord0;

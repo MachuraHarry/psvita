@@ -38,8 +38,8 @@ void BluetoothControl::refresh() {
 		}
 		if (!m_aliasSet && (alias.startsWith("BlueZ") || alias.isEmpty()) && power) {
 			m_aliasSet = true;
-			runCmd(this, "bluetoothctl", {"system-alias", "NATIV"}, [this](int c, const QString &, const QString &) {
-				if (c == 0) { m_alias = "NATIV"; emit changed(); }
+			runCmd(this, "bluetoothctl", {"system-alias", "Phoenix"}, [this](int c, const QString &, const QString &) {
+				if (c == 0) { m_alias = "Phoenix"; emit changed(); }
 			});
 		}
 	});

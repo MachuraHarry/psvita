@@ -24,7 +24,7 @@ NotifyServer::NotifyServer(QObject *parent) : QObject(parent), m_toast(new Toast
 	connect(m_toast, &ToastWindow::done, this, &NotifyServer::showNext);
 	// Ton: aus den Ressourcen in eine Datei, die paplay abspielen kann
 	QFile snd(":/sounds/notify.wav");
-	if (snd.open(QIODevice::ReadOnly)) { QFile out("/tmp/nativ-notify.wav"); if (out.open(QIODevice::WriteOnly)) out.write(snd.readAll()); }
+	if (snd.open(QIODevice::ReadOnly)) { QFile out("/tmp/phoenix-notify.wav"); if (out.open(QIODevice::WriteOnly)) out.write(snd.readAll()); }
 	connect(&m_padTimer, &QTimer::timeout, this, &NotifyServer::watchPads);
 	m_padTimer.start(2500);
 	watchPads();
@@ -106,7 +106,7 @@ void NotifyServer::showNext() {
 	if (m_queue.isEmpty()) return;
 	const Item it = m_queue.dequeue();
 	m_toast->present(it.app, it.title, it.body, it.icon, it.timeout);
-	QProcess::startDetached("paplay", { "/tmp/nativ-notify.wav" });
+	QProcess::startDetached("paplay", { "/tmp/phoenix-notify.wav" });
 }
 
 void NotifyServer::close(uint id) {
@@ -190,8 +190,8 @@ FdoNotifyAdaptor::FdoNotifyAdaptor(NotifyServer *s) : QDBusAbstractAdaptor(s), m
 }
 QStringList FdoNotifyAdaptor::GetCapabilities() { return { "body", "icon-static", "persistence" }; }
 QString FdoNotifyAdaptor::GetServerInformation(QString &vendor, QString &version, QString &specVersion) {
-	vendor = "NATIV"; version = "1.0"; specVersion = "1.2";
-	return "nativ-notify";
+	vendor = "Phoenix"; version = "1.0"; specVersion = "1.2";
+	return "phoenix-notify";
 }
 uint FdoNotifyAdaptor::Notify(const QString &app_name, uint replaces_id, const QString &app_icon, const QString &summary,
                               const QString &body, const QStringList &, const QVariantMap &hints, int expire_timeout) {

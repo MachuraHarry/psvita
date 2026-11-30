@@ -1,9 +1,9 @@
 import QtQuick
 import QtQuick.Effects
-import Nativ
+import Phoenix
 
 // Kachel der Startseite wie bei der PS5: klein, dicht an dicht, oben ausgerichtet. Die gewählte ist größer, und ihr
-// Name steht rechts neben ihr; die folgenden Kacheln rücken dafür nach rechts. kind: "game", "store" (blaue Kachel
+// Name steht rechts neben ihr; die folgenden Kacheln rücken dafür nach rechts. kind: "game", "store" (orange Kachel
 // mit Tüte, erste der Reihe) oder "library" (Raster, letzte der Reihe). progress >= 0: Download läuft (Balken unten).
 Item {
     id: tile
@@ -42,8 +42,8 @@ Item {
             radius: Theme.radius
             clip: true
             gradient: Gradient {
-                GradientStop { position: 0; color: tile.kind === "store" ? "#2a7de8" : Theme.tileTop }
-                GradientStop { position: 1; color: tile.kind === "store" ? "#0b3a9c" : Theme.tileBottom }
+                GradientStop { position: 0; color: tile.kind === "store" ? "#e23b2f" : Theme.tileTop }
+                GradientStop { position: 1; color: tile.kind === "store" ? "#ff7a18" : Theme.tileBottom }
             }
             Image {
                 anchors.fill: parent

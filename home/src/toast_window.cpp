@@ -36,14 +36,14 @@ ToastWindow::ToastWindow(QWidget *parent) : QWidget(parent) {
 
 QImage ToastWindow::render(const QString &app, const QString &title, const QString &body, const QImage &icon) const {
 	QImage img(CW, CH, QImage::Format_RGB32);
-	img.fill(QColor("#01040f"));   // (außerhalb der runden Ecken: von der Maske ohnehin ausgeschnitten)
+	img.fill(QColor("#070201"));   // (außerhalb der runden Ecken: von der Maske ohnehin ausgeschnitten)
 	QPainter p(&img);
 	p.setRenderHint(QPainter::Antialiasing);
 	p.setRenderHint(QPainter::TextAntialiasing);
 	QPainterPath card; card.addRoundedRect(QRectF(0.5, 0.5, CW - 1, CH - 1), RADIUS, RADIUS);
 	QLinearGradient bg(0, 0, 0, CH);
-	bg.setColorAt(0, QColor("#2a2e3c"));
-	bg.setColorAt(1, QColor("#1d2029"));
+	bg.setColorAt(0, QColor("#2c221c"));
+	bg.setColorAt(1, QColor("#1a1412"));
 	p.fillPath(card, bg);
 	p.setPen(QPen(QColor(255, 255, 255, 40), 1));
 	p.drawPath(card);
@@ -57,7 +57,7 @@ QImage ToastWindow::render(const QString &app, const QString &title, const QStri
 		p.restore();
 	} else {
 		QLinearGradient g(ir.topLeft(), ir.bottomRight());
-		g.setColorAt(0, QColor("#5b9bf0")); g.setColorAt(1, QColor("#1d4fb8"));
+		g.setColorAt(0, QColor("#ff7a18")); g.setColorAt(1, QColor("#e23b2f"));
 		p.fillPath(ip, g);
 		p.setPen(Qt::white);
 		QFont f("Noto Sans"); f.setPixelSize(40); f.setWeight(QFont::Medium); p.setFont(f);
@@ -71,7 +71,7 @@ QImage ToastWindow::render(const QString &app, const QString &title, const QStri
 	// oben: App-Name · jetzt
 	p.setFont(small); p.setPen(QColor(255, 255, 255, 150));
 	p.drawText(QRect(tx, 18, tw, 24), Qt::AlignLeft | Qt::AlignVCenter,
-	           QFontMetrics(small).elidedText((app.isEmpty() ? QStringLiteral("NATIV") : app) + QStringLiteral("  ·  jetzt"), Qt::ElideRight, tw));
+	           QFontMetrics(small).elidedText((app.isEmpty() ? QStringLiteral("Phoenix") : app) + QStringLiteral("  ·  jetzt"), Qt::ElideRight, tw));
 	// Titel
 	p.setFont(bold); p.setPen(QColor("#ffffff"));
 	p.drawText(QRect(tx, 44, tw, 34), Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(bold).elidedText(title, Qt::ElideRight, tw));
@@ -98,7 +98,7 @@ void ToastWindow::present(const QString &app, const QString &title, const QStrin
 	const QRect sg = QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->geometry() : QRect(0, 0, 1920, 1200);
 	m_rot = 0;
 	if (sg.width() < sg.height()) {
-		QFile f("/tmp/nativ-game-rotate");
+		QFile f("/tmp/phoenix-game-rotate");
 		if (f.open(QIODevice::ReadOnly)) {
 			const QByteArray r = f.readAll().trimmed();
 			if (r == "left") m_rot = -90; else if (r == "right") m_rot = 90;

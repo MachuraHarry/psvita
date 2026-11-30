@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Effects
-import Nativ
+import Phoenix
 
 // Runder Optionen-Knopf "…" wie bei der PS5: ohne Fokus durchscheinend grau, mit Fokus weiß mit dunklen Punkten.
 // Die drei Punkte sind gezeichnet (Text sitzt nie ganz mittig).

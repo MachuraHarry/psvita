@@ -298,14 +298,17 @@ int LibraryProxy::indexOf(const QString &id) const {
 	return -1;
 }
 
-// ---- Vorhang (nativ-curtain, liegt neben dem Dashboard) ----
-static const char CURTAIN_READY[] = "/tmp/nativ-curtain.ready", CURTAIN_STOP[] = "/tmp/nativ-curtain.stop";
+// ---- Vorhang (phoenix-curtain, liegt neben dem Dashboard) ----
+static const char CURTAIN_READY[] = "/tmp/phoenix-curtain.ready", CURTAIN_STOP[] = "/tmp/phoenix-curtain.stop";
 
 void GameLibrary::startCurtain(const QUrl &icon, const QString &title) {
+	// "Halten" im Fenstermanager (phoenix-wm): das Spielfenster entsteht unter dem Vorhang, der Vorhang nimmt es beim Gehen weg
+	const QString wm = QCoreApplication::applicationDirPath() + "/phoenix-wm";
+	if (QFile::exists(wm)) QProcess::execute(wm, {"--hold", "1"});
 	QFile::remove(CURTAIN_READY);
 	QStringList args { "--ready-file", CURTAIN_READY, "--stop-file", CURTAIN_STOP, "--game-title", title };
 	if (icon.isLocalFile()) args << "--game-icon" << icon.toLocalFile();
-	QProcess::startDetached(QCoreApplication::applicationDirPath() + "/nativ-curtain", args);
+	QProcess::startDetached(QCoreApplication::applicationDirPath() + "/phoenix-curtain", args);
 }
 
 bool GameLibrary::curtainReady() const { return QFileInfo::exists(CURTAIN_READY); }
@@ -315,12 +318,12 @@ void GameLibrary::dismissCurtain() {
 	if (f.open(QIODevice::WriteOnly)) f.write("1");
 }
 
-static const char BOOT_FADE[] = "/tmp/nativ-boot.fade", BOOT_READY[] = "/tmp/nativ-boot.ready";
-static const char BOOT_STOP[] = "/tmp/nativ-boot.stop", BOOT_DONE[] = "/tmp/nativ-booted";
+static const char BOOT_FADE[] = "/tmp/phoenix-boot.fade", BOOT_READY[] = "/tmp/phoenix-boot.ready";
+static const char BOOT_STOP[] = "/tmp/phoenix-boot.stop", BOOT_DONE[] = "/tmp/phoenix-booted";
 
 bool GameLibrary::bootFadePending() const { return QFileInfo::exists(BOOT_FADE); }
 bool GameLibrary::bootCurtainReady() const { return QFileInfo::exists(BOOT_READY); }
-QString GameLibrary::bootImage() const { return QUrl::fromLocalFile(m_home + "/nativ-boot.png").toString(); }
+QString GameLibrary::bootImage() const { return QUrl::fromLocalFile(m_home + "/phoenix-boot.png").toString(); }
 void GameLibrary::dismissBootCurtain() {
 	QFile f(BOOT_STOP);
 	if (f.open(QIODevice::WriteOnly)) f.write("1");

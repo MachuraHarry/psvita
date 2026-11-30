@@ -1,0 +1,60 @@
+#!/bin/sh
+# Phoenix-Sitzung: das Tablet als Konsole. LightDM meldet sich damit automatisch an (/usr/share/xsessions/phoenix.desktop,
+# /etc/lightdm/lightdm.conf.d/80-phoenix.conf) -- statt XFCE nur, was Dashboard und Spiele brauchen: kein Panel, kein
+# Desktop-Hintergrund, kein Bildschirmschoner, keine Energieverwaltung (Gamepad-Eingaben zählen für X nicht als
+# Aktivität: mitten im Spiel wurde sonst der Bildschirm dunkel).
+#
+#   Dashboard beendet ohne Spielstart -> es öffnet sich wieder (Konsole)
+#   Zum Desktop: touch ~/vita/home/.to-desktop, dann das Dashboard beenden -> Anmeldebildschirm, dort XFCE wählen
+#   Protokoll: /data/vita/tmp/phoenix-session.log
+B=$HOME/.local/bin
+WM=/data/vita/src/phoenix-home/build/phoenix-wm   # Fenstermanager der Konsole; ~/vita/home/use-xfwm4 anlegen: xfwm4 wie früher
+exec > /data/vita/tmp/phoenix-session.log 2>&1
+echo "[$(date +%H:%M:%S)] Phoenix-Sitzung"
+export XDG_CURRENT_DESKTOP=Phoenix XDG_SESSION_DESKTOP=phoenix
+
+# Reste einer früheren Sitzung (ein Dienst, der den Neustart von X überlebt hat, hält sonst die Sperre, ohne ein Display zu haben)
+pkill -f "^/bin/sh $B/auto-rotate.sh"; pkill -f "^python3 $B/vita-pad.py"; pkill -f "^python3 $B/phoenix-powerkey.py"; pkill -f "^python3 $B/nativ-powerkey.py"; pkill -x phoenix-notify; pkill -x nativ-notify; pkill -x phoenix-wm; pkill -x nativ-wm
+rm -f /tmp/auto-rotate-$(id -u).pid /tmp/auto-rotate-$(id -u).pause
+xinput enable "$(xinput list --id-only "pointer:fts1ba90a" 2>/dev/null || echo 7)" 2>/dev/null   # (falls ein Display-aus den Touch abgeschaltet zurückließ)
+# Bootscreen: ein Standbild, bis das Dashboard sein erstes Bild hat. Der Vorhang kommt schon aus
+# dem LightDM-Setup; fehlt er (älterer Start), hier nachziehen -- vor dem Drehen und Färben, damit nichts aufblitzt.
+# /tmp/phoenix-booted überlebt die Sitzung, nicht den Neustart -- die Schleife darunter spielt den Übergang also nicht
+# noch einmal.
+if [ ! -f /tmp/phoenix-booted ]; then
+	CURTAIN=/data/vita/src/phoenix-home/build/phoenix-curtain
+	if [ -x "$CURTAIN" ] && ! pgrep -x phoenix-curtain >/dev/null; then
+		rm -f /tmp/phoenix-boot.ready /tmp/phoenix-boot.stop
+		IMG=$HOME/vita/home/phoenix-boot.png; [ -f "$IMG" ] || IMG=$HOME/vita/home/nativ-boot.png
+		"$CURTAIN" --boot --image "$IMG" \
+			--ready-file /tmp/phoenix-boot.ready --stop-file /tmp/phoenix-boot.stop --timeout 120 \
+			>>/data/vita/tmp/phoenix-boot-curtain.log 2>&1 &
+		n=0; while [ $n -lt 50 ] && [ ! -f /tmp/phoenix-boot.ready ]; do usleep 40000; n=$((n+1)); done
+	fi
+	xrandr --output DSI-1 --rotate right 2>/dev/null
+	touch /tmp/phoenix-boot.fade
+	# das Dashboard entsteht unter dem Boot-Vorhang (phoenix-wm "Halten"); der Vorhang nimmt es weg, wenn er geht
+	pgrep -x phoenix-curtain >/dev/null && [ -x "$WM" ] && "$WM" --hold 1
+fi
+xsetroot -solid "#070201" 2>/dev/null
+xset s off; xset s noblank; xset -dpms   # (die Power-Taste schaltet das Display, nicht ein Zeitgeber)
+pulseaudio --start 2>/dev/null
+# Fenstermanager: phoenix-wm (home/src/wm_main.cpp) -- Vollbild ohne Rahmen, neue Fenster unter dem Vorhang, kein Aufblitzen
+if [ -x "$WM" ] && [ ! -f "$HOME/vita/home/use-xfwm4" ]; then "$WM" >> /data/vita/tmp/phoenix-wm.log 2>&1 &
+else xfwm4 --compositor=off --sm-client-disable & fi   # (Rückfall: xfwm4 ohne Compositing)
+# Benachrichtigungen (Toasts wie bei der PS5, auch über Spielen; Verlauf fürs Dashboard). Vor KDE Connect, damit dessen
+# Handy-Benachrichtigungen hier ankommen (org.freedesktop.Notifications)
+NOTIFY=${PHOENIX_NOTIFY_BIN:-${NATIV_NOTIFY_BIN:-/data/vita/src/phoenix-home/build/phoenix-notify}}
+[ -x "$NOTIFY" ] && { "$NOTIFY" >> /data/vita/tmp/phoenix-notify.log 2>&1 & sleep 0.5; }
+"$B/auto-rotate.sh" &
+python3 "$B/vita-pad.py" >> /data/vita/tmp/vita-pad.log 2>&1 &
+python3 "$B/phoenix-powerkey.py" &
+[ -x /usr/bin/kdeconnectd ] && /usr/bin/kdeconnectd &
+
+trap 'kill $(jobs -p) 2>/dev/null' EXIT
+rm -f "$HOME/vita/home/.to-desktop"
+while :; do
+	"$HOME/vita/home/session.sh"
+	if [ -f "$HOME/vita/home/.to-desktop" ]; then rm -f "$HOME/vita/home/.to-desktop"; echo "[$(date +%H:%M:%S)] zum Desktop"; break; fi
+	sleep 1
+done

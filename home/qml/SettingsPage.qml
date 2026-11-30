@@ -1,5 +1,5 @@
 import QtQuick
-import Nativ
+import Phoenix
 
 // Vollbild-Einstellungen: Bildschirm, Ton, WLAN, Bluetooth, Controller, Energie, System.
 // Pfeile und Enter kommen vom Gamepad (gamepad_input), Tippen geht direkt.
@@ -39,6 +39,18 @@ Item {
     property bool showSecret: false
     property bool shiftOn: false
     property bool desktopArmed: false
+    // Entwicklermodus wie bei Android: 7x auf die Systemsoftware tippen (oder ✕ darauf) schaltet ihn um
+    property int versionTaps: 0
+    Timer { id: tapReset; interval: 2000; onTriggered: page.versionTaps = 0 }
+    function versionTap() {
+        versionTaps++
+        tapReset.restart()
+        if (versionTaps < 7) return
+        versionTaps = 0
+        consoleInfo.setDevMode(!consoleInfo.devMode)
+        notifications.send("Entwicklermodus", consoleInfo.devMode ? "Eingeschaltet: Systemdetails und der Weg zum Desktop sind jetzt sichtbar."
+                                                                  : "Ausgeschaltet.", "Einstellungen")
+    }
 
     onOpenChanged: if (open) {
         section = 0; scope = "rail"; row = 0; asking = false; desktopArmed = false
@@ -53,6 +65,7 @@ Item {
         if (id === "screen" || id === "bt") return id === "screen" ? 3 : 3 + bluetooth.devices.length
         if (id === "sound") return 4
         if (id === "wifi") return 2 + wifi.networks.length
+        if (id === "system") return consoleInfo.devMode ? 3 : 1
         return 1
     }
     function clampRow() { if (row >= rowCount()) row = Math.max(0, rowCount() - 1) }
@@ -91,7 +104,9 @@ Item {
         if (id === "bt" && row === 1) { bluetooth.setDiscoverable(!bluetooth.discoverable); return }
         if (id === "bt" && row === 2) { bluetooth.scan(); return }
         if (id === "bt" && row >= 3) { useDevice(bluetooth.devices[row - 3]); return }
-        if (id === "system") {
+        if (id === "system" && row === 0) { versionTap(); return }
+        if (id === "system" && row === 1 && consoleInfo.devMode) { consoleInfo.setPerfOverlay(!consoleInfo.perfOverlay); return }
+        if (id === "system" && consoleInfo.devMode) {
             if (!desktopArmed) { desktopArmed = true; return }
             consoleInfo.toDesktop()
         }
@@ -238,7 +253,7 @@ Item {
                         if (id === "bt") return bluetooth.alias ? bluetooth.alias : "Bluetooth"
                         if (id === "pads") return "Handy-Pad und jedes Gamepad, das der Kernel meldet."
                         if (id === "power") return "Akku, Temperatur, Speicher."
-                        return consoleInfo.hostname + "  ·  " + consoleInfo.os
+                        return consoleInfo.consoleName + "  ·  Systemsoftware " + consoleInfo.systemVersion
                     }
                 }
                 Text {
@@ -405,7 +420,7 @@ Item {
                     Text {
                         visible: consoleInfo.rootLow
                         text: "Auf der Systempartition ist wenig frei. Spiele liegen auf der Datenpartition."
-                        color: "#ffb020"
+                        color: Theme.warn
                         width: parent.width
                         wrapMode: Text.WordWrap
                         font { family: Theme.font; pixelSize: 22 }
@@ -417,20 +432,40 @@ Item {
                     visible: page.sid() === "system"
                     width: parent.width
                     spacing: 14
-                    InfoLine { label: "Gerät"; value: consoleInfo.hostname }
-                    InfoLine { label: "System"; value: consoleInfo.os }
-                    InfoLine { label: "Kernel"; value: consoleInfo.kernel }
-                    ActionButton {
-                        lit: page.lit(0)
-                        label: page.desktopArmed ? "Nochmal tippen: zum Desktop" : "Zum Desktop"
-                        onClicked: page.activate()
+                    InfoLine { label: "Konsole"; value: consoleInfo.consoleName }
+                    Rectangle {   // (7x tippen: Entwicklermodus)
+                        width: parent.width; height: 64; radius: 12
+                        color: page.lit(0) ? Theme.panelHi : "transparent"
+                        InfoLine {
+                            x: 0; anchors.verticalCenter: parent.verticalCenter
+                            label: "Systemsoftware"; value: consoleInfo.systemVersion + (consoleInfo.devMode ? "   ·   Entwicklermodus" : "")
+                        }
+                        TapHandler { onTapped: { page.scope = "panel"; page.row = 0; page.versionTap() } }
                     }
-                    Text {
-                        text: "Der Anmeldebildschirm kommt, dort lässt sich XFCE wählen. Zurück hier: die NATIV-Sitzung."
-                        color: Theme.textMuted
+                    Column {   // nur im Entwicklermodus: was darunter läuft, und der Weg zum Desktop
+                        visible: consoleInfo.devMode
                         width: parent.width
-                        wrapMode: Text.WordWrap
-                        font { family: Theme.font; pixelSize: 22 }
+                        spacing: 14
+                        InfoLine { label: "Gerät"; value: consoleInfo.hostname }
+                        InfoLine { label: "System"; value: consoleInfo.os }
+                        InfoLine { label: "Kernel"; value: consoleInfo.kernel }
+                        ActionButton {   // (Bildrate, CPU, GPU, Takte, Speicher, Shader: im Dashboard und im Spiel)
+                            lit: page.lit(1)
+                            label: consoleInfo.perfOverlay ? "Leistungsanzeige: an" : "Leistungsanzeige: aus"
+                            onClicked: { page.scope = "panel"; page.row = 1; page.activate() }
+                        }
+                        ActionButton {
+                            lit: page.lit(2)
+                            label: page.desktopArmed ? "Nochmal tippen: zum Desktop" : "Zum Desktop"
+                            onClicked: { page.scope = "panel"; page.row = 2; page.activate() }
+                        }
+                        Text {
+                            text: "Der Anmeldebildschirm kommt, dort lässt sich XFCE wählen. Zurück hier: die Phoenix-Sitzung."
+                            color: Theme.textMuted
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                            font { family: Theme.font; pixelSize: 22 }
+                        }
                     }
                 }
             }
@@ -449,7 +484,7 @@ Item {
     Rectangle {
         visible: page.asking
         anchors.fill: parent
-        color: "#cc01040f"
+        color: "#cc070201"
         Column {
             anchors.centerIn: parent
             spacing: 16
@@ -548,6 +583,6 @@ Item {
         width: parent.width
         spacing: 24
         Text { text: label; color: Theme.textMuted; width: 280; font { family: Theme.font; pixelSize: 26 } }
-        Text { text: value; color: warn ? "#ffb020" : Theme.text; font { family: Theme.font; pixelSize: 26 } }
+        Text { text: value; color: warn ? Theme.warn : Theme.text; font { family: Theme.font; pixelSize: 26 } }
     }
 }

@@ -1,5 +1,5 @@
 #!/bin/sh
-# NATIV-Sitzung auf dem Tablet: Dashboard zeigen -> Startanfrage lesen -> Spiel starten -> Spielzeit und Ergebnis
+# Phoenix-Sitzung auf dem Tablet: Dashboard zeigen -> Startanfrage lesen -> Spiel starten -> Spielzeit und Ergebnis
 # festhalten -> Dashboard wieder öffnen. Dashboard und Spiel laufen nie gleichzeitig (Speicher, GPU).
 #
 #   ~/vita/home/session.sh            (vom .desktop-Eintrag oder Autostart; per SSH mit DISPLAY=:0)
@@ -8,30 +8,41 @@
 set -u
 H=$HOME/vita/home
 GAMES=$HOME/vita/games
-DASH=${NATIV_HOME_BIN:-/data/vita/src/nativ-home/build/nativ-home}
-GUARD=$HOME/vita/menu/vita-guard          # Touch-Exit oben rechts (aus dem ersten Dashboard), 32 Bit
-RUN32=$HOME/vita/rt32/run32
-# Vorhang über den Übergängen (nativ-curtain): Fensterwechsel und Bildschirmdrehung bleiben unsichtbar
-CURTAIN=${NATIV_CURTAIN_BIN:-$(dirname "$DASH")/nativ-curtain}
-CREADY=/tmp/nativ-curtain.ready CSTOP=/tmp/nativ-curtain.stop
-curtain_up() {   # Vorhang sicherstellen (das Dashboard öffnet ihn beim Spielstart selbst) und warten, bis er steht
-  pgrep -x nativ-curtain >/dev/null && return
-  [ -x "$CURTAIN" ] || return
-  rm -f "$CREADY"
-  "$CURTAIN" --ready-file "$CREADY" --stop-file "$CSTOP" >/dev/null 2>&1 &
-  n=0; while [ $n -lt 30 ] && [ ! -f "$CREADY" ]; do usleep 40000; n=$((n+1)); done
+DASH=${PHOENIX_HOME_BIN:-${NATIV_HOME_BIN:-/data/vita/src/phoenix-home/build/phoenix-home}}
+# Notbremse neben dem Spiel: Guide 3 s halten oder F12 (kein Fenster; ersetzt das Touch-Kreuz vita-guard)
+WATCHDOG=${PHOENIX_WATCHDOG_BIN:-${NATIV_WATCHDOG_BIN:-$(dirname "$DASH")/phoenix-watchdog}}
+# Vorhang über den Übergängen (phoenix-curtain): Fensterwechsel und Bildschirmdrehung bleiben unsichtbar
+CURTAIN=${PHOENIX_CURTAIN_BIN:-${NATIV_CURTAIN_BIN:-$(dirname "$DASH")/phoenix-curtain}}
+CREADY=/tmp/phoenix-curtain.ready CSTOP=/tmp/phoenix-curtain.stop
+WM=${PHOENIX_WM_BIN:-${NATIV_WM_BIN:-$(dirname "$DASH")/phoenix-wm}}   # Fenstermanager der Sitzung (phoenix-wm --hold 1|0)
+GREADY=/tmp/phoenix-game.ready   # legt die Runtime nach den ersten Bildern des Spiels an (RECOMP_READY_FILE)
+curtain_up() {   # Vorhang sicherstellen (das Dashboard öffnet ihn beim Spielstart selbst), warten, bis er steht, und
+                 # "Halten" im Fenstermanager: neue Fenster (Spiel, Dashboard) entstehen unter ihm; er nimmt es beim Gehen weg
+  if ! pgrep -x phoenix-curtain >/dev/null && [ -x "$CURTAIN" ]; then
+    rm -f "$CREADY"
+    "$CURTAIN" --ready-file "$CREADY" --stop-file "$CSTOP" >/dev/null 2>&1 &
+    n=0; while [ $n -lt 30 ] && [ ! -f "$CREADY" ]; do usleep 40000; n=$((n+1)); done
+  fi
+  [ -x "$WM" ] && "$WM" --hold 1
+}
+curtain_down() {   # Vorhang weg (er blendet ab und nimmt "Halten" weg); ohne Vorhang "Halten" direkt weg
+  if pgrep -x phoenix-curtain >/dev/null; then : > "$CSTOP"; elif [ -x "$WM" ]; then "$WM" --hold 0; fi
 }
 export DISPLAY=${DISPLAY:-:0} XAUTHORITY=${XAUTHORITY:-$HOME/.Xauthority}
 mkdir -p "$H"
 # gemeinsame Spiel-Einstellungen: Vollbild ohne Fensterrahmen, Touch statt Maus (Nativ: RECOMP_SETTINGS_SHARED)
-[ -f "$H/settings.ini" ] || printf '%s\n' '# NATIV: Einstellungen für alle Spiele (runtime/core/settings.h)' 'fullscreen = 1' 'input_mode = auto' 'mouse_look = 0' 'touch_intro_shown = 1' > "$H/settings.ini"
+[ -f "$H/settings.ini" ] || printf '%s\n' '# Phoenix: Einstellungen für alle Spiele (runtime/core/settings.h)' 'fullscreen = 1' 'input_mode = auto' 'mouse_look = 0' 'touch_intro_shown = 1' > "$H/settings.ini"
 grep -q '^fullscreen' "$H/settings.ini" || echo 'fullscreen = 1' >> "$H/settings.ini"
 # Bumper = Vita L/R, Trigger = Touch-Cursor (Steam Controller und Handy-Gamepad: die Schultertasten sitzen wie bei der Vita)
 grep -q '^shoulder_buttons' "$H/settings.ini" || echo 'shoulder_buttons = bumpers' >> "$H/settings.ini"
 export RECOMP_SETTINGS_SHARED=$H/settings.ini
+# Konsole: das schlanke deutsche Spielmenü der Runtime (Guide, Back+Start oder Finger in der oberen rechten Ecke:
+# Fortsetzen / Spiel beenden) statt Menüleiste und Reitern, in derselben Schrift wie das Dashboard
+export RECOMP_CONSOLE_MENU=1
+[ -f /data/vita/src/phoenix-home/assets/fonts/NotoSans-Medium.ttf ] && export RECOMP_UI_FONT=/data/vita/src/phoenix-home/assets/fonts/NotoSans-Medium.ttf
 log() { echo "[$(date +%H:%M:%S)] $*" >> "$H/session.log"; }
 PAUSE=/tmp/auto-rotate-$(id -u).pause   # (auto-rotate.sh dreht nichts, solange sie da ist)
-rm -f "$PAUSE" /tmp/nativ-game-rotate
+rm -f "$PAUSE" /tmp/phoenix-game-rotate
 : > "$H/session.log"
 
 # nur eine Sitzung zur Zeit
@@ -58,23 +69,37 @@ while :; do
   rot=$(xrandr --query 2>/dev/null | awk '$1 == "DSI-1" && $2 == "connected" { r = "normal"; for (k = 3; k <= NF; k++) { if ($k ~ /^\(/) break; if ($k ~ /^(left|right)$/) r = $k } print r; exit }')
   case $rot in left|right)
     touch "$PAUSE"
-    echo "$rot" > /tmp/nativ-game-rotate   # (vor dem Drehen: Vorhang und nativ-notify zeichnen dann passend gedreht)
+    echo "$rot" > /tmp/phoenix-game-rotate   # (vor dem Drehen: Vorhang und phoenix-notify zeichnen dann passend gedreht)
     xrandr --output DSI-1 --rotate normal
     xinput set-prop "pointer:fts1ba90a" "Coordinate Transformation Matrix" 1 0 0 0 1 0 0 0 1 2>/dev/null
-    export RECOMP_WINDOW_ROTATE=$rot VITA_ROTATE=$rot
+    export RECOMP_WINDOW_ROTATE=$rot
     log "Drehung $rot: X ungedreht, das Spiel dreht selbst" ;;
   esac
   echo "$id" > "$H/last-game.id"   # (das Dashboard zeigt last-game.log nur beim Spiel, zu dem es gehört)
   t0=$(date +%s)
-  ( cd "$G" && exec "./$script" ) > "$H/last-game.log" 2>&1 &
+  # Entwicklermodus (~/vita/home/devmode): Spielmenü mit Schalter für die Leistungsanzeige, Systemwerte in der Anzeige;
+  # ist die Leistungsanzeige an (~/vita/home/perf-overlay), läuft sie vom Start an (RECOMP_OSD=2, core/metrics.c)
+  if [ -f "$H/devmode" ]; then
+    export RECOMP_CONSOLE_DEV=1 RECOMP_OSD_SYSTEM=1
+    if [ -f "$H/perf-overlay" ]; then export RECOMP_OSD=2; else export RECOMP_OSD=0; fi
+  else
+    unset RECOMP_CONSOLE_DEV RECOMP_OSD_SYSTEM; export RECOMP_OSD=0
+  fi
+  rm -f "$GREADY"
+  ( cd "$G" && RECOMP_READY_FILE=$GREADY exec "./$script" ) > "$H/last-game.log" 2>&1 &
   game=$!
-  # Vorhang weg, sobald das Spiel sein Fenster samt Swapchain hat (Zeile "window: present mode") und die ersten
-  # Bilder ausgibt; endet das Spiel vorher, bleibt er für die Rückkehr stehen
-  ( n=0; while [ $n -lt 600 ] && kill -0 "$game" 2>/dev/null && ! grep -q "window: present mode" "$H/last-game.log"; do usleep 100000; n=$((n+1)); done
-    kill -0 "$game" 2>/dev/null && { usleep 900000; : > "$CSTOP"; } ) &
+  # Vorhang weg, sobald das Spiel seine ersten Bilder im Fenster hat (die Runtime legt $GREADY an, RECOMP_READY_FILE);
+  # kommt die Datei nicht, 10 s nach "window: present mode". Endet das Spiel vorher, bleibt er für die Rückkehr stehen
+  ( n=0; pm=0
+    while [ $n -lt 600 ] && kill -0 "$game" 2>/dev/null && [ ! -f "$GREADY" ]; do
+      [ $pm = 0 ] && grep -q "window: present mode" "$H/last-game.log" && pm=$n
+      [ $pm != 0 ] && [ $((n - pm)) -ge 100 ] && break   # (ohne Bereit-Datei: 10 s nach der Swapchain)
+      usleep 100000; n=$((n+1))
+    done
+    kill -0 "$game" 2>/dev/null && curtain_down ) &
   watcher=$!
   guard=
-  if [ -x "$GUARD" ] && [ -x "$RUN32" ]; then "$RUN32" "$GUARD" "$game" >> "$H/session.log" 2>&1 & guard=$!; fi
+  if [ -x "$WATCHDOG" ]; then "$WATCHDOG" "$game" >> "$H/session.log" 2>&1 & guard=$!; fi
   wait "$game"; rc=$?
   [ -n "$guard" ] && { kill "$guard" 2>/dev/null; wait "$guard" 2>/dev/null; }
   kill "$watcher" 2>/dev/null
@@ -84,8 +109,8 @@ while :; do
     xrandr --output DSI-1 --rotate "$rot"
     if [ "$rot" = left ]; then m="0 -1 1 1 0 0 0 0 1"; else m="0 1 0 -1 0 1 0 0 1"; fi
     xinput set-prop "pointer:fts1ba90a" "Coordinate Transformation Matrix" $m 2>/dev/null
-    rm -f /tmp/nativ-game-rotate
-    unset RECOMP_WINDOW_ROTATE VITA_ROTATE ;;
+    rm -f /tmp/phoenix-game-rotate
+    unset RECOMP_WINDOW_ROTATE ;;
   esac
   rm -f "$PAUSE"
   log "Ende $id (Exit $rc, $((t1 - t0)) s)"

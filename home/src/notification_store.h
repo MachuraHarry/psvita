@@ -1,5 +1,5 @@
 #pragma once
-// Benachrichtigungen im Dashboard: liest den Verlauf des Dienstes (~/vita/home/notifications.json, nativ-notify) und
+// Benachrichtigungen im Dashboard: liest den Verlauf des Dienstes (~/vita/home/notifications.json, phoenix-notify) und
 // schickt Änderungen (gelesen, entfernen, leeren) sowie eigene Meldungen über den Sitzungsbus an ihn.
 #include <QFileSystemWatcher>
 #include <QObject>
@@ -19,7 +19,7 @@ public:
 	Q_INVOKABLE void remove(int id);
 	Q_INVOKABLE void clear();
 	// eine Meldung an den Dienst (erscheint als Toast und im Verlauf)
-	Q_INVOKABLE void send(const QString &title, const QString &body, const QString &app = QStringLiteral("NATIV"), const QString &iconPath = {});
+	Q_INVOKABLE void send(const QString &title, const QString &body, const QString &app = QStringLiteral("Phoenix"), const QString &iconPath = {});
 	Q_INVOKABLE void reload();
 signals:
 	void changed();

@@ -1,5 +1,5 @@
 #pragma once
-// WLAN über NetworkManager (nmcli). Die NATIV-Sitzung ist die aktive Sitzung, deshalb darf sie suchen und verbinden.
+// WLAN über NetworkManager (nmcli). Die Phoenix-Sitzung ist die aktive Sitzung, deshalb darf sie suchen und verbinden.
 #include <QObject>
 #include <QStringList>
 #include <QVariantList>

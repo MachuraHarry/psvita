@@ -4,10 +4,18 @@
 #include <QFile>
 #include <QRegularExpression>
 
+static QString configFile(const QString &cfg, const QString &name) {
+	const QString neu = cfg + "/phoenix-" + name;
+	if (QFile::exists(neu)) return neu;
+	const QString alt = cfg + "/nativ-" + name;
+	if (QFile::exists(alt)) return alt;
+	return neu;
+}
+
 AudioControl::AudioControl(QObject *parent) : QObject(parent) {
 	const QString cfg = QDir::homePath() + "/.config";
 	QDir().mkpath(cfg);
-	m_musicPath = cfg + "/nativ-music";
+	m_musicPath = configFile(cfg, "music");
 	m_ini = QDir::homePath() + "/vita/home/settings.ini";
 	QFile mf(m_musicPath);
 	if (mf.open(QIODevice::ReadOnly)) {

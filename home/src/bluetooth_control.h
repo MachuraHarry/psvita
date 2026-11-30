@@ -1,5 +1,5 @@
 #pragma once
-// Bluetooth über bluetoothctl. Der Adapter heißt danach NATIV. Koppeln nutzt einen Agenten ohne PIN-Eingabe
+// Bluetooth über bluetoothctl. Der Adapter heißt danach Phoenix. Koppeln nutzt einen Agenten ohne PIN-Eingabe
 // (Gamepad). Ein Gerät, das eine PIN will, meldet den Fehler im Text.
 #include <QObject>
 #include <QVariantList>

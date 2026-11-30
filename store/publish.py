@@ -128,7 +128,7 @@ def entry_of(analysis):
 
 def publish(title_id, repo=REPO, dump=None, store=None):
     dump = dump or os.environ.get("ATIV_DUMP") or os.path.join(repo, "library")
-    store = store or os.environ.get("NATIV_STORE") or os.path.join(repo, "store", "library")
+    store = store or os.environ.get("PHOENIX_STORE") or os.environ.get("NATIV_STORE") or os.path.join(repo, "store", "library")
     work = os.path.join(dump, "decrypted", title_id)
     native = os.path.join(work, "native")
     app = os.path.join(work, "app0_patched" if os.path.isdir(os.path.join(work, "app0_patched")) else "app0")

@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Effects
-import Nativ
+import Phoenix
 
 // Knopf im Stil der PS5: mit Fokus weiß gefüllt mit dunkler Schrift (leicht vergrößert, weicher Schein),
 // ohne Fokus durchscheinend grau mit weißer Schrift. Mit progress >= 0 läuft unten im Knopf ein Fortschrittsbalken

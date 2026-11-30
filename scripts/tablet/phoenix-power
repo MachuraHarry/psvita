@@ -1,12 +1,14 @@
 #!/bin/sh
-# Nur diese beiden Aktionen. doas erlaubt der Konsole genau dieses Programm, ohne Passwort.
+# Ausschalten, Neustart und die GPU-Messung der Leistungsanzeige. doas erlaubt der Konsole dieses Programm ohne Passwort.
 # Vorher das Abschlussbild in den fbdev-Puffer: endet X beim Herunterfahren, stellt DRM diesen Puffer wieder her --
 # dann steht dort das Bild statt einer Textkonsole (die ohnehin nirgends angezeigt wird, fbcon=map:9).
 # Ausschalten: schwarz. Neustart: das Bootbild, dasselbe wie das Logo des Bootloaders danach.
 fb() {
 	[ -w /dev/fb0 ] || return 0
-	if [ "$1" = boot ] && [ -r /data/vita/home/nativ-boot.fb ]; then
-		cat /data/vita/home/nativ-boot.fb > /dev/fb0 2>/dev/null
+	fbimg=/data/vita/home/phoenix-boot.fb
+	[ -r "$fbimg" ] || fbimg=/data/vita/home/nativ-boot.fb
+	if [ "$1" = boot ] && [ -r "$fbimg" ]; then
+		cat "$fbimg" > /dev/fb0 2>/dev/null
 	else
 		head -c 9216000 /dev/zero > /dev/fb0 2>/dev/null
 	fi
@@ -16,6 +18,11 @@ case "$1" in
 	off) fb black; exec /sbin/poweroff ;;
 	reboot) fb boot; exec /sbin/reboot ;;
 	check) exit 0 ;;
+	gpuprof)   # Leistungsanzeige im Entwicklermodus: Panfrost zählt die GPU-Zeit pro Engine (fdinfo) nur mit profiling=1
+		for p in /sys/bus/platform/drivers/panfrost/*/profiling; do
+			[ -w "$p" ] && { [ "$2" = on ] && echo 1 > "$p" || echo 0 > "$p"; }
+		done
+		exit 0 ;;
 esac
 echo "unbekannt" >&2
 exit 2

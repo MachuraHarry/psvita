@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Effects
-import Nativ
+import Phoenix
 
 // Breite Karte für die untere Reihe (PS5: "Must see" / Aktivitäten): Titel unten links, dezenter Glas-Verlauf.
 Rectangle {

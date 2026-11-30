@@ -1,5 +1,5 @@
 import QtQuick
-import Nativ
+import Phoenix
 
 // App "Spielbibliothek" (letzte Kachel der Startseite, wie bei der PS5): alle Spiele als Raster, sortierbar (zuletzt
 // gespielt / Name / Spielzeit) und per Suche gefiltert (libraryView.filter). Controller-Zonen: head (Sortierung,
@@ -152,7 +152,7 @@ Item {
                         visible: cell.model.update !== "" || cell.model.needsRebuild
                         anchors { right: parent.right; top: parent.top; margins: 10 }
                         width: badge.implicitWidth + 20; height: 32; radius: 16
-                        color: cell.model.needsRebuild ? "#ffb020" : Theme.accent
+                        color: cell.model.needsRebuild ? Theme.warn : Theme.accent
                         Text { id: badge; anchors.centerIn: parent; text: cell.model.needsRebuild ? "Nachbauen" : "Update"; color: "white"; font { family: Theme.font; pixelSize: 17; weight: Font.Medium } }
                     }
                 }

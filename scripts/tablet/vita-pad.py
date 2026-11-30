@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 def notify(title, body):
-    """Meldung an den Benachrichtigungsdienst der Sitzung (nativ-notify); ohne ihn (oder ohne notify-send) still."""
+    """Meldung an den Benachrichtigungsdienst der Sitzung (phoenix-notify); ohne ihn (oder ohne notify-send) still."""
     try:
         subprocess.Popen(["notify-send", "-a", "Handy-Gamepad", title, body], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError:

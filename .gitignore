@@ -13,6 +13,7 @@ work.bin
 # Große, reproduzierbare Dinge (Skripte bauen sie neu)
 # Framebuffer-Rohbild des Bootscreens (magick … -rotate 90 -depth 8 bgra:)
 home/assets/nativ-boot.fb
+home/assets/phoenix-boot.fb
 sysroot-aarch64/
 sysroot-armv7/
 toolchain/

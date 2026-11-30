@@ -1,4 +1,4 @@
-# PS Vita nativ auf dem Galaxy Tab A 10.1 (SM-T510, postmarketOS)
+# Phoenix System auf dem Galaxy Tab A 10.1 (SM-T510, postmarketOS)
 
 Vita-Spiele und -Homebrew laufen auf dem Tablet **nativ**. [Project Nativ](https://github.com/TheLostPantheon/nativ)
 übersetzt den ARM-Code einer Vita-Anwendung **einmal** nach C. Daraus entsteht ein normales aarch64-Programm für
@@ -298,18 +298,18 @@ der Rechner `192.168.178.1` erreicht (auf dem Laptop `192.168.178.95`), nie `0.0
 er vor dem `listen` ab. Jede Verbindung, deren Gegenstelle nicht privat ist (`192.168.0.0/16`, `10.0.0.0/8`,
 `172.16.0.0/12`), bekommt 403; `127.0.0.1` gilt dafür nicht als LAN (`--trust-loopback` nur für den Selbsttest).
 Ohne `Authorization: Bearer <token>` kommt 401. Das Token erzeugt der erste Start (`store/library/token`, Modus
-`0600`) und steht nicht in der mDNS-Antwort (`_nativstore._tcp`, leerer TXT-Eintrag). Bereichsanfragen (`Range`)
+`0600`) und steht nicht in der mDNS-Antwort (`_phoenixstore._tcp`, leerer TXT-Eintrag). Bereichsanfragen (`Range`)
 setzen einen abgebrochenen Download fort. Pfade mit `..` werden nicht ausgeliefert.
 
 Die Firewall des Rechners muss den Port zusätzlich auf das Heimnetz begrenzen. Auf dem Laptop:
 
 ```sh
-sudo ufw allow from 192.168.178.0/24 to any port 8765 proto tcp comment 'NATIV store, LAN only'
-systemd-run --user --unit=nativ-store --description='NATIV store, LAN only' \
+sudo ufw allow from 192.168.178.0/24 to any port 8765 proto tcp comment 'Phoenix store, LAN only'
+systemd-run --user --unit=phoenix-store --description='Phoenix store, LAN only' \
   python3 -I /home/harry/psvita/store/server.py
 ```
 
-`NATIV_STORE` oder `--root` setzt das Paketverzeichnis, `--bind` die Adresse, wenn der Rechner nicht über
+`PHOENIX_STORE` (früher `NATIV_STORE`) oder `--root` setzt das Paketverzeichnis, `--bind` die Adresse, wenn der Rechner nicht über
 `192.168.178.1` hinausgeht, `--port` einen anderen Port (ohne mDNS, etwa für einen Testserver neben dem Dienst).
 
 Der Katalog liest Kategorie, Altersstufe und Content-ID aus der `param.sfo` im Paket, die Region aus dem Präfix der
@@ -318,7 +318,7 @@ von Hand gepflegten Datei `<store>/info/<ID>.json` (bleibt wie die Pakete außer
 
 ```json
 { "description": "…", "genre": "Rollenspiel", "publisher": "…", "year": "2014" }
-``` `systemctl --user status nativ-store` zeigt den laufenden Dienst; ein so gestarteter
+``` `systemctl --user status phoenix-store` zeigt den laufenden Dienst; ein so gestarteter
 Dienst gilt bis zum Abmelden.
 
 **Tablet.** `home/build-on-tablet.sh` legt `store/client.py` nach `~/vita/store-client.py`. Daneben einmal
@@ -597,7 +597,7 @@ Beide sind so gehalten, dass sie upstream gehen können (Nativ: aarch64/musl-Sup
 | `scripts/` | Bauen, Deploy, Toolchain, Tablet-Helfer | ja |
 | `native32/` | Direkter Modus: `vita32` bauen und zentral einspielen (`build-vita32.sh`, `deploy-runtime.sh`, `nativ-env.sh`), Spiele vorbereiten (`vita-native.sh`, `vita-native-exec.sh`), Store füllen (`store-publish.sh`), Tabelle (`mktable.py`), Laufzeit-Module (`mkplugin.py`), Startskript-Vorlage | ja |
 | `store/` | Lokaler Store: `publish.py`, `server.py`, `client.py`. Pakete und Token unter `store/library/` | Programme ja, Pakete **nie** |
-| `home/` | NATIV Home, Qt-Quick-Startbildschirm | ja |
+| `home/` | Phoenix, Qt-Quick-Startbildschirm | ja |
 | `dashboard/` | SDL-Launcher, Touch-Wächter, Sitzungs-Wrapper, Schrift (OFL) | ja |
 | `patches/` | Patches für Nativ und SDL | ja |
 | `tests/gpuprobe/` | Vulkan/SDL3-GPU-Tests fürs Tablet | ja |
@@ -652,13 +652,13 @@ Neue Spiele aufs Tablet bringen, Fundstellen (`missed_functions.txt`) zurückhol
 
 `scripts/tablet/auto-rotate.sh` (auf dem Tablet `~/.local/bin/auto-rotate.sh`, Autostart `~/.config/autostart/auto-rotate.desktop`)
 dreht Display und Touchscreen nach dem Lagesensor (lis2ds12); nach einem Neustart steht das Display sonst wieder im
-Hochformat und Tippen trifft daneben. Modus in `~/.config/nativ-rotation`: `landscape` (Standard, nur die beiden
+Hochformat und Tippen trifft daneben. Modus in `~/.config/phoenix-rotation` (alte Datei `nativ-rotation` wird weiter gelesen): `landscape` (Standard, nur die beiden
 Querformat-Lagen), `auto` (alle vier) oder fest `left`/`right`/`normal`/`inverted`. `auto-rotate.sh --status` zeigt
 Sensor und Lage, `--once` wendet sie einmal an.
 
     scp scripts/tablet/auto-rotate.sh "$TABLET":.local/bin/
 
-### NATIV Home: Startseite, Bedienung mit Controller und Touch
+### Phoenix: Startseite, Bedienung mit Controller und Touch
 
 Qt-Quick-Dashboard (`home/`, gebaut auf dem Tablet mit `home/build-on-tablet.sh`) im Aufbau der PS5: Reiter **Spiele**
 und **Medien** (Musik, Videos, Bilder aus `~/vita/media/{musik,videos,bilder}`). Die Kachelreihe der Spiele beginnt
@@ -682,31 +682,31 @@ scrollt in den **Spiel-Hub** (Aktivitäten, Medien, Spielinfo). Dazu Spiel-Optio
   `fs/savedata0.<name>` im Spielordner erscheinen mit. Zurückspielen sichert vorher automatisch den aktuellen Stand.
 - **Übergänge:** Das Dashboard blendet beim Start aus Schwarz ein und beim Spielstart (Icon fliegt aus der Kachel) nach
   Schwarz aus; die Nativ-Runtime legt ihr Fenster unsichtbar und gleich im Vollbild an (kein Fensterrahmen beim Start).
-- **Gestaltung:** neutrale Palette (weißer Text, graue Flächen, Blau nur als Akzent), Fokus weiß (Rahmen um Kacheln
+- **Gestaltung:** neutrale Flächen, weißer Text, Akzent Rot, Orange und Gelb. Fokus weiß (Rahmen um Kacheln
   und Karten, weiß gefüllte Knöpfe), Noto Sans in vier Schnitten fest im Programm (`home/assets/fonts`, SIL OFL).
   Nachgebaut sind Aufbau und Bewegung, kein Sony-Material: Symbole selbst gezeichnet (`Glyph.qml`), keine Logos.
 - **Animationen/Klänge:** Ken-Burns-Zoom des Spielmotivs, Lichtpartikel, Einflug-Sequenz, Kacheln wachsen ohne
   Nachfedern, Apps zoomen herein, Hub mit unscharfem Motiv; UI-Klänge sind eigene Synthese (`home/sounds/gen.py`).
-- Leistungsmessung: `NATIV_PROBE=fps` (Anzeige), `nobg,noshadow,notiles,noparticles,noblur` (Elemente abschalten).
-- Tests ohne Bildschirm (Laptop, `QT_QPA_PLATFORM=offscreen`): `NATIV_KEYS="1500:Right,2000:Return"` spielt Tasten,
-  `NATIV_SHOT=/pfad/bild.png:3000` speichert das Fenster, `NATIV_QUIT=4000` beendet. Offscreen zeichnet Qt in
+- Leistungsmessung: `PHOENIX_PROBE=fps` (Anzeige), `nobg,noshadow,notiles,noparticles,noblur` (Elemente abschalten). Der alte Name `NATIV_PROBE` gilt noch, wenn der neue leer ist.
+- Tests ohne Bildschirm (Laptop, `QT_QPA_PLATFORM=offscreen`): `PHOENIX_KEYS="1500:Right,2000:Return"` spielt Tasten,
+  `PHOENIX_SHOT=/pfad/bild.png:3000` speichert das Fenster, `PHOENIX_QUIT=4000` beendet. Offscreen zeichnet Qt in
   Software, Shader-Effekte (Motiv, Hintergrund, Partikel) fehlen dort.
 
-### Benachrichtigungen (nativ-notify)
+### Benachrichtigungen (phoenix-notify)
 
-Dienst der NATIV-Sitzung (`home/src/notify_*.cpp`, startet aus `nativ-session` vor KDE Connect): Server für
+Dienst der Phoenix-Sitzung (`home/src/notify_*.cpp`, startet aus `phoenix-session` vor KDE Connect): Server für
 `org.freedesktop.Notifications`, also `notify-send`, KDE Connect (Benachrichtigungen des Handys) und jede Linux-App.
 Jede Meldung erscheint als **Toast oben rechts** im Stil der PS5 (gleitet herein, Zweiklang), auch über laufenden Spielen:
 ein Qt-Widgets-Fenster über allem, ohne Fokus, Touch geht durch; während eines Spiels liest es die Drehung aus
-`/tmp/nativ-game-rotate` (`session.sh`) und dreht die Karte mit. Verlauf in `~/vita/home/notifications.json` (60);
+`/tmp/phoenix-game-rotate` (`session.sh`) und dreht die Karte mit. Verlauf in `~/vita/home/notifications.json` (60);
 das Dashboard zeigt ihn hinter der **Glocke** in der oberen Leiste (Zähler, Zentrale: □ entfernen, △ alle löschen) und
-ändert ihn über `org.nativ.Notifications`. Eigene Meldungen: Controller verbunden/getrennt, Handy-Gamepad, Laden,
+ändert ihn über `org.phoenix.Notifications`. Eigene Meldungen: Controller verbunden/getrennt, Handy-Gamepad, Laden,
 Akku 20/10/5 %, Spielstände.
 
     notify-send -a "Test" "Titel" "Text"     # in der Sitzung (per SSH: DBUS_SESSION_BUS_ADDRESS der Sitzung setzen)
 
-Läuft schon ein anderer Dienst (z. B. per D-Bus aktiviertes `xfce4-notifyd`), meldet `nativ-notify` „belegt“ und endet;
-in der NATIV-Sitzung startet er zuerst. Protokoll: `/data/vita/tmp/nativ-notify.log`.
+Läuft schon ein anderer Dienst (z. B. per D-Bus aktiviertes `xfce4-notifyd`), meldet `phoenix-notify` „belegt“ und endet;
+in der Phoenix-Sitzung startet er zuerst. Protokoll: `/data/vita/tmp/phoenix-notify.log`.
 
 **Mehrere Gamepads in Spielen:** Nativ öffnet alle Gamepads; aktiv ist das, an dem zuletzt eine Taste gedrückt (oder ein
 Stick weit bewegt) wurde. Vorher las es nur das erste -- auf dem Tablet das stets vorhandene virtuelle Handy-Gamepad --,
@@ -753,18 +753,18 @@ Das Dashboard liest Gamepads selbst (home/src/gamepad_input.cpp, /dev/input): St
 
     scp scripts/tablet/vita-pad.py scripts/tablet/vita-pad.html "$TABLET":.local/bin/
 
-### Konsolenmodus (NATIV-Sitzung statt XFCE)
+### Konsolenmodus (Phoenix-Sitzung statt XFCE)
 
-LightDM meldet beim Start automatisch in die Sitzung **NATIV** an (`/etc/lightdm/lightdm.conf.d/80-nativ.conf`,
-`/usr/share/xsessions/nativ.desktop` → `dbus-run-session ~/.local/bin/nativ-session`): xfwm4 ohne
-Compositing, auto-rotate, vita-pad, KDE Connect, Power-Taste und das Dashboard in einer Endlosschleife -- kein Panel,
+LightDM meldet beim Start automatisch in die Sitzung **Phoenix** an (`/etc/lightdm/lightdm.conf.d/80-phoenix.conf`,
+`/usr/share/xsessions/phoenix.desktop` → `dbus-run-session ~/.local/bin/phoenix-session`): `phoenix-wm` ohne
+Rahmen (Rückfall xfwm4, wenn `~/vita/home/use-xfwm4` liegt), auto-rotate, vita-pad, KDE Connect, Power-Taste und das Dashboard in einer Endlosschleife -- kein Panel,
 kein Desktop, kein Bildschirmschoner, keine Energieverwaltung (Gamepad-Eingaben zählen für X nicht als Aktivität).
 
-**Bootkette ohne Text** (vom Einschalten bis zum Dashboard ein Bild, `home/assets/nativ-boot.png`):
+**Bootkette ohne Text** (vom Einschalten bis zum Dashboard ein Bild, `home/assets/phoenix-boot.png`):
 
-1. **Bootloader (S-Boot):** zeigt `logo.jpg` aus der param-Partition -- ersetzt durch das NATIV-Bild, ebenso der
+1. **Bootloader (S-Boot):** zeigt `logo.jpg` aus der param-Partition -- ersetzt durch das Phoenix-Bild, ebenso der
    Hinweis „bootloader is unlocked“ (`svb_orange.jpg`) und das Ladebild (`lpm.jpg`). Werkzeug:
-   `scripts/tablet/param-logo.py` (baut aus der Sicherung `out/param/param-nativ.img`; Reihenfolge, Rechte und der
+   `scripts/tablet/param-logo.py` (baut aus der Sicherung `out/param/param-phoenix.img`; Reihenfolge, Rechte und der
    Parameterblock von S-Boot bei 7 MiB bleiben unverändert).
 2. **uniLoader:** löscht das Bild nicht mehr und schreibt keinen Text (`patches/uniloader-t510-silent.patch`, kein
    simplefb-Gerät).
@@ -772,13 +772,13 @@ kein Desktop, kein Bildschirmschoner, keine Energieverwaltung (Gamepad-Eingaben 
    Konsole (OpenRC schreibt ins Leere), `fbcon=map:9` (fbcon bindet sich an kein Display), `logo.nologo`, `quiet`,
    `panic=10`. Kernelmeldungen weiter auf der seriellen USB-Konsole (`console=ttyGS0`), das Bootprotokoll von OpenRC
    in `/var/log/rc.log` (`rc_logger`), keine gettys auf tty1-6.
-4. **nativ-splash** (Bootrunlevel): legt dasselbe Bild einmal in den fbdev-Puffer und setzt dessen Modus
-   (`scripts/tablet/nativ-splash-hold`); X startet mit `-nocursor -background none` und übernimmt es.
-5. **X:** `nativ-display-setup` zeigt zuerst den Vorhang (dasselbe Bild), dreht erst dahinter; das Dashboard blendet
+4. **phoenix-splash** (Bootrunlevel): legt dasselbe Bild einmal in den fbdev-Puffer und setzt dessen Modus
+   (`scripts/tablet/phoenix-splash-hold`); X startet mit `-nocursor -background none` und übernimmt es.
+5. **X:** `phoenix-display-setup` zeigt zuerst den Vorhang (dasselbe Bild), dreht erst dahinter; das Dashboard blendet
    es nach seinem ersten Bild in 700 ms aus. Ein Neustart des Dashboards in derselben Sitzung zeigt den Übergang nicht
    noch einmal.
 
-Beim Ausschalten blendet das Dashboard auf „Wird ausgeschaltet …“, `nativ-power` legt Schwarz (Neustart: das
+Beim Ausschalten blendet das Dashboard auf „Wird ausgeschaltet …“, `phoenix-power` legt Schwarz (Neustart: das
 Bootbild) in den fbdev-Puffer -- das bleibt stehen, wenn X endet.
 
 **boot.img bauen** (`scripts/kernel/make-bootimg.py`): uniLoader-t510 (`~/Projects/kernel/uniLoader-t510`,
@@ -788,27 +788,49 @@ Bootbild) in den fbdev-Puffer -- das bleibt stehen, wenn X endet.
 Schreiben auf dem Tablet (root): `scripts/tablet/flash-partition.sh boot|param <abbild> <sha256>` (liest zurück und
 vergleicht). Rückweg: die Sicherung genauso schreiben, notfalls im Download-Modus mit heimdall.
 
-- **Übergänge Dashboard ↔ Spiel:** `nativ-curtain` (`home/src/curtain_main.cpp`) legt einen Vorhang mit Spiel-Icon
-  und Titel über den Fensterwechsel und die Bildschirmdrehung. Das Dashboard öffnet ihn, `session.sh` nimmt ihn weg,
-  sobald das Spiel Bilder ausgibt (`window: present mode` im Log), und stellt ihn bei der Rückkehr wieder auf.
+- **Fenstermanager `phoenix-wm`** (`home/src/wm_main.cpp`, statt xfwm4): jedes Fenster ist Vollbild ohne Rahmen,
+  bevor es sichtbar wird; Anwendungen stapeln sich nicht selbst. **Halten** (`phoenix-wm --hold 1|0`, Root-Property
+  `_NATIV_HOLD`): neue Fenster entstehen *unter* dem Vorhang -- kein aufblitzendes Spielfenster mehr. Rückfall auf
+  xfwm4: `touch ~/vita/home/use-xfwm4`, Sitzung neu. Protokoll `/data/vita/tmp/phoenix-wm.log`.
+- **Übergänge Dashboard ↔ Spiel:** `phoenix-curtain` (`home/src/curtain_main.cpp`) zeigt Spiel-Icon und Titel, das
+  Dashboard öffnet ihn am Ende seiner Startanimation mit demselben Bild und setzt Halten. Die Runtime legt nach den
+  ersten drei Bildern des Spiels `$RECOMP_READY_FILE` an (`/tmp/phoenix-game.ready`); dann blendet der Vorhang auf
+  Schwarz ab, geht und nimmt Halten weg. Rückkehr: Vorhang sofort (Halten), das Dashboard entsteht darunter und blendet
+  sich nach dem Vorhang aus dem Hintergrund ein. Kein `raise()`-Takt mehr (früher 50 ms gegen das Touch-Kreuz).
+- **Spielmenü statt Kreuz:** kein Knopf mehr über dem Spiel. Guide/Steam-Taste (oder Back+Start, F10, ein Finger 1,5 s
+  in der oberen rechten Ecke) öffnet das Spielmenü der Runtime im Konsolenmodus (`RECOMP_CONSOLE_MENU=1`,
+  `RECOMP_UI_FONT`, beides aus `session.sh`): „Fortsetzen“, „Spiel beenden“ mit Rückfrage, deutsch, in der Optik des
+  Dashboards; Menüleiste, Zug-Tab und Hinweise der Runtime sind dann aus. **Notbremse:** `phoenix-watchdog`
+  (`home/src/watchdog_main.cpp`) liest die Gamepads mit -- Guide 3 s halten (oder F12) beendet ein hängendes Spiel.
+- **Keine Linux-Spuren:** Einstellungen > System zeigt Konsolenname (`~/vita/home/console-name`, sonst „Phoenix“) und
+  Systemsoftware (`~/vita/home/system-version`, schreibt `build-on-tablet.sh`: Datum und Commit). Absturzkarte mit
+  Fehlercode (`PX-S<signal>` / `PX-E<exit>`) statt Protokoll; Fehler von nmcli/bluetoothctl/pactl als deutsche Sätze
+  (`home/src/console_proc.h`). ○ auf der Startseite beendet nichts.
+- **Entwicklermodus:** 7× auf „Systemsoftware“ tippen (oder ✕ darauf) -- `~/vita/home/devmode`. Dann sichtbar: Gerät,
+  OS, Kernel, „Zum Desktop“, „Dashboard beenden“, Protokoll in der Absturzkarte, Rohtext von Systemfehlern.
+- **Leistungsanzeige** (Entwicklermodus, Einstellungen > System, `~/vita/home/perf-overlay`): im Dashboard unten
+  rechts Bildrate, längstes Bild, CPU-Last und -Takte, GPU-Last (Fragment/Vertex) und -Takt, Temperaturen, RAM, Akku;
+  im Spiel die Anzeige der Runtime (`RECOMP_OSD=2`) mit denselben Systemzeilen (`RECOMP_OSD_SYSTEM=1`, dazu Shader,
+  Pipelines und was gerade gebaut wird) -- im Spielmenü an- und abschaltbar. GPU-Last braucht Panfrost-Profiling:
+  `phoenix-power gpuprof on|off` (schaltet die Einstellung selbst; beim Booten `phoenix-splash`).
 - **Strom-Menü** (Symbol in der oberen Leiste, `home/qml/PowerMenu.qml`): Bildschirm aus, Neustart, Ausschalten.
-  Neustart/Ausschalten gehen über `doas /usr/local/sbin/nativ-power off|reboot` (`scripts/tablet/nativ-power`); dafür
+  Neustart/Ausschalten gehen über `doas /usr/local/sbin/phoenix-power off|reboot` (`scripts/tablet/phoenix-power`); dafür
   in `/etc/doas.conf` (root) eine Regel, die genau dieses Programm ohne Passwort erlaubt, etwa
-  `permit nopass user as root cmd /usr/local/sbin/nativ-power`.
-- Power-Taste: Display aus/an, Touch dabei gesperrt (`scripts/tablet/nativ-powerkey.py`)
+  `permit nopass user as root cmd /usr/local/sbin/phoenix-power`. Der alte Pfad bleibt ein Symlink.
+- Power-Taste: Display aus/an, Touch dabei gesperrt (`scripts/tablet/phoenix-powerkey.py`)
 - Zum Desktop: `touch ~/vita/home/.to-desktop`, dann das Dashboard beenden → Anmeldebildschirm, dort „Xfce Session“
-- Zurück zur Konsole: abmelden oder neu starten; Protokoll `/data/vita/tmp/nativ-session.log`
+- Zurück zur Konsole: abmelden oder neu starten; Protokoll `/data/vita/tmp/phoenix-session.log`
 
-    scp scripts/tablet/nativ-session scripts/tablet/nativ-powerkey.py "$TABLET":.local/bin/
+    scp scripts/tablet/phoenix-session scripts/tablet/phoenix-powerkey.py "$TABLET":.local/bin/
 
 Systemdateien: `scripts/tablet/konsole-system.sh` spielt sie als root ein (`--check` zeigt vorher die Unterschiede;
-ersetzte Dateien bleiben als `*.vor-konsole`): inittab (keine gettys), rc.conf (`rc_logger`), `80-nativ.conf` →
-`/etc/lightdm/lightdm.conf.d/` (Autologin, X ohne Zeiger), `90-nativ-xorg.conf` → `/etc/X11/xorg.conf.d/` (keine
-VT-Wechsel, kein Bildschirmschoner), `nativ-display-setup` und `nativ-splash-hold` → `/usr/local/bin/`, `nativ-splash`
-→ `/etc/init.d/` (Bootrunlevel), `nativ-power` → `/usr/local/sbin/`.
+ersetzte Dateien liegen in `/etc/phoenix-konsole-backup/`): inittab (keine gettys), rc.conf (`rc_logger`), `80-phoenix.conf` →
+`/etc/lightdm/lightdm.conf.d/` (Autologin, X ohne Zeiger), `90-phoenix-xorg.conf` → `/etc/X11/xorg.conf.d/` (keine
+VT-Wechsel, kein Bildschirmschoner), `phoenix-display-setup` und `phoenix-splash-hold` → `/usr/local/bin/`, `phoenix-splash`
+→ `/etc/init.d/` (Bootrunlevel), `phoenix-power` → `/usr/local/sbin/`. Die alten `nativ-*`-Namen werden Symlinks.
 
     scp -r scripts/tablet "$TABLET":/data/vita/tmp/konsole
     ssh "$TABLET" doas sh /data/vita/tmp/konsole/konsole-system.sh --check
 
-Das Framebuffer-Rohbild `~/vita/home/nativ-boot.fb` entsteht mit
-`magick home/assets/nativ-boot.png -rotate 90 -depth 8 bgra:nativ-boot.fb` (nicht im Git).
+Das Framebuffer-Rohbild `~/vita/home/phoenix-boot.fb` entsteht mit
+`magick home/assets/phoenix-boot.png -rotate 90 -depth 8 bgra:phoenix-boot.fb` (nicht im Git). `home/build-on-tablet.sh` macht das mit.

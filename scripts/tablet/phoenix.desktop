@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Phoenix
+Comment=Phoenix System
+Exec=dbus-run-session /home/user/.local/bin/phoenix-session
+TryExec=/home/user/.local/bin/phoenix-session
+Type=Application
+DesktopNames=Phoenix

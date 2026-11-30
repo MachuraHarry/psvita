@@ -1,16 +1,16 @@
-// nativ-curtain: schwarzer "Vorhang" über allem für die Übergänge Dashboard <-> Spiel (wie bei der PS5 ohne sichtbaren
+// phoenix-curtain: schwarzer "Vorhang" über allem für die Übergänge Dashboard <-> Spiel (wie bei der PS5 ohne sichtbaren
 // Fensterwechsel). Das Dashboard öffnet ihn am Ende seiner Startanimation mit demselben Bild (Spiel-Icon und Titel in der
 // Mitte, dazu pulsierende Ladepunkte) und schließt sich erst, wenn der Vorhang steht (--ready-file). Dahinter dreht die
 // Sitzung den Bildschirm, das Spielfenster entsteht; der Vorhang geht, sobald die Stop-Datei auftaucht (home/session.sh
 // legt sie an, wenn das Spiel seine ersten Bilder ausgibt; das Dashboard nach seinem ersten Bild).
 //
-//   nativ-curtain [--boot] [--image <png>] [--game-icon <png>] [--game-title <text>]
+//   phoenix-curtain [--boot] [--image <png>] [--game-icon <png>] [--game-title <text>]
 //                 [--ready-file <pfad>] [--stop-file <pfad>] [--timeout <s>]
 // (nicht --icon/--title: die nimmt QApplication selbst als -icon/-title für sich und entfernt sie)
 // --boot zeigt --image im Vollbild, ohne Ladepunkte: dasselbe Standbild wie auf dem Framebuffer.
 // Das Dashboard blendet es aus, sobald sein erstes Bild draußen ist.
 //
-// Drehung: wie die Toasts (toast_window.cpp) -- steht X hochkant und gibt es /tmp/nativ-game-rotate, wird das Bild
+// Drehung: wie die Toasts (toast_window.cpp) -- steht X hochkant und gibt es /tmp/phoenix-game-rotate, wird das Bild
 // gedreht gezeichnet. Ändert sich die Bildschirmgröße (xrandr dahinter), passt sich das Fenster sofort an.
 #include <QApplication>
 #include <QFile>
@@ -18,13 +18,14 @@
 #include <QImage>
 #include <QPainter>
 #include <QPainterPath>
+#include <QProcess>
 #include <QScreen>
 #include <QTimer>
 #include <QWidget>
 #include <csignal>
 #include <cmath>
 
-static const QColor BG("#01040f");
+static const QColor BG("#070201");
 
 class Curtain : public QWidget {
 public:
@@ -33,6 +34,7 @@ public:
 	bool boot = false;
 	bool readyWritten = false;
 	double phase = 0;
+	double fade = 1.0;   // Deckkraft des Inhalts: geht beim Wegnehmen auf 0 (Spielstart: von der Karte auf Schwarz)
 	Curtain() {
 		setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::X11BypassWindowManagerHint |
 		               Qt::WindowDoesNotAcceptFocus);
@@ -47,7 +49,7 @@ public:
 	}
 	int rotation() const {   // 0, -90 (left), 90 (right): wie das Spiel sein Bild dreht
 		if (width() >= height()) return 0;
-		QFile f("/tmp/nativ-game-rotate");
+		QFile f("/tmp/phoenix-game-rotate");
 		QByteArray r;
 		if (f.open(QIODevice::ReadOnly)) r = f.readAll().trimmed();
 		else if (boot) r = "right";   // (X startet hochkant: das Bootbild steht wie beim Bootloader, 90° im Uhrzeigersinn)
@@ -65,6 +67,7 @@ protected:
 		if (rot == -90) { p.translate(0, height()); p.rotate(-90); }
 		else if (rot == 90) { p.translate(width(), 0); p.rotate(90); }
 		const double k = lh / 1200.0;   // (Raster des Dashboards)
+		p.setOpacity(fade);
 		if (boot) {   // Vollbild, dieselben Pixel wie die PNG auf dem Framebuffer
 			if (!splash.isNull()) p.drawImage(QRectF(0, 0, lw, lh), splash);
 		} else {
@@ -74,7 +77,7 @@ protected:
 			}
 			if (!title.isEmpty()) {
 				QFont f("Noto Sans"); f.setPixelSize(int(44 * k)); f.setWeight(QFont::Light);
-				p.setFont(f); p.setPen(QColor("#f2f6ff"));
+				p.setFont(f); p.setPen(QColor("#fff6ee"));
 				p.drawText(QRectF(0, lh / 2 + 150 * k, lw, 70 * k), Qt::AlignHCenter | Qt::AlignTop, title);
 			}
 			// Ladepunkte unten rechts (PS5): drei Punkte, die nacheinander aufleuchten
@@ -94,7 +97,7 @@ protected:
 
 int main(int argc, char *argv[]) {
 	QApplication app(argc, argv);
-	app.setApplicationName("nativ-curtain");
+	app.setApplicationName("phoenix-curtain");
 	Curtain c;
 	int timeout = -1;
 	const QStringList a = app.arguments();
@@ -114,19 +117,32 @@ int main(int argc, char *argv[]) {
 	if (!c.stopFile.isEmpty()) QFile::remove(c.stopFile);
 	if (!c.icon.isNull()) c.icon = c.icon.scaled(600, 600, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 	std::signal(SIGTERM, [](int) { QCoreApplication::quit(); });
+	// beim Gehen "Halten" des Fenstermanagers wegnehmen (phoenix-wm --hold 0): dahinter entstandene Fenster dürfen nach oben
+	const QString wm = QCoreApplication::applicationDirPath() + "/phoenix-wm";
+	QObject::connect(&app, &QCoreApplication::aboutToQuit, [wm] { if (QFile::exists(wm)) QProcess::execute(wm, {"--hold", "0"}); });
 	c.fit();
 	c.show();
 	c.raise();
 	if (QScreen *s = QGuiApplication::primaryScreen())
 		QObject::connect(s, &QScreen::geometryChanged, &c, [&c] { c.fit(); c.raise(); });
-	// Ladepunkte und Stop-Datei (alle 50 ms); Notbremse nach "timeout" Sekunden
+	// Ladepunkte und Stop-Datei (alle 50 ms); Notbremse nach "timeout" Sekunden. Kein raise() mehr im Takt: neue Fenster
+	// legt phoenix-wm unter den Vorhang ("Halten"), statt dass er sich ständig nach oben holen muss
 	QTimer tick;
-	QObject::connect(&tick, &QTimer::timeout, &c, [&c] {
+	bool leaving = false;
+	QObject::connect(&tick, &QTimer::timeout, &c, [&c, &leaving] {
 		c.phase += 0.25;
+		if (leaving) c.fade = std::max(0.0, c.fade - 0.2);   // (250 ms auf den Hintergrund: das Spiel beginnt fast immer schwarz)
 		c.update();
-		c.raise();   // (über neu erscheinenden Fenstern bleiben, etwa dem Touch-Knopf des Spiels)
-		if (!c.stopFile.isEmpty() && QFile::exists(c.stopFile)) {
+		if (!leaving && !c.stopFile.isEmpty() && QFile::exists(c.stopFile)) {
 			QFile::remove(c.stopFile);
+			if (c.boot) {   // (das Bootbild: das Dashboard zeigt dasselbe Bild und blendet es selbst aus -- sofort gehen, nicht abblenden)
+				if (!c.readyFile.isEmpty()) QFile::remove(c.readyFile);
+				QCoreApplication::quit();
+				return;
+			}
+			leaving = true;
+		}
+		if (leaving && c.fade <= 0) {
 			if (!c.readyFile.isEmpty()) QFile::remove(c.readyFile);   // (Dashboard wartet darauf, dann blendet es aus)
 			QCoreApplication::quit();
 		}

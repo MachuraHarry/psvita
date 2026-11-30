@@ -1,5 +1,5 @@
 import QtQuick
-import Nativ
+import Phoenix
 
 // Runder Symbol-Knopf (obere Leiste, Kontrollzentrum): ohne Fokus nur das weiße Symbol, mit Fokus ein weißer Kreis
 // mit dunklem Symbol (PS5). Die Symbole zeichnet Glyph.qml.

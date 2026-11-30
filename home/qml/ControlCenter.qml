@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Effects
-import Nativ
+import Phoenix
 
 // Kontrollzentrum im Stil der PS5 (Home/Guide, Select, Profil-Avatar, vom unteren Rand nach oben wischen):
 // unten eine dunkle Leiste mit runden Symbolen (Startseite, Benachrichtigungen, Downloads, Ton, Anzeige, WLAN,
@@ -51,7 +51,7 @@ Item {
             c.push({ kind: "download", title: e.title || "Downloads", sub: store.busy ? Math.round(store.progress * 100) + " % geladen" : "wartet", image: e.background || e.icon || "", progress: store.busy ? store.progress : 0 })
         }
         const n = notifications.items[0]
-        if (n) c.push({ kind: "note", title: n.title, sub: (n.app || "NATIV") + " · " + n.when, image: n.icon || "", glyph: "bell" })
+        if (n) c.push({ kind: "note", title: n.title, sub: (n.app || "Phoenix") + " · " + n.when, image: n.icon || "", glyph: "bell" })
         return c
     }
 
@@ -109,13 +109,18 @@ Item {
             it.push({ t: "button", label: "Controller-Einstellungen", act: () => { close(); settings() } })
             return it
         }
-        case 7: return [
-            { t: "button", label: "Bildschirm aus", act: () => { close(); screenOff() } },
-            { t: "button", label: "Neustarten", act: () => { close(); restart() } },
-            { t: "button", label: "Ausschalten", act: () => { close(); shutdown() } },
-            { t: "button", label: "Zum Desktop", act: () => { close(); desktopRequested() } },
-            { t: "button", label: "Dashboard beenden", act: () => { close(); quitRequested() } }
-        ]
+        case 7: {
+            const it = [
+                { t: "button", label: "Bildschirm aus", act: () => { close(); screenOff() } },
+                { t: "button", label: "Neustarten", act: () => { close(); restart() } },
+                { t: "button", label: "Ausschalten", act: () => { close(); shutdown() } }
+            ]
+            if (consoleInfo.devMode) {   // (Entwicklermodus: Einstellungen > System, 7x auf die Systemsoftware)
+                it.push({ t: "button", label: "Zum Desktop", act: () => { close(); desktopRequested() } })
+                it.push({ t: "button", label: "Dashboard beenden", act: () => { close(); quitRequested() } })
+            }
+            return it
+        }
         }
         return []
     }

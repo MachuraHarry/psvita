@@ -366,9 +366,9 @@ def catalog(store, games_root, home):
 
 
 def main(argv):
-    home = os.environ.get("NATIV_HOME") or os.path.expanduser("~")
-    games = os.environ.get("NATIV_GAMES") or os.path.join(home, "vita", "games")
-    cfg_path = os.environ.get("NATIV_STORE_JSON") or os.path.join(home, "vita", "store.json")
+    home = os.environ.get("PHOENIX_HOME") or os.environ.get("NATIV_HOME") or os.path.expanduser("~")
+    games = os.environ.get("PHOENIX_GAMES") or os.environ.get("NATIV_GAMES") or os.path.join(home, "vita", "games")
+    cfg_path = os.environ.get("PHOENIX_STORE_JSON") or os.environ.get("NATIV_STORE_JSON") or os.path.join(home, "vita", "store.json")
     if len(argv) < 2:
         sys.exit("usage: client.py catalog|install|remove|install-dlc|remove-dlc ...")
     url, token = load_config(cfg_path)

@@ -1,0 +1,33 @@
+#!/bin/sh
+# LightDM display-setup-script, root. Läuft sobald X steht, vor der Sitzung.
+# X hat beim Start das Bootbild übernommen (-background none, 80-phoenix.conf; phoenix-splash hat es in den fbdev-Puffer
+# gelegt) und steht noch hochkant. Reihenfolge, damit nichts aufblitzt: zuerst der Vorhang mit demselben Bild (er
+# zeichnet es hochkant gedreht wie der Bootloader), erst dahinter drehen und den Hintergrund färben.
+export DISPLAY="${DISPLAY:-:0}"
+if [ ! -f /tmp/phoenix-booted ]; then
+	CURTAIN=/data/vita/src/phoenix-home/build/phoenix-curtain
+	[ -x "$CURTAIN" ] || CURTAIN=/data/vita/src/nativ-home/build/nativ-curtain
+	IMG=/data/vita/home/phoenix-boot.png
+	[ -f "$IMG" ] || IMG=/data/vita/home/nativ-boot.png
+	if [ -x "$CURTAIN" ] && ! pgrep -x phoenix-curtain >/dev/null; then
+		mkdir -p /data/vita/tmp
+		rm -f /tmp/phoenix-boot.ready /tmp/phoenix-boot.stop
+		"$CURTAIN" --boot --image "$IMG" \
+			--ready-file /tmp/phoenix-boot.ready \
+			--stop-file /tmp/phoenix-boot.stop \
+			--timeout 120 >>/data/vita/tmp/phoenix-boot-curtain.log 2>&1 &
+		i=0
+		while [ "$i" -lt 50 ] && [ ! -f /tmp/phoenix-boot.ready ]; do
+			i=$((i + 1))
+			sleep 0.04
+		done
+	fi
+fi
+i=0
+while [ "$i" -lt 30 ]; do
+	xrandr --output DSI-1 --rotate right 2>/dev/null && break
+	i=$((i + 1))
+	sleep 0.1
+done
+xsetroot -solid "#070201" 2>/dev/null
+exit 0

@@ -1,5 +1,5 @@
 import QtQuick
-import Nativ
+import Phoenix
 
 // Reiter "Spiele" (Startseite wie bei der PS5): oben die Kachelreihe (Store, Spiele zuletzt gespielt zuerst,
 // Spielbibliothek). Die gewählte Kachel steht links, ihr Name daneben. Darunter großer Titel, Infozeile und Knöpfe,

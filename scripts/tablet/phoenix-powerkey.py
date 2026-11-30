@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""nativ-powerkey: die Power-Taste schaltet das Display aus und wieder an, wie bei einer Konsole (NATIV-Sitzung).
+"""phoenix-powerkey: die Power-Taste schaltet das Display aus und wieder an, wie bei einer Konsole (Phoenix-Sitzung).
 
 Liest die Taste (gpio-keys, KEY_POWER) selbst -- elogind ignoriert sie (HandlePowerKey=ignore), XFCEs Energieverwaltung
-läuft in der NATIV-Sitzung nicht. Aus: Hintergrundbeleuchtung 0 und der Touchscreen abgeschaltet (sonst tippt man im
+läuft in der Phoenix-Sitzung nicht. Aus: Hintergrundbeleuchtung 0 und der Touchscreen abgeschaltet (sonst tippt man im
 Dunkeln ins Spiel); an: die vorige Helligkeit und Touch wieder da. Braucht die Gruppen input und video.
 """
 import glob, os, struct, subprocess, sys
@@ -10,7 +10,18 @@ import glob, os, struct, subprocess, sys
 KEY_POWER = 116
 EVENT = struct.Struct("llHHi")
 TOUCH = "pointer:fts1ba90a"
-PREF = os.path.expanduser("~/.config/nativ-brightness")
+def pref_path():
+    cfg = os.path.expanduser("~/.config")
+    neu = os.path.join(cfg, "phoenix-brightness")
+    alt = os.path.join(cfg, "nativ-brightness")
+    if os.path.exists(neu):
+        return neu
+    if os.path.exists(alt):
+        return alt
+    return neu
+
+
+PREF = pref_path()
 
 
 def read_pref():
@@ -50,7 +61,7 @@ def main():
     dev = key_device()
     bl = (glob.glob("/sys/class/backlight/*/brightness") or [None])[0]
     if not dev or not bl:
-        sys.exit("nativ-powerkey: keine Power-Taste oder Hintergrundbeleuchtung")
+        sys.exit("phoenix-powerkey: keine Power-Taste oder Hintergrundbeleuchtung")
     with open(dev, "rb") as f:
         while True:
             _, _, typ, code, val = EVENT.unpack(f.read(EVENT.size))

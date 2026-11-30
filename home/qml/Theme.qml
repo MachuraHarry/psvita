@@ -2,14 +2,14 @@ pragma Singleton
 import QtQuick
 
 // Gestaltungsgrundlagen im Stil der PS5 (Raster 1920x1200): Farben, Abstände, Schrift, Bewegung.
-// Grund: tiefes Blau bis fast Schwarz. Text und Flächen neutral weiß/grau (nicht bläulich), Blau nur als Akzent
-// für Fortschritt, Schalter und Haken. Fokus immer weiß: weißer Rahmen um Kacheln und Karten, weiß gefüllte Knöpfe.
+// Phoenix System: warmes Schwarz, Rot und Orange als Licht, Gelb als weicher Akzent.
+// Text und Flächen bleiben neutral weiß/grau. Fokus immer weiß: weißer Rahmen um Kacheln und Karten, weiß gefüllte Knöpfe.
 QtObject {
     // Hintergrund (shaders/background.frag)
-    readonly property color bgTop: "#071433"        // tiefes Blau oben
-    readonly property color bgBottom: "#01030a"     // fast Schwarz unten
-    readonly property color glowDeep: "#0b3a8c"     // Lichtfläche links
-    readonly property color glowBright: "#1f6fff"   // Lichtfläche rechts
+    readonly property color bgTop: "#1a0a08"        // warmes Schwarzrot oben
+    readonly property color bgBottom: "#070201"     // fast Schwarz unten
+    readonly property color glowDeep: "#9c2418"     // Lichtfläche links, Rot
+    readonly property color glowBright: "#ff7a18"   // Lichtfläche rechts, Orange
 
     // Text
     readonly property color text: "#ffffff"
@@ -25,11 +25,12 @@ QtObject {
     readonly property color menuSolid: "#1c1e24"
     readonly property color scrim: "#a6000000"                   // Abdunkeln hinter Overlays
 
-    // Akzent (eigenes Blau): Fortschritt, Schalter, Haken, Zähler
-    readonly property color accent: "#1d6fe0"
-    readonly property color accentSoft: "#5b9bf0"
+    // Akzent (Orange, Gelb): Fortschritt, Schalter, Haken, Zähler. Gefahr bleibt davon unterscheidbar.
+    readonly property color accent: "#ff7a18"
+    readonly property color accentSoft: "#ffc857"
+    readonly property color warn: "#ffe566"
     readonly property color online: "#3fd26b"
-    readonly property color danger: "#ff6159"
+    readonly property color danger: "#ff4d6a"
 
     // Kacheln ohne Bild und Karten
     readonly property color tileTop: "#2a2e38"

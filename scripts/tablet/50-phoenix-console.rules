@@ -1,4 +1,4 @@
-// NATIV-Konsole: der angemeldete Benutzer darf WLAN schalten, suchen und verbinden.
+// Phoenix-Konsole: der angemeldete Benutzer darf WLAN schalten, suchen und verbinden.
 // Die Sitzung hat keinen Passwortdialog. Für die aktive LightDM-Sitzung erlaubt NetworkManager das
 // schon (allow_active=yes). Diese Regel hält es fest, falls eine spätere Fassung nur noch „auth“ sagt.
 polkit.addRule(function(action, subject) {

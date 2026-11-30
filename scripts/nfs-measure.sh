@@ -4,7 +4,7 @@
 #   scripts/nfs-measure.sh <name> ['EXPORT-ZEILE']   z. B.  scripts/nfs-measure.sh f16 'export RECOMP_GPU_F16_TYPES=1'
 #
 # Spielt fs/savedata0.<SAVE> zurück (Standard: nach-prolog), setzt start-native.sh = start-native.sh.base + Zeile,
-# startet über die NATIV-Sitzung (Dashboard beendet sich, Spiel startet), wartet auf die Szene und WAIT Sekunden,
+# startet über die Phoenix-Sitzung (Dashboard beendet sich, Spiel startet), wartet auf die Szene und WAIT Sekunden,
 # und sammelt GPU-Zeit (Fence-Statistik), Mali-Zähler (/tmp/mperf), Fenstertitel und einen Screenshot nach
 # $OUT/<name>.{txt,png}. start-native.sh.base ist das Startskript ohne Messzeilen (einmal anlegen).
 # Umgebung: TITLE (PCSB00183), SAVE (nach-prolog), WAIT (180), MARK (frühe Logzeile der geladenen Szene), OUT.
@@ -25,11 +25,14 @@ cd ~/$G
 chmod +x start-native.sh
 P=$(pgrep -f "^/home/user/vita/rt32/lib/ld-musl-armhf.so.1.*vita32 game.img" || true)
 [ -n "$P" ] && kill -TERM $P
-for i in $(seq 60); do pgrep -x nativ-home >/dev/null && break; usleep 500000; done
+for i in $(seq 60); do
+  if pgrep -x phoenix-home >/dev/null || pgrep -x nativ-home >/dev/null; then break; fi
+  usleep 500000
+done
 rm -rf fs/savedata0 && cp -a "fs/savedata0.$SAVE" fs/savedata0
 : > ~/vita/home/last-game.log   # (the marker must come from this run's log, not the last one's)
 usleep 3000000
-echo "$T" > ~/vita/home/.launch; pkill -TERM -x nativ-home
+echo "$T" > ~/vita/home/.launch; pkill -TERM -x phoenix-home; pkill -TERM -x nativ-home
 EOF
 echo "gestartet ($name), warte auf die Szene ..."
 for i in $(seq 120); do ssh -o BatchMode=yes "$TAB" "grep -q '$MARK' ~/vita/home/last-game.log" && break; sleep 3; done

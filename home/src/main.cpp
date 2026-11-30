@@ -1,4 +1,4 @@
-// NATIV Home: Startoberfläche fürs Tablet. Phase 1: Gerüst (Vollbild, Animationen, Touch, fps-Messung).
+// Phoenix: Startoberfläche fürs Tablet. Phase 1: Gerüst (Vollbild, Animationen, Touch, fps-Messung).
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -26,32 +26,39 @@
 #include <QImage>
 
 // Entwicklung: Tasten nachspielen und Bildschirmfotos speichern, ohne Controller und Bildschirm (auch offscreen).
-//   NATIV_KEYS="1500:Right,1800:Down,2400:Return"   (ms seit Start: Taste; Namen wie Qt::Key_<Name>)
-//   NATIV_SHOT="/pfad/a.png:2000,/pfad/b.png:3000"  (Fenster nach ms als PNG); NATIV_QUIT=<ms> beendet danach
+//   PHOENIX_KEYS="1500:Right,1800:Down,2400:Return"   (ms seit Start: Taste; Namen wie Qt::Key_<Name>)
+//   PHOENIX_SHOT="/pfad/a.png:2000,/pfad/b.png:3000"  (Fenster nach ms als PNG); PHOENIX_QUIT=<ms> beendet danach
+// Ist die neue Variable leer, gilt der alte Name NATIV_*.
+static QString envOr(const char *neu, const char *alt) {
+	const QByteArray n = qgetenv(neu);
+	if (!n.isEmpty()) return QString::fromUtf8(n);
+	return QString::fromUtf8(qgetenv(alt));
+}
 static void devAutomation(QQmlApplicationEngine &engine) {
 	QQuickWindow *win = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow *>(engine.rootObjects().first());
 	if (!win) return;
 	const QMetaEnum keys = QMetaEnum::fromType<Qt::Key>();
-	for (const QString &item : qEnvironmentVariable("NATIV_KEYS").split(',', Qt::SkipEmptyParts)) {
+	for (const QString &item : envOr("PHOENIX_KEYS", "NATIV_KEYS").split(',', Qt::SkipEmptyParts)) {
 		const QStringList p = item.split(':');
 		if (p.size() != 2) continue;
 		bool ok = false;
 		const int key = keys.keyToValue(("Key_" + p[1].trimmed()).toLatin1(), &ok);
-		if (!ok) { qWarning("NATIV_KEYS: unbekannte Taste %s", qPrintable(p[1])); continue; }
+		if (!ok) { qWarning("PHOENIX_KEYS: unbekannte Taste %s", qPrintable(p[1])); continue; }
 		QTimer::singleShot(p[0].toInt(), win, [win, key] {
 			QKeyEvent down(QEvent::KeyPress, key, Qt::NoModifier), up(QEvent::KeyRelease, key, Qt::NoModifier);
 			QCoreApplication::sendEvent(win, &down);
 			QCoreApplication::sendEvent(win, &up);
 		});
 	}
-	for (const QString &item : qEnvironmentVariable("NATIV_SHOT").split(',', Qt::SkipEmptyParts)) {
+	for (const QString &item : envOr("PHOENIX_SHOT", "NATIV_SHOT").split(',', Qt::SkipEmptyParts)) {
 		const int c = item.lastIndexOf(':');
 		if (c <= 0) continue;
 		const QString path = item.left(c);
 		QTimer::singleShot(item.mid(c + 1).toInt(), win, [win, path] { win->grabWindow().save(path); });
 	}
-	if (qEnvironmentVariableIsSet("NATIV_QUIT"))
-		QTimer::singleShot(qEnvironmentVariableIntValue("NATIV_QUIT"), qApp, &QCoreApplication::quit);
+	const QString quit = envOr("PHOENIX_QUIT", "NATIV_QUIT");
+	if (!quit.isEmpty())
+		QTimer::singleShot(quit.toInt(), qApp, &QCoreApplication::quit);
 }
 
 int main(int argc, char *argv[]) {
@@ -63,7 +70,7 @@ int main(int argc, char *argv[]) {
 	QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
 
 	QGuiApplication app(argc, argv);
-	app.setApplicationName("NATIV Home");
+	app.setApplicationName("Phoenix");
 	// Noto Sans aus dem Programm (Light, Regular, Medium, Bold): sonst fiele das Tablet auf DejaVu Sans zurück
 	for (const char *w : { "Light", "Regular", "Medium", "Bold" })
 		QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/NotoSans-%1.ttf").arg(QLatin1String(w)));
@@ -77,19 +84,21 @@ int main(int argc, char *argv[]) {
 	WifiControl wifi;
 	BluetoothControl bluetooth;
 	ConsoleInfo consoleInfo;
-	// Spiele: ~/vita/games (NATIV_GAMES für Tests)
-	const QString games_root = qEnvironmentVariableIsSet("NATIV_GAMES") ? qEnvironmentVariable("NATIV_GAMES") : QDir::homePath() + "/vita/games";
+	// Spiele: ~/vita/games (PHOENIX_GAMES für Tests, sonst NATIV_GAMES)
+	const QString gamesEnv = envOr("PHOENIX_GAMES", "NATIV_GAMES");
+	const QString games_root = gamesEnv.isEmpty() ? QDir::homePath() + "/vita/games" : gamesEnv;
 	GameLibrary library(games_root);
 	LibraryProxy homeGames(&library, "recent");    // Startseite: zuletzt gespielt vorne
 	HomeRowModel homeRow(&homeGames);                // Kachelreihe: Store-Kachel, Spiele, Bibliothek-Kachel
 	LibraryProxy libraryView(&library, "recent");  // Bibliotheksraster: Sortierung und Suche wählbar
 	SaveManager saves(games_root);
-	NotificationStore notifications;   // Verlauf des Dienstes nativ-notify
+	NotificationStore notifications;   // Verlauf des Dienstes phoenix-notify
 	StoreClient store(games_root);
 	QObject::connect(&store, &StoreClient::libraryChanged, &library, &GameLibrary::rescan);
 	QTimer::singleShot(400, &store, &StoreClient::refresh);
-	// Medien: NATIV_MEDIA, sonst ~/vita/media (musik, videos, bilder)
-	MediaLibrary media(qEnvironmentVariableIsSet("NATIV_MEDIA") ? qEnvironmentVariable("NATIV_MEDIA") : QDir::homePath() + "/vita/media");
+	// Medien: PHOENIX_MEDIA, sonst NATIV_MEDIA, sonst ~/vita/media (musik, videos, bilder)
+	const QString mediaEnv = envOr("PHOENIX_MEDIA", "NATIV_MEDIA");
+	MediaLibrary media(mediaEnv.isEmpty() ? QDir::homePath() + "/vita/media" : mediaEnv);
 	QQmlApplicationEngine engine;
 	engine.rootContext()->setContextProperty("systemStatus", &status);
 	engine.rootContext()->setContextProperty("display", &display);
@@ -105,13 +114,14 @@ int main(int argc, char *argv[]) {
 	engine.rootContext()->setContextProperty("media", &media);
 	engine.rootContext()->setContextProperty("notifications", &notifications);
 	engine.rootContext()->setContextProperty("store", &store);
-	// Hintergrundmusik des Menüs: NATIV_MUSIC, sonst ~/vita/home/menu-music.mp3 (liegt nur auf dem Tablet, nicht im Repo)
-	const QString music = qEnvironmentVariableIsSet("NATIV_MUSIC") ? qEnvironmentVariable("NATIV_MUSIC") : QDir::homePath() + "/vita/home/menu-music.mp3";
+	// Hintergrundmusik des Menüs: PHOENIX_MUSIC, sonst NATIV_MUSIC, sonst ~/vita/home/menu-music.mp3 (liegt nur auf dem Tablet, nicht im Repo)
+	const QString musicEnv = envOr("PHOENIX_MUSIC", "NATIV_MUSIC");
+	const QString music = musicEnv.isEmpty() ? QDir::homePath() + "/vita/home/menu-music.mp3" : musicEnv;
 	engine.rootContext()->setContextProperty("menuMusic", QFile::exists(music) ? QUrl::fromLocalFile(music) : QUrl());
-	// NATIV_PROBE="noglow,noshadow,nobg,notiles": Elemente zum Messen ausblenden (Entwicklung)
-	engine.rootContext()->setContextProperty("probe", QString::fromUtf8(qgetenv("NATIV_PROBE")));
+	// PHOENIX_PROBE="noglow,noshadow,nobg,notiles": Elemente zum Messen ausblenden (Entwicklung)
+	engine.rootContext()->setContextProperty("probe", envOr("PHOENIX_PROBE", "NATIV_PROBE"));
 	QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
-	engine.loadFromModule("Nativ", "Main");
+	engine.loadFromModule("Phoenix", "Main");
 	GamepadInput gamepads;   // Controller (auch das Handy-Gamepad) als Pfeile/Enter/Escape
 	devAutomation(engine);
 	return app.exec();

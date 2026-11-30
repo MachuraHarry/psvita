@@ -1,5 +1,5 @@
 import QtQuick
-import Nativ
+import Phoenix
 
 // Fokusrahmen wie bei der PS5: ruhiger weißer Rand mit etwas Abstand um das Elternelement, außen ein weicher heller
 // Schein. Blendet zügig ein und aus und zieht sich dabei von außen an das Element heran.

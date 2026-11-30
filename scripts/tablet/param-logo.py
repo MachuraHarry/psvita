@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bilder des Samsung-Bootloaders (S-Boot) durch das NATIV-Bootbild ersetzen.
+"""Bilder des Samsung-Bootloaders (S-Boot) durch das Phoenix-Bootbild ersetzen.
 
 Die param-Partition des SM-T510 (mmcblk0p12, 8 MiB) ist ein Tar mit den JPEGs, die S-Boot zeigt: logo.jpg beim
 Einschalten, svb_orange.jpg als Hinweis "bootloader is unlocked", lpm.jpg beim Laden im ausgeschalteten Zustand,
@@ -7,11 +7,11 @@ dazu Download-Modus, Fehlerbilder und adv-env.img. Dieses Skript baut aus einer 
 die drei Bilder ersetzt sind -- Reihenfolge, Namen, Rechte, Besitzer und Zeitstempel aller Einträge bleiben, alles
 andere wird Byte für Byte übernommen.
 
-  scripts/tablet/param-logo.py                  baut out/param/param-nativ.img (+ Vorschau-JPEGs)
+  scripts/tablet/param-logo.py                  baut out/param/param-phoenix.img (+ Vorschau-JPEGs)
   scripts/tablet/param-logo.py --check <img>    prüft ein Abbild (Liste der Einträge, Bildgrößen)
-  Optionen: --backup <param.img> (library/backup/2026-11-30-vor-konsole/param.img), --image <png> (home/assets/nativ-boot.png)
+  Optionen: --backup <param.img> (library/backup/2026-11-30-vor-konsole/param.img), --image <png> (home/assets/phoenix-boot.png)
 
-Schreiben (root auf dem Tablet, nach Sicherung):  dd if=param-nativ.img of=/dev/disk/by-partlabel/param bs=1M conv=fsync
+Schreiben (root auf dem Tablet, nach Sicherung):  dd if=param-phoenix.img of=/dev/disk/by-partlabel/param bs=1M conv=fsync
 Rückweg: die Sicherung genauso zurückschreiben. Der Download-Modus funktioniert auch mit kaputter param (nur ohne Bild).
 """
 import argparse, io, subprocess, sys, tarfile
@@ -23,7 +23,7 @@ REPLACE = ("logo.jpg", "svb_orange.jpg", "lpm.jpg")   # booting_warning.jpg ist 
 
 
 def jpeg_from(png: Path) -> bytes:
-    """1200x1920 hochkant wie das Panel: das Querformat-Bild um 90° im Uhrzeigersinn gedreht (wie nativ-boot.fb, das
+    """1200x1920 hochkant wie das Panel: das Querformat-Bild um 90° im Uhrzeigersinn gedreht (wie phoenix-boot.fb, das
     X mit "xrandr right" zeigt). Baseline, 4:4:4, hohe Qualität: das Bild soll pixelgleich in das Rohbild übergehen"""
     out = subprocess.run(["magick", str(png), "-rotate", "90", "-strip", "-interlace", "none",
                           "-sampling-factor", "1x1", "-quality", "97", "-colorspace", "sRGB", "jpg:-"],
@@ -48,7 +48,7 @@ def check(img: bytes):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--backup", default=str(P / "library/backup/2026-11-30-vor-konsole/param.img"))
-    ap.add_argument("--image", default=str(P / "home/assets/nativ-boot.png"))
+    ap.add_argument("--image", default=str(P / "home/assets/phoenix-boot.png"))
     ap.add_argument("--out", default=str(P / "out/param"))
     ap.add_argument("--check", metavar="IMG")
     a = ap.parse_args()
@@ -66,7 +66,7 @@ def main():
             sys.exit(f"{n} fehlt in der Sicherung")
     jpg = jpeg_from(Path(a.image))
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
-    (out / "nativ-logo.jpg").write_bytes(jpg)
+    (out / "phoenix-logo.jpg").write_bytes(jpg)
 
     buf = io.BytesIO()
     dst = tarfile.open(fileobj=buf, mode="w:", format=tarfile.GNU_FORMAT)
@@ -98,8 +98,8 @@ def main():
         assert (m0.mode, m0.uid, m0.gid, m0.mtime) == (m1.mode, m1.uid, m1.gid, m1.mtime), m0.name
         if m0.name not in REPLACE:
             assert src.extractfile(m0).read() == back.extractfile(m1).read(), m0.name
-    (out / "param-nativ.img").write_bytes(img)
-    print(f"out/param/param-nativ.img: {len(img)} Bytes, NATIV-JPEG {len(jpg)} Bytes")
+    (out / "param-phoenix.img").write_bytes(img)
+    print(f"out/param/param-phoenix.img: {len(img)} Bytes, Phoenix-JPEG {len(jpg)} Bytes")
 
 
 if __name__ == "__main__":

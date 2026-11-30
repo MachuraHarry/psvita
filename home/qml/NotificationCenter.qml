@@ -1,8 +1,8 @@
 import QtQuick
-import Nativ
+import Phoenix
 
-// Benachrichtigungszentrale (Glocke in der oberen Leiste): Panel von rechts mit dem Verlauf des Dienstes nativ-notify,
-// neueste oben, ungelesene mit blauem Punkt. Öffnen markiert alles als gelesen. Controller: ↑/↓ wählt, □ entfernt die
+// Benachrichtigungszentrale (Glocke in der oberen Leiste): Panel von rechts mit dem Verlauf des Dienstes phoenix-notify,
+// neueste oben, ungelesene mit orangem Punkt. Öffnen markiert alles als gelesen. Controller: ↑/↓ wählt, □ entfernt die
 // gewählte, △ leert alles (Rückfrage), ○ schließt. Touch: Wischen nach rechts entfernt, Knopf "Alle löschen".
 Item {
     id: nc
@@ -123,7 +123,7 @@ Item {
                     Column {
                         anchors { left: ic.right; right: dot.left; leftMargin: 20; rightMargin: 12; verticalCenter: parent.verticalCenter }
                         spacing: 3
-                        Text { width: parent.width; elide: Text.ElideRight; text: (row.modelData.app || "NATIV") + "  ·  " + row.modelData.when; color: Theme.textMuted; font { family: Theme.font; pixelSize: 18 } }
+                        Text { width: parent.width; elide: Text.ElideRight; text: (row.modelData.app || "Phoenix") + "  ·  " + row.modelData.when; color: Theme.textMuted; font { family: Theme.font; pixelSize: 18 } }
                         Text { width: parent.width; elide: Text.ElideRight; text: row.modelData.title; color: Theme.text; font { family: Theme.font; pixelSize: 25; weight: Font.Medium } }
                         Text { width: parent.width; elide: Text.ElideRight; maximumLineCount: 1; text: row.modelData.body; color: Qt.rgba(1, 1, 1, 0.8); font { family: Theme.font; pixelSize: 21 } }
                     }

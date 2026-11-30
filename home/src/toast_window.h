@@ -1,12 +1,12 @@
 #pragma once
-// Toast-Fenster des Benachrichtigungsdienstes (nativ-notify): eine Karte oben rechts im Stil der PS5 (dunkel, abgerundet,
+// Toast-Fenster des Benachrichtigungsdienstes (phoenix-notify): eine Karte oben rechts im Stil der PS5 (dunkel, abgerundet,
 // Symbol links, App-Name, Titel, Text), die von rechts hereingleitet, ein paar Sekunden steht und wieder hinausgleitet.
 // Es liegt über allem (auch über Spielen im Vollbild), nimmt nie den Fokus und lässt Berührungen durch.
 // Ohne Compositor gibt es keine Transparenz: die Karte ist deckend, die runden Ecken kommen über eine Maske (XShape).
 //
 // Drehung: Im Dashboard ist X quer gedreht, die Karte steht normal. Während eines Spiels bleibt X im Hochformat und das
 // Spiel dreht sein Bild selbst (home/session.sh, RECOMP_WINDOW_ROTATE); session.sh schreibt die Drehung dann nach
-// /tmp/nativ-game-rotate ("left"/"right"), und die Karte wird passend gedreht an die Ecke gesetzt, die für den
+// /tmp/phoenix-game-rotate ("left"/"right"), und die Karte wird passend gedreht an die Ecke gesetzt, die für den
 // Spieler oben rechts ist.
 #include <QImage>
 #include <QVariantAnimation>

@@ -48,7 +48,7 @@ public:
 	Q_PROPERTY(QVariantMap lastRun READ lastRun NOTIFY lastRunChanged)
 	QVariantMap lastRun() const { return m_lastRun; }
 	Q_INVOKABLE void dismissLastRun();
-	// Vorhang für den Übergang (nativ-curtain): öffnen mit Icon und Titel, ob er schon steht, wegnehmen
+	// Vorhang für den Übergang (phoenix-curtain): öffnen mit Icon und Titel, ob er schon steht, wegnehmen
 	Q_INVOKABLE void startCurtain(const QUrl &icon, const QString &title);
 	Q_INVOKABLE bool curtainReady() const;
 	Q_INVOKABLE void dismissCurtain();

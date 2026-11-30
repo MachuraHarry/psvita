@@ -2,7 +2,7 @@
 # auto-rotate.sh: dreht Display (DSI-1) und Touchscreen (fts1ba90a) nach dem Lagesensor (lis2ds12) des SM-T510.
 # Läuft als Dienst der X-Sitzung (Autostart: ~/.config/autostart/auto-rotate.desktop), nur eine Instanz.
 #
-#   ~/.config/nativ-rotation   (eine Zeile; ohne Datei: landscape)
+#   ~/.config/phoenix-rotation   (eine Zeile; ohne Datei: landscape; alte Datei nativ-rotation wird gelesen)
 #     landscape   automatisch, nur die beiden Querformat-Lagen (Dashboard und Spiele brauchen Querformat)
 #     auto        automatisch, alle vier Lagen
 #     left | right | normal | inverted   fest
@@ -15,7 +15,9 @@
 export DISPLAY=${DISPLAY:-:0}
 OUT=DSI-1
 TOUCH="pointer:fts1ba90a"
-CONF=$HOME/.config/nativ-rotation
+if [ -r "$HOME/.config/phoenix-rotation" ]; then CONF=$HOME/.config/phoenix-rotation
+elif [ -r "$HOME/.config/nativ-rotation" ]; then CONF=$HOME/.config/nativ-rotation
+else CONF=$HOME/.config/phoenix-rotation; fi
 LOCK=/tmp/auto-rotate-$(id -u).pid   # (fester Ort: per SSH und per Autostart gestartet dieselbe Sperre)
 
 acc=

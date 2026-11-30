@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve a NATIV store on the local network only.
+"""Serve a Phoenix store on the local network only.
 
 Binds one LAN address. Refuses every connection whose peer is not a private
 address, so a port forward from the internet still gets nothing. No account,
@@ -16,7 +16,7 @@ from hmac import compare_digest
 from urllib.parse import unquote
 
 PORT = 8765
-SERVICE = "_nativstore._tcp.local"
+SERVICE = "_phoenixstore._tcp.local"
 
 
 def is_private(ip):
@@ -291,7 +291,7 @@ def serve(root, bind, token, trust_loopback=False, port=PORT):
 
 
 def advertise(ip):
-    """Answer mDNS PTR queries for _nativstore._tcp so the tablet can find a new address."""
+    """Answer mDNS PTR queries for _phoenixstore._tcp so the tablet can find a new address."""
     try:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -302,9 +302,9 @@ def advertise(ip):
         sys.stderr.write("mDNS off: %s\n" % e)
         return
 
-    name = b"\x0cNATIV Store"
-    svc = b"\x0c_nativstore\x04_tcp\x05local\x00"
-    host = b"\x0bnativ-store\x05local\x00"
+    name = b"\x0dPhoenix Store"
+    svc = b"\x0d_phoenixstore\x04_tcp\x05local\x00"
+    host = b"\x0dphoenix-store\x05local\x00"
 
     def label(s):
         return name + svc if False else s
@@ -334,7 +334,7 @@ def advertise(ip):
         if len(data) < 12:
             continue
         # any query mentioning the service name gets the same answer
-        if svc[:12] in data or b"_nativstore" in data:
+        if b"_phoenixstore" in data:
             try:
                 sock.sendto(blob, addr)
             except OSError:
@@ -352,7 +352,7 @@ def self_test():
     import tempfile
     import urllib.error
     import urllib.request
-    root = tempfile.mkdtemp(prefix="nativ-store-")
+    root = tempfile.mkdtemp(prefix="phoenix-store-")
     token = ensure_token(root)
     os.makedirs(os.path.join(root, "packages", "TEST00001", "base", "files"), exist_ok=True)
     open(os.path.join(root, "packages", "TEST00001", "base", "files", "hello.txt"), "w").write("ok\n")
@@ -406,7 +406,7 @@ def main(argv):
     if "--self-test" in argv:
         self_test()
         return
-    root = os.environ.get("NATIV_STORE") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "library")
+    root = os.environ.get("PHOENIX_STORE") or os.environ.get("NATIV_STORE") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "library")
     bind = lan_ipv4()
     trust = False
     args = argv[1:]

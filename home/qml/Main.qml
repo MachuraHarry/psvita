@@ -3,9 +3,9 @@ import QtQuick.Effects
 import QtQuick.Window
 import QtMultimedia
 import QtQuick.Particles
-import Nativ
+import Phoenix
 
-// NATIV Home: Startbildschirm im Stil der PS5 mit zwei Reitern (Spiele, Medien), oberer Leiste, zwei Vollbild-Apps
+// Phoenix: Startbildschirm im Stil der PS5 mit zwei Reitern (Spiele, Medien), oberer Leiste, zwei Vollbild-Apps
 // (Store: erste Kachel der Spielreihe, Spielbibliothek: letzte Kachel) und Overlays (Spiel-Optionen, Spielstände,
 // Kontrollzentrum, Suche, Rückfragen). Bedienung mit Controller und Touch: Alle Tasten (auch vom Gamepad,
 // gamepad_input.cpp) laufen durch route(): zuerst das oberste offene Overlay, dann die offene App, dann die obere
@@ -19,7 +19,7 @@ Window {
     visibility: Window.FullScreen
     width: 1920; height: 1200
     color: Theme.bgBottom
-    title: "NATIV Home"
+    title: "Phoenix"
 
     // fps über die tatsächlich ausgegebenen Bilder
     property int frames: 0
@@ -27,6 +27,7 @@ Window {
     property int bootWaitFrames: 0
     onFrameSwapped: {
         frames++
+        if (perfPanel.visible) noteSwap()
         if (firstFrame) return
         bootWaitFrames++
         // Boot-Bild muss im ersten ausgegebenen Frame schon drin sein, sonst blitzt das Dashboard auf
@@ -35,7 +36,12 @@ Window {
         if (bootHandoff) { games.dismissBootCurtain(); bootReveal.restart() }
         else games.dismissCurtain()   // (Vorhang der Sitzung weg: Spielrückkehr)
     }
-    Timer { interval: 1000; running: true; repeat: true; onTriggered: { win.fps = win.frames; win.frames = 0 } }
+    Timer { interval: 1000; running: true; repeat: true; onTriggered: { win.fps = win.frames; win.frames = 0; win.frameMaxShown = win.frameMax; win.frameMax = 0 } }
+    // längstes Bild der letzten Sekunde (Leistungsanzeige im Entwicklermodus)
+    property real lastSwap: 0
+    property int frameMax: 0
+    property int frameMaxShown: 0
+    function noteSwap() { const t = Date.now(); if (lastSwap > 0) frameMax = Math.max(frameMax, t - lastSwap); lastSwap = t }
 
     property int tab: 0                  // 0 Spiele, 1 Medien
     property string app: ""              // offene Vollbild-App: "", "store", "library"
@@ -64,7 +70,7 @@ Window {
     function openStore(id) { openApp("store"); if (id) storePage.showProduct(id) }
     function openSearch() { openApp("library"); search.showFor(libraryView) }
     function askQuit() {
-        confirm.ask("Dashboard beenden?", "Die NATIV-Sitzung startet es danach neu. Zum Desktop geht es über das Kontrollzentrum (Strom).",
+        confirm.ask("Dashboard beenden?", "Die Phoenix-Sitzung startet es danach neu. Zum Desktop geht es über das Kontrollzentrum (Strom).",
                     "Beenden", "Abbrechen", function() { Qt.quit() })
     }
     function addInfo() {
@@ -122,7 +128,7 @@ Window {
         }
         if (pages[tab].key(k)) return true
         if (k === Qt.Key_Up) { barFocus = true; barIdx = tab; return true }
-        if (k === Qt.Key_Escape || k === Qt.Key_Back) { if (tab !== 0) setTab(0); else askQuit(); return true }
+        if (k === Qt.Key_Escape || k === Qt.Key_Back) { if (tab !== 0) setTab(0); else if (consoleInfo.devMode) askQuit(); return true }   // (Konsole: ○ beendet nichts)
         return false
     }
 
@@ -419,7 +425,7 @@ Window {
         id: curtain
         anchors.fill: parent
         z: 200
-        color: "#01040f"
+        color: "#070201"
         opacity: 0
         visible: opacity > 0
     }
@@ -457,7 +463,7 @@ Window {
             }
         }
         PauseAnimation { duration: 450 }
-        // ganz schwarz, Icon und Titel bleiben: genau das Bild, das der Vorhang (nativ-curtain) zeigt
+        // ganz schwarz, Icon und Titel bleiben: genau das Bild, das der Vorhang (phoenix-curtain) zeigt
         NumberAnimation { target: curtain; property: "opacity"; to: 1; duration: 300 }
         ScriptAction { script: { games.startCurtain(launchIcon.source, launchTitle.text); curtainWait.waited = 0; curtainWait.start() } }
     }
@@ -474,8 +480,32 @@ Window {
             else { games.dismissCurtain(); win.launching = false; curtain.opacity = 0; hero.scale = 1; launchTitle.opacity = 0 }
         }
     }
-    // zurück vom Spiel: der Vorhang der Sitzung geht weg, sobald das erste eigene Bild gezeichnet ist
+    // zurück vom Spiel: der Vorhang der Sitzung geht weg, sobald das erste eigene Bild gezeichnet ist; danach blendet sich
+    // das Dashboard aus dem Hintergrund des Vorhangs (#070201) ein, statt hart zu erscheinen
     property bool firstFrame: false
+    readonly property bool returnFromGame: !bootHandoff && games.curtainReady()
+    Rectangle {
+        id: returnCover
+        z: 7990
+        anchors.fill: parent
+        color: "#070201"
+        opacity: win.returnFromGame ? 1 : 0
+        visible: opacity > 0
+        MouseArea { anchors.fill: parent; enabled: returnCover.opacity > 0.5 }
+    }
+    Timer {   // (nach dem ersten Bild: warten, bis der Vorhang weg ist -- er löscht dann seine Bereit-Datei)
+        id: returnReveal
+        interval: 40; repeat: true
+        property int waited: 0
+        running: win.firstFrame && returnCover.opacity >= 1
+        onTriggered: {
+            waited += interval
+            if (games.curtainReady() && waited < 1500) return
+            stop()
+            returnFade.start()
+        }
+    }
+    NumberAnimation { id: returnFade; target: returnCover; property: "opacity"; to: 0; duration: Theme.normal + 100; easing.type: Easing.OutCubic }
     // Kaltstart: dasselbe Standbild wie der Vorhang, ausgeblendet erst nach dessen Weggang
     property bool bootHandoff: games.bootFadePending()
 
@@ -523,9 +553,23 @@ Window {
             id: crashCol
             anchors { left: parent.left; right: parent.right; top: parent.top; margins: 40 }
             spacing: 18
+            // wie bei einer Konsole: ein Satz, ein Fehlercode (PX-S<signal> abgestürzt, PX-E<exit> mit Fehler beendet);
+            // das Protokoll des Laufs nur im Entwicklermodus
+            readonly property int rc: games.lastRun.code !== undefined ? games.lastRun.code : 0
+            readonly property string errCode: "PX-" + (rc > 128 ? "S" + (rc - 128) : "E" + rc)
             Text { text: "Das Spiel wurde unerwartet beendet"; color: Theme.text; font { family: Theme.font; pixelSize: 40; weight: Font.Medium } }
-            Text { text: (games.lastRun.gameId || "") + "  ·  Exit-Code " + (games.lastRun.code !== undefined ? games.lastRun.code : ""); color: Theme.textMuted; font { family: Theme.font; pixelSize: 26 } }
             Text {
+                text: ((games.byId(games.lastRun.gameId || "").title) || games.lastRun.gameId || "") + "  ·  Fehlercode " + crashCol.errCode
+                color: Theme.textMuted; font { family: Theme.font; pixelSize: 26 }
+            }
+            Text {
+                width: parent.width; wrapMode: Text.WordWrap
+                text: crashCol.rc === 127 ? "Das Spiel ist nicht vollständig installiert. Lade es im Store noch einmal herunter."
+                                          : "Starte es einfach noch einmal. Tritt der Fehler wieder auf, hilft ein Neustart der Konsole."
+                color: Theme.text; font { family: Theme.font; pixelSize: 26 }
+            }
+            Text {
+                visible: consoleInfo.devMode
                 width: parent.width; wrapMode: Text.WrapAnywhere
                 text: games.lastRun.log || ""
                 color: Theme.textMuted; font { family: "monospace"; pixelSize: 18 }
@@ -587,9 +631,35 @@ Window {
         }
     }
 
+    // ---- Leistungsanzeige (Entwicklermodus, Einstellungen > System): Bildrate des Dashboards, CPU, GPU, Takte,
+    // Speicher, Akku -- dieselben Werte zeigt die Runtime im Spiel (RECOMP_OSD, home/session.sh) ----
+    Rectangle {
+        id: perfPanel
+        z: 9800
+        visible: consoleInfo.devMode && consoleInfo.perfOverlay
+        x: parent.width - width - 16; y: parent.height - height - 16   // (unten rechts: oben liegen Reiter, Titel und Uhr)
+        width: perfCol.implicitWidth + 32; height: perfCol.implicitHeight + 24
+        radius: 12
+        color: "#b3000000"
+        Column {
+            id: perfCol
+            x: 16; y: 12
+            spacing: 4
+            Text {
+                text: "Dashboard   " + win.fps + " fps   längstes Bild " + win.frameMaxShown + " ms"
+                color: "white"; font { family: Theme.font; pixelSize: 20; weight: Font.Medium }
+            }
+            Text {
+                text: consoleInfo.perfText
+                color: Qt.rgba(1, 1, 1, 0.85); lineHeight: 1.15
+                font { family: Theme.font; pixelSize: 20 }
+            }
+        }
+    }
+
     // ---- Ausschalten/Neustart wie bei einer Konsole: erst das Abschlussbild, dann schalten. Neustart: das Bootbild
     // (dasselbe wie danach das Logo des Bootloaders), Ausschalten: "Wird ausgeschaltet …" auf Schwarz. Was nach dem
-    // Ende von X zu sehen ist, legt nativ-power in den fbdev-Puffer (scripts/tablet/nativ-power) ----
+    // Ende von X zu sehen ist, legt phoenix-power in den fbdev-Puffer (scripts/tablet/phoenix-power) ----
     property string powering: ""
     function powerAction(action) {
         if (powering) return
@@ -636,7 +706,7 @@ Window {
         id: startCover
         anchors.fill: parent
         z: 300
-        color: "#01040f"
+        color: "#070201"
         visible: opacity > 0
         SequentialAnimation on opacity {
             running: true

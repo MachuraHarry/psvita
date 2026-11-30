@@ -1,6 +1,6 @@
 import QtQuick
 import QtMultimedia
-import Nativ
+import Phoenix
 
 // Reiter "Medien": Musik, Videos und Bilder aus ~/vita/media/{musik,videos,bilder}. Drei Reihen (Controller: ↑/↓ wählt
 // die Reihe, ←/→ das Element, ✕ öffnet). Musik spielt mit einer Leiste unten weiter, auch beim Blättern (□ Pause);
@@ -182,7 +182,7 @@ Item {
         visible: page.track >= 0 && music.playbackState !== MediaPlayer.StoppedState
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: Theme.rowIndent; rightMargin: Theme.margin; bottomMargin: 40 }
         height: 96; radius: 20
-        color: "#cc0c1a3a"; border.width: 1; border.color: Theme.tileBorder
+        color: "#cc1a0c08"; border.width: 1; border.color: Theme.tileBorder
         Text {
             id: ptxt
             anchors { left: parent.left; leftMargin: 28; top: parent.top; topMargin: 16; right: ctl.left; rightMargin: 20 }

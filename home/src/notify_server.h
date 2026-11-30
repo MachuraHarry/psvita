@@ -1,9 +1,9 @@
 #pragma once
-// Benachrichtigungsdienst der NATIV-Sitzung (nativ-notify): Server für org.freedesktop.Notifications auf dem Sitzungsbus
+// Benachrichtigungsdienst der Phoenix-Sitzung (phoenix-notify): Server für org.freedesktop.Notifications auf dem Sitzungsbus
 // (notify-send, KDE Connect mit den Benachrichtigungen des Handys, jede Linux-App) und eigene Meldungen (Controller
 // verbunden/getrennt, Akku, Laden). Jede Meldung erscheint als Toast (ToastWindow, nacheinander) und kommt in den Verlauf
 // ~/vita/home/notifications.json (neueste zuerst, höchstens 60), den das Dashboard als Benachrichtigungszentrale zeigt.
-// Das Dashboard ändert den Verlauf über org.nativ.Notifications (MarkAllRead, Remove, Clear): der Dienst ist der einzige
+// Das Dashboard ändert den Verlauf über org.phoenix.Notifications (MarkAllRead, Remove, Clear): der Dienst ist der einzige
 // Schreiber der Datei. Mitgeschickte Bilder (image-data, z. B. App-Symbole vom Handy) landen als PNG in
 // ~/vita/home/notify-icons/.
 #include <QDBusAbstractAdaptor>
@@ -69,12 +69,12 @@ private:
 	NotifyServer *m_s;
 };
 
-// org.nativ.Notifications: Verwaltung des Verlaufs fürs Dashboard
-class NativNotifyAdaptor : public QDBusAbstractAdaptor {
+// org.phoenix.Notifications: Verwaltung des Verlaufs fürs Dashboard
+class PhoenixNotifyAdaptor : public QDBusAbstractAdaptor {
 	Q_OBJECT
-	Q_CLASSINFO("D-Bus Interface", "org.nativ.Notifications")
+	Q_CLASSINFO("D-Bus Interface", "org.phoenix.Notifications")
 public:
-	explicit NativNotifyAdaptor(NotifyServer *s) : QDBusAbstractAdaptor(s), m_s(s) {}
+	explicit PhoenixNotifyAdaptor(NotifyServer *s) : QDBusAbstractAdaptor(s), m_s(s) {}
 public slots:
 	void MarkAllRead() { m_s->markAllRead(); }
 	void Remove(uint id) { m_s->remove(id); }

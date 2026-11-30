@@ -56,7 +56,7 @@ void NotificationStore::reload() {
 
 void NotificationStore::call(const QString &method, const QVariantList &args) {
 	QDBusMessage m = QDBusMessage::createMethodCall("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
-	                                                "org.nativ.Notifications", method);
+	                                                "org.phoenix.Notifications", method);
 	m.setArguments(args);
 	QDBusConnection::sessionBus().send(m);   // (ohne auf die Antwort zu warten)
 }

@@ -1,5 +1,5 @@
 import QtQuick
-import Nativ
+import Phoenix
 
 // Spielstände eines Spiels (aus dem Optionsmenü oder der Karte "Spielstände"): oben "Jetzt sichern", darunter der
 // aktuelle Stand (nur Info) und die Sicherungen/älteren Kopien, neueste zuerst. Controller: ↑/↓ wählt, ✕ spielt die
@@ -49,7 +49,7 @@ Item {
     opacity: open ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: Theme.normal } }
 
-    Rectangle { anchors.fill: parent; color: "#f701040f"; MouseArea { anchors.fill: parent } }
+    Rectangle { anchors.fill: parent; color: "#f7070201"; MouseArea { anchors.fill: parent } }
 
     Item {
         anchors { fill: parent; margins: 60; leftMargin: Theme.rowIndent; rightMargin: Theme.rowIndent }
