@@ -1,7 +1,7 @@
 import QtQuick
 import Nativ
 
-// Zeile in Menüs und Panels (Optionen, Schnellmenü, Spielstände): Text, optional eine zweite Zeile, Fokus-Hervorhebung
+// Zeile in Menüs und Panels (Optionen, Kontrollzentrum, Spielstände): Text, optional eine zweite Zeile, Fokus-Hervorhebung
 // ("lit", vom Controller) und Tippen. "enabled: false" graut aus und ignoriert Tippen.
 Rectangle {
     id: btn

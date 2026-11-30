@@ -57,26 +57,26 @@ QImage ToastWindow::render(const QString &app, const QString &title, const QStri
 		p.restore();
 	} else {
 		QLinearGradient g(ir.topLeft(), ir.bottomRight());
-		g.setColorAt(0, QColor("#6fa8ff")); g.setColorAt(1, QColor("#1f6fff"));
+		g.setColorAt(0, QColor("#5b9bf0")); g.setColorAt(1, QColor("#1d4fb8"));
 		p.fillPath(ip, g);
 		p.setPen(Qt::white);
-		QFont f("Noto Sans"); f.setPixelSize(40); f.setWeight(QFont::DemiBold); p.setFont(f);
+		QFont f("Noto Sans"); f.setPixelSize(40); f.setWeight(QFont::Medium); p.setFont(f);
 		p.drawText(ir, Qt::AlignCenter, (app.isEmpty() ? title : app).left(1).toUpper());
 	}
 
 	const int tx = 128, tw = CW - tx - 26;
 	QFont small("Noto Sans"); small.setPixelSize(19);
-	QFont bold("Noto Sans"); bold.setPixelSize(26); bold.setWeight(QFont::DemiBold);
+	QFont bold("Noto Sans"); bold.setPixelSize(26); bold.setWeight(QFont::Medium);
 	QFont text("Noto Sans"); text.setPixelSize(22);
 	// oben: App-Name · jetzt
-	p.setFont(small); p.setPen(QColor("#8e96aa"));
+	p.setFont(small); p.setPen(QColor(255, 255, 255, 150));
 	p.drawText(QRect(tx, 18, tw, 24), Qt::AlignLeft | Qt::AlignVCenter,
 	           QFontMetrics(small).elidedText((app.isEmpty() ? QStringLiteral("NATIV") : app) + QStringLiteral("  ·  jetzt"), Qt::ElideRight, tw));
 	// Titel
-	p.setFont(bold); p.setPen(QColor("#f2f6ff"));
+	p.setFont(bold); p.setPen(QColor("#ffffff"));
 	p.drawText(QRect(tx, 44, tw, 34), Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(bold).elidedText(title, Qt::ElideRight, tw));
 	// Text: bis zu zwei Zeilen
-	p.setFont(text); p.setPen(QColor("#c3c9d8"));
+	p.setFont(text); p.setPen(QColor(255, 255, 255, 205));
 	QString b = body.simplified();
 	const QFontMetrics fm(text);
 	QString line1 = b, line2;

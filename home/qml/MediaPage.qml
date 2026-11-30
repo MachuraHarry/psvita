@@ -164,7 +164,7 @@ Item {
                                     text: mcard.modelData.title
                                     elide: Text.ElideRight
                                     color: Theme.text
-                                    font { family: Theme.font; pixelSize: 22; weight: page.track === mcard.index && rowCol.r === 0 ? Font.DemiBold : Font.Normal }
+                                    font { family: Theme.font; pixelSize: 22; weight: page.track === mcard.index && rowCol.r === 0 ? Font.Medium : Font.Normal }
                                 }
                             }
                             FocusFrame { shown: mcard.sel && page.active && page.row === rowCol.r && page.viewer === "" }
@@ -193,7 +193,7 @@ Item {
         }
         Rectangle {
             anchors { left: ptxt.left; right: ptxt.right; bottom: parent.bottom; bottomMargin: 22 }
-            height: 6; radius: 3; color: "#16325f"
+            height: 6; radius: 3; color: Qt.rgba(1, 1, 1, 0.16)
             Rectangle { width: music.duration > 0 ? parent.width * music.position / music.duration : 0; height: parent.height; radius: 3; color: Theme.accent }
             TapHandler { onTapped: (ev) => { if (music.duration > 0) music.setPosition(music.duration * ev.position.x / parent.width) } }
         }

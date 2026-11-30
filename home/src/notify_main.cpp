@@ -3,12 +3,16 @@
 #include "notify_server.h"
 #include <QApplication>
 #include <QDBusConnection>
+#include <QFontDatabase>
 #include <cstdio>
 
 int main(int argc, char *argv[]) {
 	QApplication app(argc, argv);
 	app.setApplicationName("nativ-notify");
 	app.setQuitOnLastWindowClosed(false);
+	// Noto Sans aus dem Programm (das Tablet hat sie nicht, sonst zeichnet der Toast in DejaVu Sans)
+	QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/NotoSans-Regular.ttf"));
+	QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/NotoSans-Medium.ttf"));
 	QDBusConnection bus = QDBusConnection::sessionBus();
 	if (!bus.isConnected()) { fprintf(stderr, "nativ-notify: kein Sitzungsbus\n"); return 1; }
 	auto *server = new NotifyServer;

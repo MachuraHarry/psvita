@@ -46,7 +46,7 @@ Item {
     Rectangle {
         id: shade
         anchors.fill: parent
-        color: "#9001040f"
+        color: Theme.scrim
         opacity: nc.open ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.normal } }
         TapHandler { onTapped: nc.close() }
@@ -58,7 +58,7 @@ Item {
         anchors { top: parent.top; bottom: parent.bottom }
         x: nc.open ? parent.width - width : parent.width + 20
         Behavior on x { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
-        color: "#0b1734"
+        color: Theme.menu
         border.width: 1; border.color: Theme.tileBorder
         MouseArea { anchors.fill: parent }
 
@@ -116,7 +116,7 @@ Item {
                             visible: row.modelData.icon === ""
                             anchors.centerIn: parent
                             text: (row.modelData.app || row.modelData.title || "N").charAt(0).toUpperCase()
-                            color: "white"; font { family: Theme.font; pixelSize: 34; weight: Font.DemiBold }
+                            color: "white"; font { family: Theme.font; pixelSize: 34; weight: Font.Medium }
                         }
                         Image { anchors.fill: parent; source: row.modelData.icon; fillMode: Image.PreserveAspectCrop; sourceSize: Qt.size(128, 128); visible: source != "" }
                     }
@@ -125,7 +125,7 @@ Item {
                         spacing: 3
                         Text { width: parent.width; elide: Text.ElideRight; text: (row.modelData.app || "NATIV") + "  ·  " + row.modelData.when; color: Theme.textMuted; font { family: Theme.font; pixelSize: 18 } }
                         Text { width: parent.width; elide: Text.ElideRight; text: row.modelData.title; color: Theme.text; font { family: Theme.font; pixelSize: 25; weight: Font.Medium } }
-                        Text { width: parent.width; elide: Text.ElideRight; maximumLineCount: 1; text: row.modelData.body; color: "#c3c9d8"; font { family: Theme.font; pixelSize: 21 } }
+                        Text { width: parent.width; elide: Text.ElideRight; maximumLineCount: 1; text: row.modelData.body; color: Qt.rgba(1, 1, 1, 0.8); font { family: Theme.font; pixelSize: 21 } }
                     }
                     Rectangle {   // neu: blauer Punkt
                         id: dot

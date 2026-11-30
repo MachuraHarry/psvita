@@ -12,7 +12,7 @@ import Nativ
 // Leiste (wenn sie den Fokus hat), dann die aktuelle Seite. Eine Seite, die eine Taste nicht braucht (↑ an ihrem
 // oberen Rand, ○ auf oberster Ebene), gibt sie zurück: ↑ geht in die Leiste, ○ schließt die App bzw. führt zur
 // Startseite oder zur Rückfrage "Dashboard beenden?".
-//   ✕/Enter auswählen   ○/Esc zurück   △/Menu Optionen   □/Space Zweitfunktion   L/R Reiter   Home/Select Schnellmenü
+//   ✕/Enter auswählen   ○/Esc zurück   △/Menu Optionen   □/Space Zweitfunktion   L/R Reiter   Home/Select Kontrollzentrum
 Window {
     id: win
     visible: true
@@ -64,7 +64,7 @@ Window {
     function openStore(id) { openApp("store"); if (id) storePage.showProduct(id) }
     function openSearch() { openApp("library"); search.showFor(libraryView) }
     function askQuit() {
-        confirm.ask("Dashboard beenden?", "Die NATIV-Sitzung startet es danach neu. Zum Desktop geht es über das Schnellmenü.",
+        confirm.ask("Dashboard beenden?", "Die NATIV-Sitzung startet es danach neu. Zum Desktop geht es über das Kontrollzentrum (Strom).",
                     "Beenden", "Abbrechen", function() { Qt.quit() })
     }
     function addInfo() {
@@ -86,7 +86,7 @@ Window {
         id: sfx
         readonly property real vol: audio.muted ? 0 : 0.45
         property list<QtObject> fx: [
-            SoundEffect { objectName: "move"; source: "qrc:/sounds/move.wav"; volume: sfx.vol * 0.7 },
+            SoundEffect { objectName: "move"; source: "qrc:/sounds/move.wav"; volume: sfx.vol * 0.55 },
             SoundEffect { objectName: "select"; source: "qrc:/sounds/select.wav"; volume: sfx.vol },
             SoundEffect { objectName: "back"; source: "qrc:/sounds/back.wav"; volume: sfx.vol },
             SoundEffect { objectName: "open"; source: "qrc:/sounds/open.wav"; volume: sfx.vol },
@@ -99,7 +99,6 @@ Window {
         if (launching) return true
         if (display.brightness === 0 && display.maxBrightness > 0) { display.screenWake(); return true }   // Bildschirm aus: jede Taste weckt
         if (confirm.open) return confirm.key(k)
-        if (powerMenu.open) return powerMenu.key(k)
         if (crashCard.visible) { if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Escape || k === Qt.Key_Back) games.dismissLastRun(); return true }
         if (search.open) return search.key(k)
         if (quickMenu.open) return quickMenu.key(k)
@@ -360,7 +359,7 @@ Window {
         }
     }
 
-    // vom unteren Rand nach oben wischen: Schnellmenü
+    // vom unteren Rand nach oben wischen: Kontrollzentrum
     Item {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: 40
@@ -519,7 +518,7 @@ Window {
         visible: games.lastRun.gameId !== undefined
         anchors.centerIn: parent
         width: 1100; height: crashCol.implicitHeight + 80; radius: 24
-        color: "#0c1a3a"; border.width: 1; border.color: Theme.tileBorder
+        color: Theme.menuSolid; border.width: 1; border.color: Theme.panelLine
         Column {
             id: crashCol
             anchors { left: parent.left; right: parent.right; top: parent.top; margins: 40 }
@@ -534,7 +533,7 @@ Window {
             Rectangle {
                 width: 260; height: 72; radius: 14; color: "white"
                 FocusFrame { shown: true; gap: 5 }
-                Text { anchors.centerIn: parent; text: "OK"; color: "#0a1430"; font { family: Theme.font; pixelSize: 28; weight: Font.DemiBold } }
+                Text { anchors.centerIn: parent; text: "OK"; color: Theme.textOnLight; font { family: Theme.font; pixelSize: 28; weight: Font.Medium } }
                 TapHandler { onTapped: games.dismissLastRun() }
             }
         }
@@ -564,15 +563,16 @@ Window {
             else notifications.send(title, "Download fehlgeschlagen: " + message, "Store", icon)
         }
     }
-    QuickMenu {
+    ControlCenter {
         id: quickMenu
         onSettings: win.settingsOpen = true
         onQuitRequested: win.askQuit()
         onDesktopRequested: confirm.ask("Zum Desktop wechseln?", "Der Anmeldebildschirm erscheint, dort lässt sich XFCE wählen. Zurück zur Konsole: abmelden oder neu starten.",
                                         "Zum Desktop", "Abbrechen", function() { consoleInfo.toDesktop() })
-    }
-    PowerMenu {
-        id: powerMenu
+        onHomeRequested: { win.closeApp(); win.barFocus = false; win.setTab(0); homePage.zone = "tiles" }
+        onDownloadsRequested: { win.openApp("store"); storePage.closeProduct(); storePage.section = 2; storePage.zone = "content" }
+        onNotificationsRequested: { win.barFocus = false; notificationCenter.show() }
+        onLaunchGame: (id) => win.launch(id)
         onScreenOff: display.screenOff()
         onRestart: confirm.ask("Neustarten?", "Laufende Spiele werden beendet. Die Konsole startet danach neu.",
                                "Neustarten", "Abbrechen", function() { consoleInfo.power("reboot") }, true)

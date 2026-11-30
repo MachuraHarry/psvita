@@ -39,13 +39,13 @@ Item {
     opacity: open ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: Theme.fast } }
 
-    Rectangle { anchors.fill: parent; color: "#b001040f"; TapHandler { onTapped: if (!dlg.cancelText) dlg.finish(true) } }
+    Rectangle { anchors.fill: parent; color: Theme.scrim; TapHandler { onTapped: if (!dlg.cancelText) dlg.finish(true) } }
     Rectangle {
         anchors.centerIn: parent
         width: 1000; height: col.implicitHeight + 88; radius: 24
-        color: "#0c1a3a"; border.width: 1; border.color: Theme.tileBorder
+        color: Theme.menuSolid; border.width: 1; border.color: Theme.panelLine
         scale: dlg.open ? 1 : 0.96
-        Behavior on scale { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: Theme.fast; easing.type: Theme.ease } }
         MouseArea { anchors.fill: parent }   // (Tippen in den Dialog geht nicht an den Hintergrund)
         Column {
             id: col
@@ -58,19 +58,14 @@ Item {
                 spacing: 20
                 Repeater {
                     model: dlg.cancelText ? [dlg.cancelText, dlg.okText] : [dlg.okText]
-                    delegate: Rectangle {
+                    delegate: PsButton {
                         required property int index
                         required property string modelData
                         readonly property int which: dlg.cancelText ? index : 1
-                        width: 300; height: 76; radius: 14
-                        color: which === 1 && dlg.danger ? "#ffd6d6" : which === 1 ? "white" : Qt.rgba(1, 1, 1, 0.12)
-                        FocusFrame { shown: dlg.idx === which; gap: 5 }
-                        Text {
-                            anchors.centerIn: parent; text: modelData
-                            color: which === 1 ? "#0a1430" : Theme.text
-                            font { family: Theme.font; pixelSize: 28; weight: Font.DemiBold }
-                        }
-                        TapHandler { onTapped: dlg.finish(which === 1) }
+                        text: modelData
+                        minWidth: 300
+                        focused: dlg.idx === which
+                        onTapped: dlg.finish(which === 1)
                     }
                 }
             }

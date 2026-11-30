@@ -72,7 +72,7 @@ Column {
                 color: aTap.pressed ? Theme.accent : (index === 3 ? Qt.rgba(1, 1, 1, 0.9) : (index === 0 && kb.shift ? Theme.accent : Theme.tileBottom))
                 border.width: 1; border.color: Theme.tileBorder
                 FocusFrame { shown: kb.lit && kb.r === kb.rows.length && kb.c === index; gap: 3; baseRadius: 10 }
-                Text { anchors.centerIn: parent; text: modelData; color: index === 3 ? "#0a1430" : Theme.text; font { family: Theme.font; pixelSize: 25; weight: index === 3 ? Font.DemiBold : Font.Normal } }
+                Text { anchors.centerIn: parent; text: modelData; color: index === 3 ? Theme.textOnLight : Theme.text; font { family: Theme.font; pixelSize: 25; weight: index === 3 ? Font.Medium : Font.Normal } }
                 TapHandler { id: aTap; onTapped: { kb.r = kb.rows.length; kb.c = index; kb.pressAt(kb.r, index) } }
             }
         }

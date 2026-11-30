@@ -55,7 +55,7 @@ Item {
     Rectangle {
         id: shade
         anchors.fill: parent
-        color: "#9001040f"
+        color: Theme.scrim
         opacity: opt.open ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.normal } }
         TapHandler { onTapped: opt.close() }
@@ -67,7 +67,7 @@ Item {
         anchors { top: parent.top; bottom: parent.bottom }
         x: opt.open ? parent.width - width : parent.width + 20
         Behavior on x { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
-        color: "#0b1734"
+        color: Theme.menu
         border.width: 1; border.color: Theme.tileBorder
         MouseArea { anchors.fill: parent }   // (Tippen ins Panel schließt nicht: fängt den Druck vor dem Schatten ab)
 

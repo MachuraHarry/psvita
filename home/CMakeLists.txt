@@ -49,8 +49,7 @@ qt_add_qml_module(nativ-home
         qml/MediaPage.qml
         qml/GameOptions.qml
         qml/SavesPage.qml
-        qml/QuickMenu.qml
-        qml/PowerMenu.qml
+        qml/ControlCenter.qml
         qml/OnScreenKeyboard.qml
         qml/SearchOverlay.qml
         qml/NotificationCenter.qml
@@ -87,6 +86,7 @@ qt_add_executable(nativ-notify
     src/toast_window.cpp src/toast_window.h
 )
 qt_add_resources(nativ-notify "notify_sounds" PREFIX "/" FILES sounds/notify.wav)
+qt_add_resources(nativ-notify "notify_fonts" PREFIX "/" BASE assets FILES assets/fonts/NotoSans-Regular.ttf assets/fonts/NotoSans-Medium.ttf)
 target_link_libraries(nativ-notify PRIVATE Qt6::Widgets Qt6::DBus)
 # nativ-curtain: schwarzer Vorhang über den Übergängen Dashboard <-> Spiel (Fensterwechsel und Bildschirmdrehung unsichtbar)
 qt_add_executable(nativ-curtain src/curtain_main.cpp)

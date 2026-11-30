@@ -22,7 +22,7 @@ SIL OFL 1.1 (`dashboard/assets/LICENSE-Noto.txt`).
 | 3 Port aarch64 + musl | 🔶 Runtime kompiliert und linkt, osu!octave-Build fürs Tablet läuft |
 | 4–7 | 🔶 Dashboard/Launcher läuft auf dem Tablet (Kacheln, Touch/Stick, Start + Rückkehr), Rest offen |
 | **Direkter Weg** (ohne Übersetzen) | ✅ Vita-Code läuft nativ im 32-Bit-Modus (`native32/`), Mesa PanVK 26.3.1 als 32-Bit-Treiber (Vulkan 1.3 auf der G71). Spielbar: Rayman Origins, osu!octave, Pingo, Final Fantasy X-2 HD (bis ins Intro-Video); NFS Most Wanted startet |
-| **Lokaler Store** | ✅ Fertige Spielordner auf dem Laptop, Reiter **Store** auf dem Tablet. Nur das Heimnetz, kein PKG und kein Entschlüsseln auf dem Tablet |
+| **Lokaler Store** | ✅ Fertige Spielordner auf dem Laptop, **Store**-App (erste Kachel der Startseite) auf dem Tablet. Nur das Heimnetz, kein PKG und kein Entschlüsseln auf dem Tablet |
 
 ## Kurzfassung: ein Spiel übersetzen und bauen
 
@@ -310,7 +310,15 @@ systemd-run --user --unit=nativ-store --description='NATIV store, LAN only' \
 ```
 
 `NATIV_STORE` oder `--root` setzt das Paketverzeichnis, `--bind` die Adresse, wenn der Rechner nicht über
-`192.168.178.1` hinausgeht. `systemctl --user status nativ-store` zeigt den laufenden Dienst; ein so gestarteter
+`192.168.178.1` hinausgeht, `--port` einen anderen Port (ohne mDNS, etwa für einen Testserver neben dem Dienst).
+
+Der Katalog liest Kategorie, Altersstufe und Content-ID aus der `param.sfo` im Paket, die Region aus dem Präfix der
+Titel-ID und `added` aus der Zeit der `meta.json`. Beschreibung, Genre, Herausgeber und Jahr kommen optional aus einer
+von Hand gepflegten Datei `<store>/info/<ID>.json` (bleibt wie die Pakete außerhalb von Git):
+
+```json
+{ "description": "…", "genre": "Rollenspiel", "publisher": "…", "year": "2014" }
+``` `systemctl --user status nativ-store` zeigt den laufenden Dienst; ein so gestarteter
 Dienst gilt bis zum Abmelden.
 
 **Tablet.** `home/build-on-tablet.sh` legt `store/client.py` nach `~/vita/store-client.py`. Daneben einmal
@@ -328,10 +336,14 @@ wird per Bereichsanfrage fortgesetzt; stimmt die Prüfsumme danach nicht, lädt 
 zurück. `fs/sa0` wird wieder auf `~/vita/system/sa0` gezeigt, wenn die Schrift dort liegt. Ein DLC löscht nur
 `fs/addcont0/<DLC-ID>/`. Freier Platz: Paketgröße plus 64 MiB.
 
-**Reiter im Dashboard.** NATIV Home hat den Reiter **Store** (`home/qml/StorePage.qml`, `home/src/store_client.cpp`).
-Er zeigt Titel, Version, Größe und ob das Spiel liegt. ✕ lädt oder fragt vor dem Löschen; links/rechts wählen ein
-DLC; ○ geht zurück. Fortschritt und Fehlertext stehen unter der Überschrift. Ein neuer Ordner mit `start-native.sh`
-erscheint von selbst in der Bibliothek. Der Reiter spricht nur mit `~/vita/store-client.py`.
+**Store-App im Dashboard.** Die erste Kachel der Startseite öffnet den Store (`home/qml/StoreApp.qml`,
+`home/src/store_client.cpp`) im Aufbau des PS5-Stores: **Entdecken** (Motiv über den ganzen Bildschirm, wechselt alle
+8 s, darunter Reihen), **Durchsuchen** (Raster, Sortierung Neu/Name/Größe, Filter, Suche über die Bildschirmtastatur)
+und **Downloads** (laufender Download mit Tempo und Restzeit, Warteschlange, in dieser Sitzung fertige). ✕ auf einer
+Karte öffnet die Produktseite mit Herunterladen/Spielen, „…“-Menü (Löschen, Abbrechen), Erweiterungen, Medien und
+Spieldetails; △ lädt direkt. Downloads laufen nacheinander, jeder fertige meldet sich als Toast. Der Client meldet den
+Fortschritt auch innerhalb großer Dateien (`progress`/`bytes`-Zeilen). Ein neuer Ordner mit `start-native.sh`
+erscheint von selbst in der Bibliothek. Die App spricht nur mit `~/vita/store-client.py`.
 
 Geprüft am 2026-11-30 mit Pingo (`GRZB00003`, etwa 10 MB, 148 Dateien): jede Datei des Pakets stimmt mit
 `~/vita/games/GRZB00003` überein, außer dem dort von Hand ergänzten `start-native.sh`. Laden, Löschen und erneutes
@@ -648,29 +660,37 @@ Sensor und Lage, `--once` wendet sie einmal an.
 
 ### NATIV Home: Startseite, Bedienung mit Controller und Touch
 
-Qt-Quick-Dashboard (`home/`, gebaut auf dem Tablet mit `home/build-on-tablet.sh`) im Stil der PS5: Reiter **Spiele**
-(Kachelreihe, zuletzt gespielt vorne), **Medien** (Musik, Videos, Bilder aus `~/vita/media/{musik,videos,bilder}`),
-**Bibliothek** (Raster, sortierbar, Suche) und **Store** (fertige Spiele und DLCs aus dem lokalen Netz laden und
-löschen, siehe „Lokaler Store“), dazu Spiel-Optionsmenü, Spielstände-Verwaltung und Schnellmenü.
+Qt-Quick-Dashboard (`home/`, gebaut auf dem Tablet mit `home/build-on-tablet.sh`) im Aufbau der PS5: Reiter **Spiele**
+und **Medien** (Musik, Videos, Bilder aus `~/vita/media/{musik,videos,bilder}`). Die Kachelreihe der Spiele beginnt
+mit der **Store**-Kachel (eigene App, siehe „Lokaler Store“), dann die Spiele (zuletzt gespielt vorne, Name neben der
+gewählten Kachel), am Ende die **Spielbibliothek** (eigene App: Raster, sortierbar, Suche). ↓ unter den Knöpfen
+scrollt in den **Spiel-Hub** (Aktivitäten, Medien, Spielinfo). Dazu Spiel-Optionsmenü, Spielstände-Verwaltung und das
+**Kontrollzentrum**.
 
 | Eingabe | Wirkung |
 |---|---|
 | Steuerkreuz / Stick | Fokus bewegen, ↑/↓ wechselt die Zone (Leiste, Kacheln, Knöpfe, Karten) |
 | ✕ / Start | auswählen, starten |
-| ○ | eine Ebene zurück; ganz oben: Rückfrage „Dashboard beenden?“ |
+| ○ | eine Ebene zurück (Apps schließen); ganz oben: Rückfrage „Dashboard beenden?“ |
 | △ | Optionen des Spiels (Infos, Spielstände, Protokoll des letzten Laufs) |
 | □ | Bibliothek: Sortierung; Medien: Pause |
-| L / R (auch LT/RT) | Reiter wechseln |
-| Guide / Select / Steam | Schnellmenü (Lautstärke, Helligkeit, Status, Bildschirm aus, Desktop, Beenden) |
-| Touch | Kachel tippen = wählen, nochmal = starten; lange drücken = Optionen; vom unteren Rand wischen = Schnellmenü |
+| L / R (auch LT/RT) | Reiter wechseln (im Store: Entdecken / Durchsuchen / Downloads) |
+| Guide / Select / Steam | Kontrollzentrum: Startseite, Benachrichtigungen, Downloads, Ton, Anzeige, WLAN, Controller, Strom |
+| Touch | Kachel tippen = wählen, nochmal = starten; lange drücken = Optionen; vom unteren Rand wischen = Kontrollzentrum |
 
 - **Spielstände:** Sicherungen von `fs/savedata0` unter `/data/vita/saves/<ID>/<Zeitstempel>/`; ältere Kopien
   `fs/savedata0.<name>` im Spielordner erscheinen mit. Zurückspielen sichert vorher automatisch den aktuellen Stand.
 - **Übergänge:** Das Dashboard blendet beim Start aus Schwarz ein und beim Spielstart (Icon fliegt aus der Kachel) nach
   Schwarz aus; die Nativ-Runtime legt ihr Fenster unsichtbar und gleich im Vollbild an (kein Fensterrahmen beim Start).
-- **Animationen/Klänge:** Ken-Burns-Zoom des Spielmotivs, Lichtpartikel, Einflug-Sequenz, federnde Kacheln, gleitender
-  Reiter-Unterstrich; UI-Klänge sind eigene Synthese (`home/sounds/gen.py`).
-- Leistungsmessung: `NATIV_PROBE=fps` (Anzeige), `nobg,noshadow,notiles,noparticles` (Elemente abschalten).
+- **Gestaltung:** neutrale Palette (weißer Text, graue Flächen, Blau nur als Akzent), Fokus weiß (Rahmen um Kacheln
+  und Karten, weiß gefüllte Knöpfe), Noto Sans in vier Schnitten fest im Programm (`home/assets/fonts`, SIL OFL).
+  Nachgebaut sind Aufbau und Bewegung, kein Sony-Material: Symbole selbst gezeichnet (`Glyph.qml`), keine Logos.
+- **Animationen/Klänge:** Ken-Burns-Zoom des Spielmotivs, Lichtpartikel, Einflug-Sequenz, Kacheln wachsen ohne
+  Nachfedern, Apps zoomen herein, Hub mit unscharfem Motiv; UI-Klänge sind eigene Synthese (`home/sounds/gen.py`).
+- Leistungsmessung: `NATIV_PROBE=fps` (Anzeige), `nobg,noshadow,notiles,noparticles,noblur` (Elemente abschalten).
+- Tests ohne Bildschirm (Laptop, `QT_QPA_PLATFORM=offscreen`): `NATIV_KEYS="1500:Right,2000:Return"` spielt Tasten,
+  `NATIV_SHOT=/pfad/bild.png:3000` speichert das Fenster, `NATIV_QUIT=4000` beendet. Offscreen zeichnet Qt in
+  Software, Shader-Effekte (Motiv, Hintergrund, Partikel) fehlen dort.
 
 ### Benachrichtigungen (nativ-notify)
 

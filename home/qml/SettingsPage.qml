@@ -200,7 +200,7 @@ Item {
                         Text {
                             text: modelData.title
                             color: index === page.section ? Theme.text : Theme.textMuted
-                            font { family: Theme.font; pixelSize: 30; weight: index === page.section ? Font.DemiBold : Font.Light }
+                            font { family: Theme.font; pixelSize: 30; weight: index === page.section ? Font.Medium : Font.Light }
                         }
                     }
                     TapHandler { onTapped: { page.section = index; page.scope = "panel"; page.forceActiveFocus() } }
@@ -505,7 +505,7 @@ Item {
             width: parent.width - 16
             height: 8
             radius: 4
-            color: "#16325f"
+            color: Qt.rgba(1, 1, 1, 0.16)
             Rectangle { width: Math.max(8, slider.value * parent.width); height: parent.height; radius: 4; color: Theme.accent }
         }
         Rectangle {
