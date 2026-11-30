@@ -719,6 +719,7 @@ Window {
         id: settingsPage
         open: win.settingsOpen
         onClosed: win.settingsOpen = false
+        onKeySound: (k) => win.keySound(k)
     }
     ConfirmDialog { id: confirm; z: 150 }
 

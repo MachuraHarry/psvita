@@ -83,6 +83,7 @@ target_link_libraries(phoenix-home PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::N
 qt_add_executable(phoenix-notify
     src/notify_main.cpp
     src/notify_server.cpp src/notify_server.h
+    src/level_window.cpp src/level_window.h
     src/toast_window.cpp src/toast_window.h
 )
 qt_add_resources(phoenix-notify "notify_sounds" PREFIX "/" FILES sounds/notify.wav)

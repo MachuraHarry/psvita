@@ -162,6 +162,15 @@ void ConsoleInfo::samplePerf() {
 	emit perfChanged();
 }
 
+void ConsoleInfo::setConsoleName(const QString &name) {
+	const QString n = name.simplified().left(32);
+	if (n.isEmpty()) return;
+	QFile f(QDir::homePath() + "/vita/home/console-name");
+	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write(n.toUtf8() + "\n");
+	m_name = n;
+	emit changed();
+}
+
 void ConsoleInfo::setDevMode(bool on) {
 	const QString path = QDir::homePath() + "/vita/home/devmode";
 	if (on) { QFile f(path); if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write("1\n"); }

@@ -16,6 +16,7 @@
 #include <QVariantMap>
 
 class ToastWindow;
+class LevelWindow;
 
 class NotifyServer : public QObject {
 	Q_OBJECT
@@ -27,6 +28,7 @@ public:
 	void markAllRead();
 	void remove(uint id);
 	void clear();
+	void showLevel(const QString &kind, int percent);   // Pegelanzeige (Lautstärke, Helligkeit), nicht im Verlauf
 signals:
 	void NotificationClosed(uint id, uint reason);
 	void ActionInvoked(uint id, const QString &key);
@@ -39,6 +41,7 @@ private:
 	void watchPower();
 	QString storeIcon(const QImage &img) const;
 	ToastWindow *m_toast;
+	LevelWindow *m_level = nullptr;
 	QQueue<Item> m_queue;
 	QJsonArray m_history;   // neueste zuerst
 	uint m_next = 1;
@@ -79,6 +82,7 @@ public slots:
 	void MarkAllRead() { m_s->markAllRead(); }
 	void Remove(uint id) { m_s->remove(id); }
 	void Clear() { m_s->clear(); }
+	void ShowLevel(const QString &kind, int percent) { m_s->showLevel(kind, percent); }   // (phoenix-powerkey.py: Lautstärketasten)
 private:
 	NotifyServer *m_s;
 };

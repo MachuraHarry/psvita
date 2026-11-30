@@ -1,5 +1,6 @@
 #include "notify_server.h"
 #include "toast_window.h"
+#include "level_window.h"
 #include <QCryptographicHash>
 #include <QDBusArgument>
 #include <QDateTime>
@@ -198,3 +199,8 @@ uint FdoNotifyAdaptor::Notify(const QString &app_name, uint replaces_id, const Q
 	return m_s->notify(app_name, replaces_id, app_icon, summary, body, hints, expire_timeout);
 }
 void FdoNotifyAdaptor::CloseNotification(uint id) { m_s->close(id); }
+
+void NotifyServer::showLevel(const QString &kind, int percent) {
+	if (!m_level) m_level = new LevelWindow;
+	m_level->showLevel(kind, percent);
+}

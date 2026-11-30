@@ -38,6 +38,7 @@ public:
 	QString perfText() const { return m_perfText; }
 	Q_INVOKABLE void setPerfOverlay(bool on);
 	Q_INVOKABLE void setDevMode(bool on);
+	Q_INVOKABLE void setConsoleName(const QString &name);   // ~/vita/home/console-name (Einstellungen > System)
 	QString hostname() const { return m_host; }
 	QString os() const { return m_os; }
 	QString kernel() const { return m_kernel; }
