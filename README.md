@@ -328,6 +328,10 @@ einzelne `LOAD.i32` (Bifrost v6 bündelt nur bei beweisbarer 16-Byte-Ausrichtung
   Varyings in den Speicher, die Fragment-Seite liest sie wieder -- was die Vertex-Seite spart, zahlt dort zum Teil die
   Fragment-Seite. Kleiner Gewinn, kein Durchbruch. Für FFX-2 im Startskript gesetzt, mit eigenem Shader-Cache
   (`MESA_SHADER_CACHE_DIR=…/mesa-cache-noidvs`); `vita-native.sh` schreibt das Startskript neu, dann die Zeile wieder eintragen.
+- **Vertex/Fragment-Überlappung** (`PANVK_OVERLAP=3`, A/B per `PANVK_OVERLAP_FILE` in derselben Sitzung, `native32/gpuload.py`):
+  Die Jobs überlappen tatsächlich (Vertex/Tiler + Fragment 135–154 % statt ~100 %), aber **ohne Gewinn**: Konzert 9,8 → 9,1 fps,
+  Kampf 10,9 → 9,1 fps. Vertex- und Fragment-Jobs teilen die Shader-Kerne der G71; sind die ausgelastet, verteilt Überlappen
+  dieselbe Arbeit nur anders (bei Rayman war noch Luft: −12 % GPU-Zeit). Für FFX-2 kein Weg.
 
 
 ### Leistungsanalyse auf der Mali-G71
