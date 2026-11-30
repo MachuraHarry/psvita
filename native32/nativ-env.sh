@@ -1,0 +1,15 @@
+# nativ-env.sh: gemeinsame Einstellungen aller Spiele im direkten Modus. Auf dem Tablet ~/vita/rt32/nativ-env.sh (eingespielt
+# von native32/deploy-runtime.sh); jedes ~/vita/games/<ID>/start-native.sh liest sie ein und setzt danach nur, was zum Spiel
+# gehört (Module, Titel, Sonderfälle). Eine Änderung hier gilt nach dem Einspielen für alle Spiele.
+export DISPLAY=${DISPLAY:-:0} XAUTHORITY=${XAUTHORITY:-$HOME/.Xauthority}
+export PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1 SDL_GPU_VULKAN_ALLOW_NONCONFORMANT=1
+export SDL_AUDIO_DRIVER=pulseaudio
+export PANVK_DEBUG=linear   # Bilder linear statt im Mali-Kachellayout: Fenster 60 statt 3-7 fps (gemessen 2026-11-29)
+export RECOMP_PRESENT_IDLE_MS=250   # ohne neues Spielbild nicht neu ausgeben (spart GPU)
+export RECOMP_FRAMES_IN_FLIGHT=2   # das Fenster wartet nicht auf sein letztes Bild: jedes Spielbild auf den Schirm (Rayman 14 statt 12 fps sichtbar, 2026-11-29)
+export RECOMP_AUDIO_QUEUE=4   # bis 4 Tonpuffer vorhalten: PulseAudio holt größere Portionen als einen Puffer ab -- mit 1 kam nur die Hälfte an (Rayman: Ton und Spiel in Zeitlupe, knackend; 2026-11-29)
+export RECOMP_ANISO=1 RECOMP_POST_AA=0   # keine 16x-Anisotropie, kein FXAA: Menü 60 statt 7 fps auf der Mali-G71
+export RECOMP_GPU_F16=native   # F32->F16 von der GPU runden statt Vita-genau nachbauen: Fenster ~29 statt 5-15 fps
+export RECOMP_GPU_F16_TYPES=1   # F16-Register als 16-Bit-Floats im Übersetzer (NFS: Pixel-Shader halb so lang, Rayman +11 %)
+# die Runtime: die gemeinsame, außer ein Spiel setzt VITA32 selbst (zum Testen einer anderen Fassung)
+VITA32=${VITA32:-$HOME/vita/rt32/vita32}

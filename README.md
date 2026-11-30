@@ -235,6 +235,25 @@ selbst: Fenster **18–30 fps** statt 5–10 bei Bewegung. Weitere Tablet-Einste
 `RECOMP_ANISO=1`, `RECOMP_POST_AA=0`, `RECOMP_PRESENT_IDLE_MS=250` (siehe `native32/start-native.osu.sh`).
 Offen: Audio-Aussetzer (~1 alle 3–4 s), weitere Shader-Verschlankung.
 
+### Zentrale Runtime und gemeinsame Einstellungen (seit 2026-11-30)
+
+Alle Spiele im direkten Modus nutzen **eine** Runtime und **eine** Einstellungsdatei auf dem Tablet:
+
+| Datei auf dem Tablet | Quelle im Repo | Inhalt |
+|---|---|---|
+| `~/vita/rt32/vita32` | `native32/out/vita32` (`build-vita32.sh`) | die Runtime (vorige Fassung: `vita32.prev`) |
+| `~/vita/rt32/nativ-env.sh` | `native32/nativ-env.sh` | gemeinsame Einstellungen: PanVK-Schalter, `PANVK_DEBUG=linear`, F16-Modus, Audio-Puffer, ... |
+| `~/vita/games/<ID>/start-native.sh` | Vorlage `native32/start-native.osu.sh` | liest `nativ-env.sh` ein, setzt nur Spielspezifisches (Module, Titel, Einsprung, Sonderfälle wie `noidvs` bei FFX-2) |
+
+```sh
+native32/build-vita32.sh && native32/deploy-runtime.sh   # Runtime + Einstellungen für alle Spiele einspielen
+```
+
+Eine andere Runtime nur für ein Spiel (zum Testen): im Startskript vor dem `.`-Aufruf `VITA32=./vita32-test` setzen.
+Die Umstellung der vorhandenen Spiele machte `native32/migrate-start-scripts.py` (Sicherungen `start-native.sh.vor-zentral`,
+`vita32.vor-zentral`). Dabei bekamen PKGj, Pingo, osu!, PCSB00560 und Left Seat `RECOMP_GPU_F16_TYPES=1` dazu, das ihren
+älteren Skripten fehlte.
+
 ### Weitere Spiele im direkten Modus: `native32/vita-native.sh <vpk>`
 
 Ein Befehl, **ohne Rekompilieren** (Nativs Analyse genügt, Sekunden bis 2 Minuten): aufnehmen, Abbilder + Tabelle,
@@ -467,7 +486,7 @@ Beide sind so gehalten, dass sie upstream gehen können (Nativ: aarch64/musl-Sup
 | Pfad | Inhalt | im Git |
 |---|---|---|
 | `scripts/` | Bauen, Deploy, Toolchain, Tablet-Helfer | ja |
-| `native32/` | Direkter Modus: `vita32` bauen, Spiele vorbereiten (`vita-native.sh`, `vita-native-exec.sh`), Tabelle (`mktable.py`), Laufzeit-Module (`mkplugin.py`), Startskript | ja |
+| `native32/` | Direkter Modus: `vita32` bauen und zentral einspielen (`build-vita32.sh`, `deploy-runtime.sh`, `nativ-env.sh`), Spiele vorbereiten (`vita-native.sh`, `vita-native-exec.sh`), Tabelle (`mktable.py`), Laufzeit-Module (`mkplugin.py`), Startskript-Vorlage | ja |
 | `home/` | NATIV Home, Qt-Quick-Startbildschirm | ja |
 | `dashboard/` | SDL-Launcher, Touch-Wächter, Sitzungs-Wrapper, Schrift (OFL) | ja |
 | `patches/` | Patches für Nativ und SDL | ja |

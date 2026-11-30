@@ -8,7 +8,8 @@
 #   Ziel: $TABLET oder TABLET= in local.conf (siehe local.conf.example), sonst user@tablet
 #
 # Braucht nur Nativs Analyse (Sekunden bis wenige Minuten), kein C, keinen Compiler. Auf dem Tablet:
-#   ~/vita/games/<ID>/start-native.sh   (vita32 + Abbilder + native.tbl + fs/, Tablet-Einstellungen aus start-native.osu.sh)
+#   ~/vita/games/<ID>/start-native.sh   (Abbilder + native.tbl + fs/; Runtime und gemeinsame Einstellungen zentral in
+#   ~/vita/rt32/ -- native32/deploy-runtime.sh, native32/nativ-env.sh; Vorlage des Startskripts: start-native.osu.sh)
 # Ein FSELF, das Nativs add nicht entschlüsselt (komprimiert, ohne gültige Prüfsumme), geht über decrypt/fself2elf.py.
 set -euo pipefail
 P=$(cd "$(dirname "$0")/.." && pwd)
@@ -85,7 +86,7 @@ say "$T: aufs Tablet ($TAB:vita/games/$T)"
 G=vita/games/$T
 ssh -o BatchMode=yes "$TAB" "mkdir -p $G/fs/ux0/data $G/fs/app0"
 tar -C "$O" -c . | ssh "$TAB" "tar -C $G -x"
-tar -C "$P/native32/out" -c vita32 | ssh "$TAB" "tar -C $G -x"
+"$P/native32/deploy-runtime.sh" >/dev/null   # (die Runtime für alle Spiele, zentral)
 APP=$W/app0; [[ -d $W/app0_patched ]] && APP=$W/app0_patched   # (mit Update: die zusammengeführten Spieldaten)
 tar -C "$APP" -ch --exclude='*.elf' . | ssh "$TAB" "tar -C $G/fs/app0 -x"
 # sa0: (Schriften) aus Sonys systemdata-PUP, einmal gemeinsam, je Spiel ein Link. libpgf liest sa0:data/font/.
