@@ -511,8 +511,8 @@ Der Schalter steht in `native32/nativ-env.sh` und gilt für alle Spiele.
 
 | NFS | vorher | mit Hinweis |
 |---|---|---|
-| Prüfbild `race-1`, ganzes Bild | 204 ms | 88 ms, Ausgabebild bytegleich |
-| davon Hauptszene (640×368, 4×MSAA, 452 Draws) | 147,6 ms | 66,5 ms |
+| Prüfbild `race-1`, ganzes Bild | 204 ms | 88 ms, Inhalt des Hauptziels bytegleich (siehe Bildvergleich unten) |
+| davon Hauptszene (640×368, 452 Draws; die Runtime zeichnet einfach abgetastet) | 147,6 ms | 66,5 ms |
 | davon Schattenkarte (1024×2048, 240 Draws) | 39 ms | 4,5 ms |
 | Rennen live, GPU-Zeit je Bild | 254–264 ms | 64–99 ms |
 | Rennen live, Bildrate | 3,9–4,3 fps | 10–15 fps |
@@ -544,6 +544,19 @@ selbst herstellt:
   (als root), danach zurück auf `343000000`.
 
 So streut das Replay nur noch ±0,2 ms.
+
+**Bildvergleich im Prüfstand.** Das Ausgabebild von `replay32` (`out.ppm`) ist bei NFS schwarz und beweist nichts.
+Belastbar ist der Inhalt des Hauptziels nach der Hauptszene:
+`RECOMP_REPLAY_TIMES=1 RECOMP_REPLAY_DRAWS=699 RECOMP_REPLAY_MEM=15e00000:1884160:/tmp/ziel.raw` (699 = letzter Draw der
+Hauptszene von `race-1`), dann die `.raw`-Dateien zweier Läufe vergleichen. So geprüft: Indexbereich-Hinweis an/aus und
+`BIFROST_MESA_DEBUG=noidvs` liefern exakt dasselbe Bild.
+
+**Uniforms in den FAU-Registern, Stand 2026-12-03** (Patch 0002, weiter nicht eingespielt): zwei Fehler gefunden.
+`panvk_push_dyn_ubo()` gab `bool` zurück, die Pixel-Stufe war deshalb nie aktiv; und `bi_opt_reorder_push` zerstört die
+Belegung, wenn der Treiber vorne Register reserviert hat (`PANVK_PUSH_NOREORDER=1` umgeht es). Danach: Pixel-Stufe
+(`PANVK_PUSH_DYN_UBO=f`) bytegleich, Hauptszene 67,4 → 64,4 ms. Vertex-Stufe (`=v`) 67,5 → 52–57 ms, aber noch falsch:
+ohne IDVS weichen 0,14 % der Werte stabil ab, mit IDVS schwankt das Bild von Lauf zu Lauf. Die Korrekturen stehen im
+Quellbaum, `patches/mesa-0002` ist noch nicht nachgezogen.
 
 **Job-Protokoll.** `PANVK_DEBUG=linear,trace PANDECODE_DUMP_FILE=<pfad>` schreibt jede Job-Kette des Treibers als Text
 (~550 MB für ein NFS-Bild, danach löschen). Damit fiel der indirekte Pfad auf: 437 Draws, 1309 Compute-Jobs.
@@ -684,8 +697,8 @@ Beide sind so gehalten, dass sie upstream gehen können (Nativ: aarch64/musl-Sup
 
 - **NFS stürzt nach einigen Minuten ab:** Speichermangel mit `RECOMP_GPU_INDEX_HINT=1`, siehe Leistungsanalyse
   („Offen: Speicher“). Zurück zum alten Verhalten: die Zeile in `~/vita/rt32/nativ-env.sh` auskommentieren.
-- **Dashboard und GPU:** Phoenix lastet die GPU im Leerlauf zu ~95 % aus (845 MHz Dauertakt). Im Spiel ist es beendet,
-  bei Messungen neben dem Dashboard muss es angehalten werden.
+- **Dashboard und GPU:** gelöst seit 2026-12-03 abends, siehe „Bildrate im Leerlauf“ im Abschnitt Phoenix. Bei Messungen
+  neben dem Dashboard muss es trotzdem angehalten werden (`pkill -STOP -x phoenix-home`).
 - **USB-Netz:** gelöst seit 2026-12-03 mit dem Bootargument `initcall_blacklist=gserial_init`
   (`scripts/kernel/konsole-bootargs.txt`); das fest eingebaute Serial-Gadget belegte vorher den USB-Controller.
 - **Mesa:** Das System-Mesa (Alpine 25.2.7, 64 Bit) hat PanVK auf der G71 nur als Vulkan 1.0, nicht konform, ohne
@@ -759,15 +772,87 @@ scrollt in den **Spiel-Hub** (Aktivitäten, Medien, Spielinfo). Dazu Spiel-Optio
   `fs/savedata0.<name>` im Spielordner erscheinen mit. Zurückspielen sichert vorher automatisch den aktuellen Stand.
 - **Übergänge:** Das Dashboard blendet beim Start aus Schwarz ein und beim Spielstart (Icon fliegt aus der Kachel) nach
   Schwarz aus; die Nativ-Runtime legt ihr Fenster unsichtbar und gleich im Vollbild an (kein Fensterrahmen beim Start).
-- **Gestaltung:** neutrale Flächen, weißer Text, Akzent Rot, Orange und Gelb. Fokus weiß (Rahmen um Kacheln
-  und Karten, weiß gefüllte Knöpfe), Noto Sans in vier Schnitten fest im Programm (`home/assets/fonts`, SIL OFL).
-  Nachgebaut sind Aufbau und Bewegung, kein Sony-Material: Symbole selbst gezeichnet (`Glyph.qml`), keine Logos.
+- **Gestaltung (Phoenix System 0.5 Beta):** die Farben des Phoenix-Logos -- Rot `#DE2601`, Orange `#F55704`,
+  helles Orange `#FD860C`, Gelb `#FFC857` (`Theme.fire*`); warme dunkle Flächen, weißer Text. Fokus weiß mit Glut
+  (weißer Rahmen, außen ein glimmender Schein in Orange und Rot; steht im Leerlauf still), weiß gefüllte Knöpfe mit
+  orangem Schein. Noto Sans in vier Schnitten fest im Programm (`home/assets/fonts`, SIL OFL). Nachgebaut sind Aufbau
+  und Bewegung, kein Sony-Material: Symbole selbst gezeichnet (`Glyph.qml`).
+- **Version:** `home/VERSION` (`0.5 Beta`); `home/build-on-tablet.sh` schreibt sie mit dem Bau (Datum, Commit) nach
+  `~/vita/home/system-version`, Einstellungen → System → Systemsoftware zeigt „Phoenix System 0.5 Beta“.
+- **Bootbild und Logo:** Quellen in `home/assets/src/` (Bootbild 1792×1008, Logo-Silhouette als SVG);
+  `home/assets/make-assets.sh` erzeugt `phoenix-boot.png` (1920×1200, auf volle Höhe skaliert, Fast-Schwarz auf `#000`
+  geklemmt), `phoenix-logo.svg` mit Feuerverlauf, `phoenix-logo-512/128.png` und `glow.png` (Schein der Übergänge).
+- **Schleier (`phoenix-curtain`):** beim Spielstart Icon und Titel mit warmem Schein, oranger Ladebalken (Lauflicht
+  Rot → Orange → Gelb) und glühendes Logo unten rechts; auf dem Rückweg das Logo in der Mitte über dem Balken. Das Ende
+  der Startanimation (`Main.qml` launchAnim) zeichnet dasselbe Bild, die Phase des Balkens wird übergeben
+  (`--phase-ms`). Gezeichnet mit 16-ms-Takt, nur Balken und Logo neu; Abblenden zeitbasiert in 350 ms. Offline prüfen:
+  `PHOENIX_CURTAIN_SHOT=<ms>:<datei.png>` mit `QT_QPA_PLATFORM=offscreen`.
+- **Übergänge:** Bootbild → Dashboard: das Bild wächst leicht und blendet aus, in der Mitte glüht es kurz orange auf;
+  die Startsequenz (Leiste, Kacheln) wartet, bis das Bootbild bzw. nach einem Spiel die Abdeckung ausblendet. „Spiel
+  beenden“ im Spielmenü der Runtime blendet in 250 ms auf den Grund des Schleiers (`#070201`) ab, dann Schleier →
+  Dashboard.
 - **Animationen/Klänge:** Ken-Burns-Zoom des Spielmotivs, Lichtpartikel, Einflug-Sequenz, Kacheln wachsen ohne
   Nachfedern, Apps zoomen herein, Hub mit unscharfem Motiv; UI-Klänge sind eigene Synthese (`home/sounds/gen.py`).
 - Leistungsmessung: `PHOENIX_PROBE=fps` (Anzeige), `nobg,noshadow,notiles,noparticles,noblur` (Elemente abschalten). Der alte Name `NATIV_PROBE` gilt noch, wenn der neue leer ist.
 - Tests ohne Bildschirm (Laptop, `QT_QPA_PLATFORM=offscreen`): `PHOENIX_KEYS="1500:Right,2000:Return"` spielt Tasten,
   `PHOENIX_SHOT=/pfad/bild.png:3000` speichert das Fenster, `PHOENIX_QUIT=4000` beendet. Offscreen zeichnet Qt in
   Software, Shader-Effekte (Motiv, Hintergrund, Partikel) fehlen dort.
+
+### Bildrate im Leerlauf (seit 2026-12-03)
+
+Die langsam treibenden Lichtpunkte im Hintergrund zwangen das Dashboard zu 60 vollen Bildern pro Sekunde: ~740 Mio.
+GPU-Takte pro Sekunde im Leerlauf, 845 MHz Dauertakt. `src/frame_pacer.*` senkt die Bildrate 4 s nach der letzten
+Eingabe über das Swap-Intervall auf 20 Bilder (einstellbar: 60, 30, 20, 15); jede Taste, jeder Controller-Druck und
+jede Berührung schaltet sofort auf 60 zurück, ebenso Spielstart, Boot-Übergang und Video. Partikel und Lichtkegel sind
+unverändert. Gemessen: ~257 Mio. Takte pro Sekunde im Leerlauf. Dazu wird das Hintergrundmotiv einmal in eine Textur
+gerechnet statt bei jedem Bild neu (`HeroBackground.qml`).
+
+Messen: `PHOENIX_PROBE=fpslog` schreibt jede Sekunde Bildrate und Zustand nach stderr; `noparticles`, `nobg`,
+`noherolayer`, `notiles`, `noshadow` blenden Teile aus.
+
+### Ruckeln beim Spielwechsel (behoben 2026-12-03)
+
+Gemessen mit `PHOENIX_PROBE=fpslog` (lange Bilder je Sekunde, Dauer jedes Tastendrucks) und
+`QT_LOGGING_RULES=qt.scenegraph.time.renderloop=true`. Vier Ursachen, keine davon die Animation oder das Bildladen:
+
+| Ursache | Wirkung | Abhilfe |
+|---|---|---|
+| Controller-Erkennung öffnete alle 2–3 s jedes `/dev/input/event*`; jedes `close()` wartet im Kernel 20–45 ms | 150–530 ms Stillstand alle 3 s, auch der Ton stockte | `src/input_probe.h`: Name und Tasten aus sysfs lesen, nichts öffnen |
+| Qt packt kleine Bilder in eine 2048er-Atlas-Textur; Panfrost kopiert sie bei jedem Nachladen ganz um | 50–100 ms beim Zeichnen und bei der Ausgabe je Wechsel | `QSG_ATLAS_SIZE_LIMIT=1` (`main.cpp`) |
+| Hub-Karten, Medien und Store-Angaben entstanden bei jedem Tastendruck neu | Tastendruck 63–100 ms | „beruhigte Auswahl“ (`HomePage.qml`, `calm`): folgt erst nach dem Überblenden; Karten werden wiederverwendet. Tastendruck jetzt 14–34 ms |
+| Jede Temperaturänderung meldete `changed`, daran hing u. a. die ganze Einstellungsliste | ~100 ms alle 3 s | getrennte Signale `statsChanged`, `padsChanged`, `settingsChanged` (`console_info.h`) |
+
+Dazu ist der Wechsel ruhiger eingestellt (`Theme.qml`): Kachelreihe 480 ms, Kachel wächst 440 ms, Text gleitet 460 ms
+gestaffelt herein, Motiv blendet 900 ms über.
+
+Offen: Der X-Server schaltet Bilder nicht direkt aufs Display, sondern kopiert jedes einmal (im Kernel-Debug bleibt
+es bei einem Framebuffer). Ein leeres Vollbild kostet so ~11 ms GPU-Zeit, gut die Hälfte davon die Kopie; das Dashboard
+liegt mit ~15 ms knapp unter den 16,7 ms für 60 Bilder. Das trifft auch jedes Spielbild. Ursache noch nicht gesucht.
+
+### Einstellungen > Spiele (seit 2026-12-03)
+
+Gilt für alle Spiele, wirkt ab dem nächsten Spielstart. Das Dashboard schreibt `~/vita/home/settings.ini`
+(`RECOMP_SETTINGS_SHARED`); Schlüssel mit `phoenix_` liest `native32/nativ-env.sh` und setzt daraus Umgebungsvariablen.
+
+| Seite | Eintrag | Schlüssel |
+|---|---|---|
+| Grafik | Bildformat, Interne Auflösung, Texturfilter, Schatten | `aspect`, `render_scale`, `anisotropy`, `shadow_filter` |
+| Leistung | Leistungsanzeige im Spiel (Aus, Bildrate, Ausführlich) | `osd` |
+| Leistung | Schneller Zeichenpfad, Grafikspeicher für Texturen | `phoenix_index_hint`, `phoenix_tex_budget` |
+| Leistung | Shader vorbereiten | `shader_prep` |
+| Steuerung | L/R-Tasten, Totzone, Tempo des Touch-Cursors, Bewegungssensor | `shoulder_buttons`, `stick_deadzone`, `touch_cursor_speed`, `gyro` |
+| Ton, Sprache, Speichern | Lautstärke, Sprache, Rückfragen | `volume`, `game_language`, `save_dialog` |
+| Bildschirm > Startbildschirm | Bildrate im Leerlauf, Lichtpunkte | `phoenix_idle_fps`, `phoenix_particles` |
+
+`RECOMP_ANISO=1 RECOMP_POST_AA=0` setzt `nativ-env.sh` nur noch ohne Sitzung (Messläufe, Replay); in der Sitzung stehen
+beide als Vorgabe in `settings.ini`. `RECOMP_OSD` setzt `session.sh` nur noch im Entwicklermodus.
+
+Bewusst nicht dabei: Kantenglättung (`post_aa`) und Nachschärfen (`sharpen`) – im gedrehten Ausgabepfad des Tablets
+(`post_present_rot`) laufen beide nicht. `frame_rate`, `ssao`, `full_res_world` und `online` gelten nur für Spiele, die
+sie anmelden; `frame_gen` ist auf der G71 ungetestet.
+
+Auf dem Tablet geprüft (Rayman): Leistungsanzeige im Bild, interne Auflösung 2× (Log, 60 → 18 fps), Zeichenpfad und
+Texturspeicher in der Umgebung des Spiels. Nur am Code geprüft: Texturfilter, Schatten, Steuerung, Rückfragen.
 
 ### Benachrichtigungen (phoenix-notify)
 
@@ -842,7 +927,9 @@ kein Desktop, kein Bildschirmschoner, keine Energieverwaltung (Gamepad-Eingaben 
 1. **Bootloader (S-Boot):** zeigt `logo.jpg` aus der param-Partition -- ersetzt durch das Phoenix-Bild, ebenso der
    Hinweis „bootloader is unlocked“ (`svb_orange.jpg`) und das Ladebild (`lpm.jpg`). Werkzeug:
    `scripts/tablet/param-logo.py` (baut aus der Sicherung `out/param/param-phoenix.img`; Reihenfolge, Rechte und der
-   Parameterblock von S-Boot bei 7 MiB bleiben unverändert).
+   Parameterblock von S-Boot bei 7 MiB bleiben unverändert). **Immer aus einer frischen Sicherung bauen**
+   (`--backup`): S-Boot ändert den Parameterblock im Betrieb. Stand 2026-12-03: Phoenix-System-Bootbild geflasht,
+   Sicherung davor `library/backup/2026-12-03-vor-phoenix-0.5/param.img`.
 2. **uniLoader:** löscht das Bild nicht mehr und schreibt keinen Text (`patches/uniloader-t510-silent.patch`, kein
    simplefb-Gerät).
 3. **Kernel:** Bootargs im eingebetteten DTB (`scripts/kernel/konsole-bootargs.txt`): `console=ttynull` als letzte
@@ -852,7 +939,7 @@ kein Desktop, kein Bildschirmschoner, keine Energieverwaltung (Gamepad-Eingaben 
 4. **phoenix-splash** (Bootrunlevel): legt dasselbe Bild einmal in den fbdev-Puffer und setzt dessen Modus
    (`scripts/tablet/phoenix-splash-hold`); X startet mit `-nocursor -background none` und übernimmt es.
 5. **X:** `phoenix-display-setup` zeigt zuerst den Vorhang (dasselbe Bild), dreht erst dahinter; das Dashboard blendet
-   es nach seinem ersten Bild in 700 ms aus. Ein Neustart des Dashboards in derselben Sitzung zeigt den Übergang nicht
+   es nach seinem ersten Bild in 900 ms aus (wächst dabei leicht, kurzes oranges Aufglühen). Ein Neustart des Dashboards in derselben Sitzung zeigt den Übergang nicht
    noch einmal.
 
 Beim Ausschalten blendet das Dashboard auf „Wird ausgeschaltet …“, `phoenix-power` legt Schwarz (Neustart: das

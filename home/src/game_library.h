@@ -51,7 +51,7 @@ public:
 	QVariantMap lastRun() const { return m_lastRun; }
 	Q_INVOKABLE void dismissLastRun();
 	// Vorhang für den Übergang (phoenix-curtain): öffnen mit Icon und Titel, ob er schon steht, wegnehmen
-	Q_INVOKABLE void startCurtain(const QUrl &icon, const QString &title);
+	Q_INVOKABLE void startCurtain(const QUrl &icon, const QString &title, double phaseMs = 0);   // phaseMs: Start des Ladebalkens (Date.now())
 	Q_INVOKABLE bool curtainReady() const;
 	Q_INVOKABLE void dismissCurtain();
 	// Kaltstart: Standbild liegt über dem ersten Bild, dann blendet das Dashboard es aus

@@ -1,3 +1,4 @@
+#include "input_probe.h"
 #include "gamepad_input.h"
 #include <QDir>
 #include <QGuiApplication>
@@ -13,7 +14,7 @@ static bool test_bit(const unsigned long *bits, int n) { return (bits[n / (8 * s
 
 GamepadInput::GamepadInput(QObject *parent) : QObject(parent) {
 	connect(&rescan, &QTimer::timeout, this, &GamepadInput::scan);
-	rescan.start(2000);
+	if (!qgetenv("PHOENIX_PROBE").contains("nopadscan")) rescan.start(2000);
 	repeat.setSingleShot(false);
 	connect(&repeat, &QTimer::timeout, this, [this] {
 		if (!repeatKey) { repeat.stop(); return; }
@@ -32,6 +33,7 @@ void GamepadInput::scan() {
 	for (const QString &name : names) {
 		const QString path = "/dev/input/" + name;
 		if (devs.contains(path)) continue;
+		if (!inputIsGamepad(name)) continue;   // (Touchscreen, Tasten, Sensoren: gar nicht erst öffnen)
 		const int fd = ::open(path.toLocal8Bit().constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 		if (fd < 0) continue;
 		unsigned long keys[(KEY_MAX + 1) / (8 * sizeof(long)) + 1] = {};

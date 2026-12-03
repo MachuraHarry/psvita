@@ -24,6 +24,7 @@ qt_add_executable(phoenix-home
     src/media_library.cpp src/media_library.h
     src/notification_store.cpp src/notification_store.h
     src/store_client.cpp src/store_client.h
+    src/frame_pacer.cpp src/frame_pacer.h
 )
 
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -76,7 +77,14 @@ qt_add_resources(phoenix-home "fonts"
     FILES assets/fonts/NotoSans-Light.ttf assets/fonts/NotoSans-Regular.ttf assets/fonts/NotoSans-Medium.ttf assets/fonts/NotoSans-Bold.ttf
 )
 
-target_link_libraries(phoenix-home PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::Concurrent Qt6::DBus)
+# Phoenix-Logo in Feuerfarben und der warme Schein (assets/make-assets.sh)
+qt_add_resources(phoenix-home "brand"
+    PREFIX "/"
+    BASE assets
+    FILES assets/phoenix-logo-512.png assets/phoenix-logo-128.png assets/glow.png
+)
+
+target_link_libraries(phoenix-home PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::Concurrent Qt6::DBus EGL)
 
 # phoenix-notify: Benachrichtigungsdienst der Sitzung (org.freedesktop.Notifications, Toasts auch über Spielen).
 # Absichtlich Qt Widgets statt Quick: im Spiel kein zweiter GL-Kontext, die Karte wird in Software gezeichnet.
@@ -87,10 +95,12 @@ qt_add_executable(phoenix-notify
     src/toast_window.cpp src/toast_window.h
 )
 qt_add_resources(phoenix-notify "notify_sounds" PREFIX "/" FILES sounds/notify.wav)
+qt_add_resources(phoenix-notify "notify_brand" PREFIX "/" BASE assets FILES assets/phoenix-logo-128.png)
 qt_add_resources(phoenix-notify "notify_fonts" PREFIX "/" BASE assets FILES assets/fonts/NotoSans-Regular.ttf assets/fonts/NotoSans-Medium.ttf)
 target_link_libraries(phoenix-notify PRIVATE Qt6::Widgets Qt6::DBus)
 # phoenix-curtain: schwarzer Vorhang über den Übergängen Dashboard <-> Spiel (Fensterwechsel und Bildschirmdrehung unsichtbar)
 qt_add_executable(phoenix-curtain src/curtain_main.cpp)
+qt_add_resources(phoenix-curtain "curtain_brand" PREFIX "/" BASE assets FILES assets/phoenix-logo-512.png)
 target_link_libraries(phoenix-curtain PRIVATE Qt6::Widgets)
 
 # phoenix-watchdog: Notbremse neben jedem Spiel (Guide 3 s halten oder F12), ohne Fenster -- ersetzt das Touch-Kreuz

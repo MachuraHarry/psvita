@@ -16,6 +16,7 @@
 #include "media_library.h"
 #include "notification_store.h"
 #include "store_client.h"
+#include "frame_pacer.h"
 #include <QDir>
 #include <QFontDatabase>
 #include <QTimer>
@@ -69,8 +70,12 @@ int main(int argc, char *argv[]) {
 	QSurfaceFormat::setDefaultFormat(fmt);
 	QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
 
+	// Kein Sammel-Atlas für kleine Bilder: jedes nachgeladene Symbol schreibt sonst in die 2048er-Atlas-Textur, und Panfrost
+	// kopiert dafür die ganze Textur um, solange sie noch gezeichnet wird -- 50-100 ms Stillstand je Wechsel (gemessen
+	// 2026-12-03, Mali-G71). Einzelne Texturen kosten ein paar Zeichenaufrufe mehr und sonst nichts.
+	if (!qEnvironmentVariableIsSet("QSG_ATLAS_SIZE_LIMIT")) qputenv("QSG_ATLAS_SIZE_LIMIT", "1");
 	QGuiApplication app(argc, argv);
-	app.setApplicationName("Phoenix");
+	app.setApplicationName("Phoenix System");
 	// Noto Sans aus dem Programm (Light, Regular, Medium, Bold): sonst fiele das Tablet auf DejaVu Sans zurück
 	for (const char *w : { "Light", "Regular", "Medium", "Bold" })
 		QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/NotoSans-%1.ttf").arg(QLatin1String(w)));
@@ -114,6 +119,9 @@ int main(int argc, char *argv[]) {
 	engine.rootContext()->setContextProperty("media", &media);
 	engine.rootContext()->setContextProperty("notifications", &notifications);
 	engine.rootContext()->setContextProperty("store", &store);
+	FramePacer pacer;   // Bildrate im Leerlauf (frame_pacer.h)
+	pacer.setIdleFps(consoleInfo.gameSetting("phoenix_idle_fps", "20").toInt());
+	engine.rootContext()->setContextProperty("pacer", &pacer);
 	// Hintergrundmusik des Menüs: PHOENIX_MUSIC, sonst NATIV_MUSIC, sonst ~/vita/home/menu-music.mp3 (liegt nur auf dem Tablet, nicht im Repo)
 	const QString musicEnv = envOr("PHOENIX_MUSIC", "NATIV_MUSIC");
 	const QString music = musicEnv.isEmpty() ? QDir::homePath() + "/vita/home/menu-music.mp3" : musicEnv;
@@ -122,6 +130,7 @@ int main(int argc, char *argv[]) {
 	engine.rootContext()->setContextProperty("probe", envOr("PHOENIX_PROBE", "NATIV_PROBE"));
 	QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
 	engine.loadFromModule("Phoenix", "Main");
+	if (QQuickWindow *w = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow *>(engine.rootObjects().first())) pacer.attach(w);
 	GamepadInput gamepads;   // Controller (auch das Handy-Gamepad) als Pfeile/Enter/Escape
 	devAutomation(engine);
 	return app.exec();

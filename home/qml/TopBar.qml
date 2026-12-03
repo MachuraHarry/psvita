@@ -70,8 +70,8 @@ Item {
                 anchors.fill: parent
                 radius: width / 2
                 gradient: Gradient {
-                    GradientStop { position: 0; color: "#ff7a18" }
-                    GradientStop { position: 1; color: "#e23b2f" }
+                    GradientStop { position: 0; color: Theme.fireOrange }
+                    GradientStop { position: 1; color: Theme.fireRed }
                 }
                 Text { anchors.centerIn: parent; text: "N"; color: "white"; font { family: Theme.font; pixelSize: 25; weight: Font.Medium } }
             }

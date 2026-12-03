@@ -4005,7 +4005,7 @@ index f051b47..59e3b15 100644
  double plat_cpu_seconds(void) {
  	struct rusage ru; getrusage(RUSAGE_SELF, &ru);
 diff --git c/runtime/ui/overlay.cpp w/runtime/ui/overlay.cpp
-index 276150e..171a48f 100644
+index 276150e..965b61c 100644
 --- c/runtime/ui/overlay.cpp
 +++ w/runtime/ui/overlay.cpp
 @@ -121,6 +121,12 @@ static void build_prep(void); static void build_prep_corner(float w, float hgt,
@@ -4031,6 +4031,21 @@ index 276150e..171a48f 100644
  	ImGui_ImplSDLGPU3_InitInfo info = {};
  	info.Device = device; info.ColorTargetFormat = color_fmt; info.MSAASamples = SDL_GPU_SAMPLECOUNT_1;
  	if (!ImGui_ImplSDLGPU3_Init(&info)) {
+@@ -903,11 +912,11 @@ static void build_toasts(float w, float hgt, double t) {
+ 		const float cw = widest + 2 * pad + edge, ch = (q.title[0] ? lh : 0) + lines * lh + 2 * pad - (lh - fs);
+ 		const float x0 = w - fs * 0.75f - cw + (1 - in) * fs * 1.5f;
+ 		const ImVec2 p0(x0, y), p1(x0 + cw, y + ch);
+-		dl->AddRectFilled(p0, p1, IM_COL32(18, 20, 26, (int)(a * 235)), fs * 0.4f);
+-		dl->AddRectFilled(p0, ImVec2(p0.x + edge, p1.y), IM_COL32(255, 186, 72, (int)(a * 255)), fs * 0.4f, ImDrawFlags_RoundCornersLeft);
++		dl->AddRectFilled(p0, p1, IM_COL32(31, 25, 23, (int)(a * 235)), fs * 0.4f);
++		dl->AddRectFilled(p0, ImVec2(p0.x + edge, p1.y), IM_COL32(245, 87, 4, (int)(a * 255)), fs * 0.4f, ImDrawFlags_RoundCornersLeft);
+ 		dl->AddRect(p0, p1, IM_COL32(255, 255, 255, (int)(a * 40)), fs * 0.4f);
+ 		float cy = y + pad, cx = x0 + edge + pad;
+-		if (q.title[0]) { dl->AddText(font, fs, ImVec2(cx, cy), IM_COL32(255, 196, 92, (int)(a * 255)), q.title); cy += lh; }
++		if (q.title[0]) { dl->AddText(font, fs, ImVec2(cx, cy), IM_COL32(253, 134, 12, (int)(a * 255)), q.title); cy += lh; }
+ 		for (int k = 0; k < nt; k++) {
+ 			if (tok[k].brk) continue;
+ 			const ImVec2 at(cx + tx[k], cy + ty_line[k] * lh);
 @@ -936,7 +945,7 @@ static void build_pause_banner(float w, float hgt) {
   * (metrics.c's F1 lines) -- no window, no input, the foreground draw list only */
  static const OverlayMark *g_marks; static int g_nmarks;
@@ -4175,20 +4190,22 @@ index 276150e..171a48f 100644
  	ImGui::End();
  	ImGui::PopStyleVar();
  }
-@@ -1638,13 +1690,88 @@ static void build_quit(void) {
+@@ -1638,13 +1690,104 @@ static void build_quit(void) {
  	ImGui::End();
  	ImGui::PopStyleVar();
  }
 +/* ---- Phoenix-Konsole: das Spielmenü (RECOMP_CONSOLE_MENU=1, overlay.h) ----
-+ * Eine Karte in der Optik von Phoenix Home (Fläche #1c1e24, Schrift Noto Sans über RECOMP_UI_FONT, der gewählte Knopf
-+ * weiß mit dunkler Schrift): der Spielname, "Fortsetzen", "Spiel beenden" mit Rückfrage. Größen nach der kurzen
++ * Eine Karte in der Optik von Phoenix System (Fläche #1f1917, Schrift Noto Sans über RECOMP_UI_FONT, der gewählte Knopf
++ * weiß mit dunkler Schrift und orangem Schein): der Spielname, "Fortsetzen", "Spiel beenden" mit Rückfrage. Größen nach der kurzen
 + * Bildschirmseite (1200 px = das Raster des Dashboards). Steuerkreuz/Stick wählen, ✕ bestätigt, ○ geht zurück
 + * (Escape und Guide schließen wie beim großen Menü, window.c); Touch tippt. Eine Bitte, das Fenster zu schließen
-+ * (g_quit_card), landet direkt bei der Rückfrage. */
++ * (g_quit_card), landet direkt bei der Rückfrage. "Spiel beenden" blendet erst in 250 ms auf den Grund des Schleiers
++ * (#070201, phoenix-curtain) ab und beendet dann: kein harter Schnitt vom Spielbild zum Schleier. */
 +static int g_cfocus, g_cfocus_next; static bool g_cfocus_req;
++static float g_quit_fade = -1;   /* Sekunden seit "Spiel beenden" (< 0: nicht am Beenden) */
 +static bool console_button(const char *label, int idx, float width, float height, float font, bool danger) {
 +	const bool foc = g_cfocus == idx;
-+	const ImVec4 white(1, 1, 1, 1), ink(0.063f, 0.071f, 0.086f, 1), red(1.0f, 0.302f, 0.416f, 1), dark_red(0.78f, 0.10f, 0.22f, 1);   /* (Theme.danger #ff4d6a) */
++	const ImVec4 white(1, 1, 1, 1), ink(0.102f, 0.059f, 0.039f, 1), red(1.0f, 0.231f, 0.310f, 1), dark_red(0.78f, 0.09f, 0.14f, 1);   /* (Theme.textOnLight #1a0f0a, Theme.danger #ff3b4f) */
 +	ImGui::PushStyleColor(ImGuiCol_Button, foc ? white : ImVec4(1, 1, 1, 0.08f));
 +	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, foc ? white : ImVec4(1, 1, 1, 0.14f));
 +	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.86f, 0.88f, 0.92f, 1));
@@ -4198,6 +4215,13 @@ index 276150e..171a48f 100644
 +	const bool hit = ImGui::Button(label, ImVec2(width, height));
 +	ImGui::PopFont();
 +	if (ImGui::IsItemFocused() || ImGui::IsItemHovered()) g_cfocus_next = idx;
++	if (foc) {   /* Fokus wie im Dashboard (FocusFrame.qml): weiß, außen ein warmer Schein in Orange und Rot */
++		const float k = height / 76.0f, r = ImGui::GetStyle().FrameRounding;
++		const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
++		ImDrawList *dl = ImGui::GetWindowDrawList();
++		dl->AddRect(ImVec2(a.x - 4 * k, a.y - 4 * k), ImVec2(b.x + 4 * k, b.y + 4 * k), IM_COL32(245, 87, 4, 110), r + 4 * k, 0, 4 * k);
++		dl->AddRect(ImVec2(a.x - 9 * k, a.y - 9 * k), ImVec2(b.x + 9 * k, b.y + 9 * k), IM_COL32(222, 38, 1, 40), r + 9 * k, 0, 5 * k);
++	}
 +	ImGui::PopStyleColor(4);
 +	return hit;
 +}
@@ -4213,7 +4237,7 @@ index 276150e..171a48f 100644
 +	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 14 * k);
 +	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(14 * k, 14 * k));
 +	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
-+	ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.110f, 0.118f, 0.141f, 1));   /* (#1c1e24: die Menüs von Phoenix Home) */
++	ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.122f, 0.098f, 0.090f, 1));   /* (#1f1917: Theme.menuSolid von Phoenix System) */
 +	ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1, 1, 1, 0.10f));
 +	ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));   /* (der gewählte Knopf ist weiß: kein zusätzlicher Rahmen) */
 +	ImGui::Begin("##nativmenu", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
@@ -4241,10 +4265,10 @@ index 276150e..171a48f 100644
 +		if (console_button("Spiel beenden", 1, bw, bh, 30 * k, false)) { g_console_confirm = true; g_cfocus = g_cfocus_next = 2; g_cfocus_req = true; }
 +	} else {
 +		if (console_button("Abbrechen", 2, bw, bh, 30 * k, false)) { if (g_quit_card) overlay_close(); else { g_console_confirm = false; g_cfocus = g_cfocus_next = 1; g_cfocus_req = true; } }
-+		if (console_button("Spiel beenden", 3, bw, bh, 30 * k, true)) g_want_quit = true;
++		if (console_button("Spiel beenden", 3, bw, bh, 30 * k, true) && g_quit_fade < 0) g_quit_fade = 0;
 +	}
 +	/* ○: zurück (aus der Rückfrage ins Menü, sonst weiterspielen) */
-+	if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
++	if (g_quit_fade < 0 && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {   /* (nicht mehr beim Abblenden) */
 +		if (g_console_confirm && !g_quit_card) { g_console_confirm = false; g_cfocus = g_cfocus_next = 1; g_cfocus_req = true; }
 +		else overlay_close();
 +	}
@@ -4252,6 +4276,13 @@ index 276150e..171a48f 100644
 +	ImGui::PopStyleColor(3);
 +	ImGui::PopStyleVar(5);
 +	g_cfocus = g_cfocus_next;
++	if (g_quit_fade >= 0) {   /* auf den Grund des Schleiers abblenden (sanft anlaufend), dann beenden */
++		g_quit_fade += ImGui::GetIO().DeltaTime;
++		const float u = fminf(1.0f, g_quit_fade / 0.25f), a = u * u * (3 - 2 * u);
++		ImGui::GetForegroundDrawList()->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), IM_COL32(7, 2, 1, (int)(a * 255)));
++		/* (window.c beendet beim nächsten Bild mit _exit; bis dahin ist mindestens ein ganz dunkles Bild draußen) */
++		static bool sent; if (g_quit_fade >= 0.28f && !sent) { sent = true; g_want_quit = true; }
++	}
 +}
  void overlay_frame(SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *target, uint32_t w, uint32_t h, double dt_s) {
  	if (!overlay_is_open()) return;
@@ -4265,7 +4296,7 @@ index 276150e..171a48f 100644
  	/* headless (the dump's HUD check): only with something to show. Windowed: every present -- the bar's
  	 * hover and timers, the cursor and the capture flag live in this frame (a frame that draws nothing is
  	 * a few microseconds of CPU and no render pass: render_frame) */
-@@ -1685,6 +1812,11 @@ void overlay_render_forced(SDL_GPUDevice *device, SDL_GPUTexture *target, uint32
+@@ -1685,6 +1828,11 @@ void overlay_render_forced(SDL_GPUDevice *device, SDL_GPUTexture *target, uint32
  		return;
  	}
  	if (!strcmp(ui, "quit")) { for (int i = 0; i < 3; i++) forced_frame(device, target, w, h, i == 2, build_quit); return; }   /* (the quit card) */
@@ -4277,7 +4308,7 @@ index 276150e..171a48f 100644
  	if (!strcmp(ui, "msgdlg") || !strcmp(ui, "ime")) {   /* (a sample message dialog / text-input dialog) */
  		g_cdlg_demo = ui[0] == 'm' ? 1 : 2;
  		for (int i = 0; i < 3; i++) forced_frame(device, target, w, h, i == 2, g_cdlg_demo == 1 ? +[] { ImVec2 d = ImGui::GetIO().DisplaySize; build_msg_dialog(d.x, d.y); } : +[] { ImVec2 d = ImGui::GetIO().DisplaySize; build_ime_dialog(d.x, d.y); });
-@@ -1701,7 +1833,7 @@ void overlay_render_forced(SDL_GPUDevice *device, SDL_GPUTexture *target, uint32
+@@ -1701,7 +1849,7 @@ void overlay_render_forced(SDL_GPUDevice *device, SDL_GPUTexture *target, uint32
  	}
  	if (!strcmp(ui, "toast")) g_force_toast = true;
  	else { g_force_bar = true; if (strcmp(ui, "bar")) g_force_menu = ui; }

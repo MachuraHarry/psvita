@@ -47,13 +47,22 @@ Item {
     readonly property var hero: kind === "store" ? { background: storeFeature.background || "", icon: storeFeature.icon || "" }
                               : kind === "library" ? ({}) : current
     // Store-Eintrag des gewählten Spiels (Größe, Erweiterungen), {} wenn es nicht im Store liegt
-    readonly property var storeInfo: {
+    readonly property var storeById: {
         store.revision
-        const id = current.gameId || ""
-        if (!id) return ({})
-        for (let i = 0; i < store.count; i++) { const e = store.get(i); if (e.id === id) return e }
-        return ({})
+        const m = {}
+        for (let i = 0; i < store.count; i++) { const e = store.get(i); m[e.id] = e }
+        return m
     }
+    readonly property var storeInfo: storeById[calm.gameId || ""] || ({})
+
+    // Die beruhigte Auswahl: folgt `current` erst, wenn der Wechsel ausgelaufen ist. Alles unter dem Falz (Hub-Karten,
+    // Medien, Store-Angaben) hängt daran statt an `current` -- der Neuaufbau kostete sonst bei jedem Tastendruck
+    // 60-100 ms mitten in der Animation (gemessen 2026-12-03). Beim schnellen Durchblättern entsteht so gar nichts.
+    property var calm: ({})
+    readonly property string calmKind: calm.kind || "game"
+    function settle() { const t = Date.now(); calmTimer.stop(); calm = current; warmTimer.restart(); if (probe.indexOf("fpslog") >= 0) console.log("taste: beruhigt", Date.now() - t, "ms") }
+    Timer { id: calmTimer; interval: Theme.heroFade + 80; onTriggered: page.settle() }
+    onZoneChanged: if (zone !== "tiles" && calmTimer.running) settle()
     function downloading(id) { return !!id && store.busy && store.activeId === id && (store.operation === "install" || store.operation === "install-dlc") }
 
     signal launchGame(string id)
@@ -77,10 +86,11 @@ Item {
     }
 
     // ---- Spiel-Hub: Reihen aus Karten (Store-Kachel: Spiele aus dem Store) ----
-    readonly property var media: kind === "game" && current.gameId ? games.media(current.gameId) : []
+    readonly property var media: probe.indexOf("nomedia") >= 0 ? [] : calmKind === "game" && calm.gameId ? games.media(calm.gameId) : []
     readonly property var hubRows: {
-        const c = current, rows = []
-        if (kind === "game" && c.gameId) {
+        const c = calm, rows = []
+        if (probe.indexOf("nohub") >= 0) return rows
+        if (calmKind === "game" && c.gameId) {
             const act = [{ title: c.lastPlayedTs ? "Weiterspielen" : "Jetzt spielen", sub: c.lastPlayedTs ? "zuletzt " + c.lastPlayed : "noch nicht gespielt",
                            image: c.background || c.icon || "", act: "play" },
                          { title: "Spielstände", sub: "sichern und laden", glyph: "save", act: "saves" }]
@@ -94,7 +104,7 @@ Item {
             rows.push({ title: "Aktivitäten", cards: act, w: 340, h: 192 })
             // Medien liegen unter dem Falz. Erst laden, wenn der Hub offen ist, sonst decodiert jeder Kachelwechsel bis zu acht Bilder
             if (page.zone === "hub" && media.length) rows.push({ title: "Medien", cards: media.map((u, i) => ({ image: u, act: "view", n: i })), w: 340, h: 192 })
-        } else if (kind === "store") {
+        } else if (calmKind === "store") {
             const cards = []
             for (let i = 0; i < store.count && cards.length < 8; i++) {
                 const e = store.get(i)
@@ -110,7 +120,7 @@ Item {
         return Math.max(1, Math.round(n / 1048576)) + " MB"
     }
     function hubAct(card) {
-        if (!card) return
+        if (!card || calmTimer.running) return   // (die Karten zeigen noch das vorige Spiel)
         if (card.act === "play") launchGame(current.gameId)
         else if (card.act === "saves") saves(current.gameId)
         else if (card.act === "options") options(current.gameId)
@@ -160,7 +170,7 @@ Item {
     // erstes Spiel wählen (die Store-Kachel steht davor), beim Start und wenn die Reihe neu gefüllt wird
     function selectFirstGame() { tiles.currentIndex = homeRow.count > 2 ? 1 : 0 }
     function selectId(id) { const r = homeRow.indexOf(id); if (r >= 0) tiles.currentIndex = r }
-    Component.onCompleted: { selectFirstGame(); warmTimer.restart() }
+    Component.onCompleted: { selectFirstGame(); settle() }
     Connections {
         target: homeRow
         function onCountChanged() { page.selectFirstGame() }
@@ -176,7 +186,7 @@ Item {
     Timer {
         id: warmTimer
         interval: 400
-        onTriggered: page.warmQueue = page.kind === "game" ? page.media.slice() : []
+        onTriggered: page.warmQueue = page.calmKind === "game" ? page.media.slice() : []
     }
     Timer {
         interval: 160
@@ -190,7 +200,8 @@ Item {
         hubRow = 0; hubIdx = 0
         if (idx >= buttonCount()) idx = 0
         warmQueue = []; warmOne = ""
-        warmTimer.restart()
+        warmTimer.stop()
+        calmTimer.restart()
     }
 
     // ---- Inhalt: scrollt beim Wechsel in den Hub als Ganzes nach oben ----
@@ -216,12 +227,13 @@ Item {
             readonly property real lead: currentIndex === 1 ? Theme.tileSize + Theme.gap : 0
             preferredHighlightBegin: Theme.rowIndent + lead
             preferredHighlightEnd: Theme.rowIndent + lead + 1
-            highlightMoveDuration: Theme.normal
+            highlightMoveDuration: Theme.tileMove
             highlightMoveVelocity: -1
             highlightResizeDuration: 0
             flickDeceleration: 2600
             maximumFlickVelocity: 6000
             keyNavigationEnabled: false
+            cacheBuffer: probe.indexOf("nocache") >= 0 ? 320 : 6000   // alle Kacheln der Reihe bleiben angelegt: beim Wechsel entsteht nichts neu
             delegate: GameTile {
                 required property int index
                 required property var model
@@ -266,8 +278,8 @@ Item {
                 font { family: Theme.font; pixelSize: 92; weight: Font.Bold }
                 ParallelAnimation {
                     id: titleIn
-                    NumberAnimation { target: title; property: "opacity"; from: 0; to: 1; duration: Theme.normal; easing.type: Theme.ease }
-                    NumberAnimation { target: title; property: "x"; from: 30; to: 0; duration: Theme.normal; easing.type: Theme.ease }
+                    NumberAnimation { target: title; property: "opacity"; from: 0; to: 1; duration: Theme.heroText; easing.type: Theme.ease }
+                    NumberAnimation { target: title; property: "x"; from: 30; to: 0; duration: Theme.heroText; easing.type: Theme.ease }
                 }
             }
             Text {
@@ -275,10 +287,10 @@ Item {
                 SequentialAnimation {
                     id: metaIn
                     PropertyAction { target: meta; property: "opacity"; value: 0 }
-                    PauseAnimation { duration: 70 }
+                    PauseAnimation { duration: 110 }
                     ParallelAnimation {
-                        NumberAnimation { target: meta; property: "opacity"; to: 1; duration: Theme.normal; easing.type: Theme.ease }
-                        NumberAnimation { target: meta; property: "x"; from: 24; to: 0; duration: Theme.normal; easing.type: Theme.ease }
+                        NumberAnimation { target: meta; property: "opacity"; to: 1; duration: Theme.heroText; easing.type: Theme.ease }
+                        NumberAnimation { target: meta; property: "x"; from: 24; to: 0; duration: Theme.heroText; easing.type: Theme.ease }
                     }
                 }
                 text: {
@@ -304,10 +316,10 @@ Item {
                 SequentialAnimation {
                     id: buttonsIn
                     PropertyAction { target: buttons; property: "opacity"; value: 0 }
-                    PauseAnimation { duration: 130 }
+                    PauseAnimation { duration: 200 }
                     ParallelAnimation {
-                        NumberAnimation { target: buttons; property: "opacity"; to: 1; duration: Theme.normal; easing.type: Theme.ease }
-                        NumberAnimation { target: buttons; property: "x"; from: 24; to: 0; duration: Theme.normal; easing.type: Theme.ease }
+                        NumberAnimation { target: buttons; property: "opacity"; to: 1; duration: Theme.heroText; easing.type: Theme.ease }
+                        NumberAnimation { target: buttons; property: "x"; from: 24; to: 0; duration: Theme.heroText; easing.type: Theme.ease }
                     }
                 }
                 PsButton {
@@ -335,11 +347,13 @@ Item {
             opacity: page.ease(page.stage(0.5, 0.5))
             transform: Translate { y: 80 * (1 - page.ease(page.stage(0.5, 0.5))) }
             Repeater {
-                model: page.hubRows
+                // Zahl statt Liste als Modell: wechselt das Spiel, bleiben Reihen und Karten bestehen und bekommen nur
+                // neue Inhalte. Mit der Liste als Modell entstand bei jedem Wechsel alles neu (~100 ms Stillstand).
+                model: page.hubRows.length
                 delegate: Column {
                     id: hubRowItem
                     required property int index
-                    required property var modelData
+                    readonly property var modelData: page.hubRows[index] || ({ title: "", cards: [], w: 340, h: 192 })
                     spacing: 18
                     Text {
                         text: hubRowItem.modelData.title
@@ -349,10 +363,10 @@ Item {
                     Row {
                         spacing: 20
                         Repeater {
-                            model: hubRowItem.modelData.cards
+                            model: hubRowItem.modelData.cards.length
                             delegate: PsCard {
                                 required property int index
-                                required property var modelData
+                                readonly property var modelData: hubRowItem.modelData.cards[index] || ({})
                                 artWidth: hubRowItem.modelData.w
                                 artHeight: hubRowItem.modelData.h
                                 image: modelData.image || ""

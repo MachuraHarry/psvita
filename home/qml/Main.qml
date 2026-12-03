@@ -19,7 +19,7 @@ Window {
     visibility: Window.FullScreen
     width: 1920; height: 1200
     color: Theme.bgBottom
-    title: "Phoenix"
+    title: "Phoenix System"
 
     // X bleibt hochkant (1200x1920): kein Modeset beim Wechsel zum Spiel, kein Drehpass des X-Servers auf der GPU. Das
     // Dashboard rechnet weiter in 1920x1200 und dreht sein Bild selbst -- das contentItem des Fensters wird aufs Querformat
@@ -49,6 +49,7 @@ Window {
     onFrameSwapped: {
         frames++
         if (perfPanel.visible) noteSwap()
+        if (fpsLog) { const t = Date.now(); if (logSwap > 0 && t - logSwap > 24) longFrames.push(t - logSwap); logSwap = t }
         if (firstFrame) return
         bootWaitFrames++
         // Boot-Bild muss im ersten ausgegebenen Frame schon drin sein, sonst blitzt das Dashboard auf
@@ -57,11 +58,14 @@ Window {
         if (bootHandoff) { games.dismissBootCurtain(); bootReveal.restart() }
         else games.dismissCurtain()   // (Vorhang der Sitzung weg: Spielrückkehr)
     }
-    Timer { interval: 1000; running: true; repeat: true; onTriggered: { win.fps = win.frames; win.frames = 0; win.frameMaxShown = win.frameMax; win.frameMax = 0 } }
+    Timer { interval: 1000; running: true; repeat: true; onTriggered: { win.fps = win.frames; win.frames = 0; win.frameMaxShown = win.frameMax; win.frameMax = 0; if (fpsLog) { console.log("fps", win.fps, pacer.idle ? "leerlauf" : "aktiv", "lang:", longFrames.join(" ")); longFrames = [] } } }
     // längstes Bild der letzten Sekunde (Leistungsanzeige im Entwicklermodus)
     property real lastSwap: 0
     property int frameMax: 0
     property int frameMaxShown: 0
+    readonly property bool fpsLog: probe.indexOf("fpslog") >= 0   // PHOENIX_PROBE=fpslog: Bildrate und lange Bilder je Sekunde nach stderr
+    property real logSwap: 0
+    property var longFrames: []
     function noteSwap() { const t = Date.now(); if (lastSwap > 0) frameMax = Math.max(frameMax, t - lastSwap); lastSwap = t }
 
     property int tab: 0                  // 0 Spiele, 1 Medien
@@ -119,7 +123,7 @@ Window {
             SoundEffect { objectName: "open"; source: "qrc:/sounds/open.wav"; volume: sfx.vol },
             SoundEffect { objectName: "start"; source: "qrc:/sounds/start.wav"; volume: sfx.vol * 1.2 }
         ]
-        function play(name) { for (let i = 0; i < fx.length; i++) if (fx[i].objectName === name) { fx[i].play(); return } }
+        function play(name) { if (probe.indexOf("nosfx") >= 0) return; for (let i = 0; i < fx.length; i++) if (fx[i].objectName === name) { fx[i].play(); return } }
     }
 
     function route(k) {
@@ -171,13 +175,21 @@ Window {
         property real aspect: width / Math.max(1, height)
         Behavior on glow1 { ColorAnimation { duration: Theme.slow } }
         // die Lichtflecken wandern langsam: 15 Schritte pro Sekunde reichen, die Ebene wird nur dann neu gerechnet
-        Timer { interval: 66; running: true; repeat: true; onTriggered: bg.time += 0.066 }
+        Timer { interval: 66; running: bg.visible; repeat: true; onTriggered: bg.time += 0.066 }
     }
+    // Bildrate: volle 60, solange etwas Sichtbares flüssig laufen muss; sonst drosselt der Pacer nach ein paar Sekunden
+    // ohne Eingabe (frame_pacer.h). Die Partikel driften so langsam, dass der Unterschied nicht zu sehen ist.
+    Binding { target: pacer; property: "hold"; value: win.launching || !win.firstFrame || introAnim.running || bootReveal.running || bootFadeOut.running || returnFade.running || powerFade.running || mediaPage.viewer === "video" }
+    Connections { target: consoleInfo; function onSettingsChanged() { pacer.idleFps = parseInt(consoleInfo.gameSetting("phoenix_idle_fps", "20")) } }
+    // PHOENIX_PROBE=spin: ein unsichtbares Element erzwingt jedes Bild (Kosten eines Bildes ohne Partikel messen)
+    Rectangle { width: 1; height: 1; color: "#01000000"; visible: probe.indexOf("spin") >= 0; RotationAnimation on rotation { running: probe.indexOf("spin") >= 0; from: 0; to: 360; duration: 1000; loops: Animation.Infinite } }
+    readonly property bool particlesOn: { consoleInfo.settingsRevision; return consoleInfo.gameSetting("phoenix_particles", "1") !== "0" }
 
     HeroBackground {
         id: hero
         anchors.fill: parent
-        source: win.heroGame.background || ""
+        source: probe.indexOf("nohero") >= 0 ? "" : win.heroGame.background || ""
+        visible: probe.indexOf("noheroall") < 0
         fallbackIcon: win.heroGame.icon || ""
         opacity: win.app === "store" ? 0 : win.app === "library" ? 0.3 : win.tab === 1 ? 0 : 1   // Bibliothek nur angedeutet, Medien ohne Motiv
         Behavior on opacity { NumberAnimation { duration: Theme.normal } }
@@ -196,7 +208,7 @@ Window {
     // Weiße Lichtkegel, dieselbe Helligkeit wie die Partikel, kein Blau
     Item {
         anchors.fill: parent
-        visible: motes.running
+        visible: motes.running && probe.indexOf("nocones") < 0
         Repeater {
             model: 2
             Rectangle {
@@ -223,7 +235,7 @@ Window {
         id: motes
         anchors.fill: parent
         opacity: 0.18
-        running: !win.launching && probe.indexOf("noparticles") < 0
+        running: !win.launching && win.particlesOn && probe.indexOf("noparticles") < 0
         ImageParticle {
             groups: ["large"]
             source: "qrc:///particleresources/fuzzydot.png"
@@ -273,8 +285,11 @@ Window {
         focus: !win.settingsOpen
         Keys.onPressed: (e) => {
             const wasLaunching = win.launching, dark = display.brightness === 0 && display.maxBrightness > 0
+            const t0 = Date.now()
             e.accepted = win.route(e.key)
+            const t1 = Date.now()
             if (e.accepted && !wasLaunching && !win.launching && !dark) win.keySound(e.key)
+            if (win.fpsLog) console.log("taste: route", t1 - t0, "ms, ton", Date.now() - t1, "ms")
         }
     }
 
@@ -292,7 +307,7 @@ Window {
             property int index: 0
             anchors.fill: parent
             opacity: win.tab === index ? 1 : 0
-            visible: opacity > 0
+            visible: opacity > 0 && probe.indexOf("nopages") < 0
             x: (index - win.tab) * 80 * (win.tab === index ? 0 : 1)
             Behavior on opacity { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
             Behavior on x { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
@@ -327,7 +342,7 @@ Window {
         id: topBar
         anchors { left: parent.left; right: parent.right; top: parent.top }
         transform: Translate { id: topBarShift }
-        visible: mediaPage.viewer === "" && opacity > 0
+        visible: mediaPage.viewer === "" && opacity > 0 && probe.indexOf("notopbar") < 0
         opacity: (win.app === "" ? 1 : 0) * (win.tab === 0 ? 1 - homePage.scrollPos : 1)
         Behavior on opacity { enabled: introAnim.running === false; NumberAnimation { duration: Theme.normal } }
         fps: win.fps
@@ -425,6 +440,14 @@ Window {
     // der Titel erscheint, Musik aus; dann Anfrage schreiben und beenden (das Spiel startet hinter Schwarz) ----
     property bool launching: false
     property string launchId: ""
+    property real launchT0: 0
+    property real launchClock: 0         // ms seit launchT0 (Ladebalken, Glühen des Logos)
+    NumberAnimation on launchClock { running: win.launching; from: 0; to: 600000; duration: 600000 }
+    // Lauflicht des Ladebalkens (0..1): hin und zurück in 2 x 1400 ms, sanft an- und auslaufend (curtain_main.cpp barPos)
+    function barPos(t) {
+        const u = (Math.max(0, t) % 2800) / 2800, x = u < 0.5 ? u * 2 : 2 - u * 2
+        return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2
+    }
     function launch(id) {
         if (launching || !id) return
         const g = games.byId(id)
@@ -432,6 +455,7 @@ Window {
         launchIcon.source = g.icon || ""
         launchTitle.text = g.title || id
         launchId = id
+        launchT0 = Date.now()   // (Null des Ladebalkens; der Schleier übernimmt ihn mit --phase-ms)
         // Start: die gewählte Kachel (Startseite), sonst klein in der Mitte
         const r = tab === 0 && app === "" ? homePage.tileRect() : null
         const size = 300
@@ -457,6 +481,50 @@ Window {
         width: 300; height: width
         fillMode: Image.PreserveAspectCrop
         smooth: true; mipmap: true
+    }
+    // Schleier-Bild (phoenix-curtain): warmer Schein hinter dem Icon, oranger Ladebalken, Phoenix-Logo unten rechts.
+    // Lage, Farben und Zeitverlauf wie in src/curtain_main.cpp -- am Ende der Startanimation sind beide Bilder gleich.
+    Image {
+        id: launchGlow
+        z: 205
+        visible: win.launching
+        source: "qrc:/glow.png"
+        width: 1120; height: 1120
+        x: (win.contentItem.width - width) / 2
+        y: win.contentItem.height / 2 - 60 - height / 2
+        smooth: true
+        opacity: 0.20 * launchTitle.opacity
+    }
+    Item {
+        id: launchBar
+        z: 210
+        visible: win.launching
+        width: 360; height: 6
+        x: (win.contentItem.width - width) / 2
+        y: win.contentItem.height / 2 + 260
+        opacity: launchTitle.opacity
+        Rectangle { anchors.fill: parent; radius: 3; color: Qt.rgba(1, 1, 1, 26 / 255) }
+        Rectangle {
+            width: parent.width * 0.4; height: parent.height; radius: 3
+            x: win.barPos(win.launchClock) * (parent.width - width)
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: Theme.fireRed }
+                GradientStop { position: 0.55; color: Theme.fireOrange }
+                GradientStop { position: 1; color: Theme.fireYellow }
+            }
+        }
+    }
+    Image {
+        id: launchLogo
+        z: 210
+        visible: win.launching
+        source: "qrc:/phoenix-logo-512.png"
+        height: 64; width: height * 334 / 512
+        x: win.contentItem.width - 92 - width
+        y: win.contentItem.height - 70 - height
+        smooth: true; mipmap: true
+        opacity: launchTitle.opacity * (0.725 + 0.175 * Math.sin(2 * Math.PI * win.launchClock / 2400))
     }
     Text {
         id: launchTitle
@@ -486,7 +554,7 @@ Window {
         PauseAnimation { duration: 450 }
         // ganz schwarz, Icon und Titel bleiben: genau das Bild, das der Vorhang (phoenix-curtain) zeigt
         NumberAnimation { target: curtain; property: "opacity"; to: 1; duration: 300 }
-        ScriptAction { script: { games.startCurtain(launchIcon.source, launchTitle.text); curtainWait.waited = 0; curtainWait.start() } }
+        ScriptAction { script: { games.startCurtain(launchIcon.source, launchTitle.text, win.launchT0); curtainWait.waited = 0; curtainWait.start() } }
     }
     // erst wenn der Vorhang steht, beenden: Fensterwechsel und Bildschirmdrehung passieren unsichtbar dahinter
     Timer {
@@ -509,7 +577,7 @@ Window {
         id: returnCover
         z: 7990
         anchors.fill: parent
-        color: "#070201"
+        color: Theme.curtain
         opacity: win.returnFromGame ? 1 : 0
         visible: opacity > 0
         MouseArea { anchors.fill: parent; enabled: returnCover.opacity > 0.5 }
@@ -526,7 +594,10 @@ Window {
             returnFade.start()
         }
     }
-    NumberAnimation { id: returnFade; target: returnCover; property: "opacity"; to: 0; duration: Theme.normal + 100; easing.type: Easing.OutCubic }
+    NumberAnimation {
+        id: returnFade; target: returnCover; property: "opacity"; to: 0; duration: Theme.normal + 100; easing.type: Easing.OutCubic
+        onStarted: if (introAnim.paused) introAnim.resume()   // (die Startsequenz wartet bis hierher: sie soll zu sehen sein)
+    }
     // Kaltstart: dasselbe Standbild wie der Vorhang, ausgeblendet erst nach dessen Weggang
     property bool bootHandoff: games.bootFadePending()
 
@@ -554,10 +625,28 @@ Window {
             bootFadeOut.start()
         }
     }
-    NumberAnimation {
+    // Bootbild -> Dashboard "wie ein Phoenix": das Bild wächst leicht und blendet aus, in der Mitte glüht es kurz orange
+    // auf; dahinter läuft die Startsequenz (Leiste und Kacheln gleiten herein) -- sie wartet bis hierher
+    Image {
+        id: bootGlow
+        z: 8001
+        visible: opacity > 0
+        opacity: 0
+        source: win.bootHandoff ? "qrc:/glow.png" : ""
+        width: 1500; height: 1500
+        anchors.centerIn: parent
+        anchors.verticalCenterOffset: -110
+        smooth: true
+    }
+    ParallelAnimation {
         id: bootFadeOut
-        target: bootFade; property: "opacity"; to: 0
-        duration: Theme.slow; easing.type: Easing.OutCubic
+        onStarted: if (introAnim.paused) introAnim.resume()
+        NumberAnimation { target: bootFade; property: "opacity"; to: 0; duration: 900; easing.type: Easing.InOutQuad }
+        NumberAnimation { target: bootFade; property: "scale"; from: 1; to: 1.06; duration: 900; easing.type: Easing.OutCubic }
+        SequentialAnimation {
+            NumberAnimation { target: bootGlow; property: "opacity"; from: 0; to: 0.28; duration: 220; easing.type: Easing.OutQuad }
+            NumberAnimation { target: bootGlow; property: "opacity"; to: 0; duration: 520; easing.type: Easing.InOutQuad }
+        }
         onFinished: { win.bootHandoff = false; games.finishBootFade() }
     }
 
@@ -700,8 +789,20 @@ Window {
             source: win.powering === "reboot" ? games.bootImage() : ""
             fillMode: Image.PreserveAspectCrop
         }
+        Image {   // das Logo über dem Satz, glimmt langsam aus
+            id: offLogo
+            anchors { horizontalCenter: parent.horizontalCenter; bottom: offText.top; bottomMargin: 48 }
+            visible: win.powering === "off"
+            source: visible ? "qrc:/phoenix-logo-512.png" : ""
+            height: 150; width: height * 334 / 512
+            smooth: true; mipmap: true
+            opacity: 0.9
+            NumberAnimation on opacity { running: win.powering === "off"; from: 0.9; to: 0.45; duration: 2400; easing.type: Easing.InOutSine }
+        }
         Text {
+            id: offText
             anchors.centerIn: parent
+            anchors.verticalCenterOffset: 60
             visible: win.powering === "off"
             text: "Wird ausgeschaltet …"
             color: Theme.textMuted
@@ -728,10 +829,14 @@ Window {
         id: startCover
         anchors.fill: parent
         z: 300
-        color: "#070201"
+        color: Theme.curtain
+        opacity: 0
         visible: opacity > 0
+        // nur beim schlichten Neustart des Dashboards: beim Boot liegt das Bootbild darüber, nach einem Spiel returnCover
         SequentialAnimation on opacity {
-            running: true
+            id: startCoverFade
+            running: false
+            PropertyAction { value: 1 }
             PauseAnimation { duration: 250 }   // (die ersten Bilder samt Motiv sind dann schon gezeichnet)
             NumberAnimation { to: 0; duration: 700; easing.type: Easing.InOutQuad }
         }
@@ -750,5 +855,17 @@ Window {
             NumberAnimation { target: homePage; property: "intro"; to: 1; duration: 1500; easing.type: Easing.Linear }
         }
     }
-    Component.onCompleted: { keys.forceActiveFocus(); introAnim.start(); Qt.callLater(applyStage) }
+    // Beim Boot und nach einem Spiel wartet die Startsequenz, bis das Bootbild bzw. returnCover ausblendet (bootFadeOut,
+    // returnFade rufen resume()): sonst liefe sie unsichtbar dahinter ab. Notbremse nach 6 s.
+    Timer { id: introGuard; interval: 6000; onTriggered: if (introAnim.paused) introAnim.resume() }
+    Component.onCompleted: {
+        keys.forceActiveFocus()
+        introAnim.start()
+        if (bootHandoff || returnFromGame) {
+            introAnim.pause()
+            homePage.intro = 0; topBar.opacity = 0   // (Anfangszustand der Sequenz, falls ihr erster Schritt noch aussteht)
+            introGuard.start()
+        } else startCoverFade.start()
+        Qt.callLater(applyStage)
+    }
 }

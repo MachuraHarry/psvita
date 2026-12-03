@@ -51,7 +51,7 @@ Item {
             c.push({ kind: "download", title: e.title || "Downloads", sub: store.busy ? Math.round(store.progress * 100) + " % geladen" : "wartet", image: e.background || e.icon || "", progress: store.busy ? store.progress : 0 })
         }
         const n = notifications.items[0]
-        if (n) c.push({ kind: "note", title: n.title, sub: (n.app || "Phoenix") + " · " + n.when, image: n.icon || "", glyph: "bell" })
+        if (n) c.push({ kind: "note", title: n.title, sub: (n.app || "Phoenix System") + " · " + n.when, image: n.icon || "", glyph: "bell" })
         return c
     }
 
@@ -361,7 +361,7 @@ Item {
         height: 190
         y: cc.open ? parent.height - height : parent.height + 10
         Behavior on y { NumberAnimation { duration: 250; easing.type: Theme.easeStrong } }
-        color: "#fb0d0f14"
+        color: "#fb100a08"
         MouseArea { anchors.fill: parent }
         DragHandler {   // nach unten ziehen schließt
             target: null; xAxis.enabled: false
@@ -403,7 +403,7 @@ Item {
                         anchors { right: parent.right; top: parent.top; rightMargin: 4; topMargin: 4 }
                         width: Math.max(28, nTxt.implicitWidth + 12); height: 28; radius: 14
                         color: Theme.accent
-                        border.width: 2; border.color: "#0d0f14"
+                        border.width: 2; border.color: "#100a08"
                         Text { id: nTxt; anchors.centerIn: parent; text: parent.n > 9 ? "9+" : parent.n; color: "white"; font { family: Theme.font; pixelSize: 15; weight: Font.Medium } }
                     }
                 }

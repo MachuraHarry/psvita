@@ -1,3 +1,4 @@
+#include "input_probe.h"
 #include "notify_server.h"
 #include "toast_window.h"
 #include "level_window.h"
@@ -128,7 +129,6 @@ void NotifyServer::remove(uint id) {
 void NotifyServer::clear() { m_history = QJsonArray(); save(); }
 
 // ---- eigene Meldungen ----
-static bool test_bit(const unsigned long *bits, int n) { return (bits[n / (8 * sizeof(long))] >> (n % (8 * sizeof(long)))) & 1; }
 
 // Controller: jedes Eingabegerät mit BTN_SOUTH (wie das Dashboard). Das virtuelle Handy-Gamepad besteht dauerhaft;
 // ob ein Handy verbunden ist, meldet vita-pad.py selbst (notify-send).
@@ -136,16 +136,8 @@ void NotifyServer::watchPads() {
 	QHash<QString, QString> now;
 	for (const QString &name : QDir("/dev/input").entryList({ "event*" }, QDir::System)) {
 		const QString path = "/dev/input/" + name;
-		const int fd = ::open(path.toLocal8Bit().constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-		if (fd < 0) continue;
-		unsigned long keys[(KEY_MAX + 1) / (8 * sizeof(long)) + 1] = {};
-		ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys);
-		if (test_bit(keys, BTN_SOUTH)) {
-			char nm[128] = {}; ioctl(fd, EVIOCGNAME(sizeof nm - 1), nm);
-			const QString n = QString::fromUtf8(nm);
-			if (!n.contains("vita-pad")) now.insert(path, n);
-		}
-		::close(fd);
+		QString n;
+		if (inputIsGamepad(name, &n) && !n.contains("vita-pad")) now.insert(path, n);
 	}
 	if (m_padsKnown) {
 		for (auto it = now.begin(); it != now.end(); ++it)

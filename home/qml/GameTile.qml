@@ -20,12 +20,12 @@ Item {
     property real nameWidth: focused ? Math.min(560, name.implicitWidth) + 30 : 0
     width: box.width + nameWidth
     height: Theme.tileSizeFocus
-    Behavior on nameWidth { NumberAnimation { duration: Theme.tileGrow; easing.type: Theme.easeStrong } }
+    Behavior on nameWidth { NumberAnimation { duration: Theme.tileGrow; easing.type: Theme.ease } }
 
     Item {
         id: box
         width: tile.side; height: width       // oben ausgerichtet (y = 0), wie bei der PS5
-        Behavior on width { NumberAnimation { duration: Theme.tileGrow; easing.type: Theme.easeStrong } }
+        Behavior on width { NumberAnimation { duration: Theme.tileGrow; easing.type: Theme.ease } }
 
         RectangularShadow {
             visible: tile.focused && probe.indexOf("noshadow") < 0
@@ -42,14 +42,15 @@ Item {
             radius: Theme.radius
             clip: true
             gradient: Gradient {
-                GradientStop { position: 0; color: tile.kind === "store" ? "#e23b2f" : Theme.tileTop }
-                GradientStop { position: 1; color: tile.kind === "store" ? "#ff7a18" : Theme.tileBottom }
+                GradientStop { position: 0; color: tile.kind === "store" ? Theme.fireRed : Theme.tileTop }
+                GradientStop { position: 1; color: tile.kind === "store" ? Theme.fireOrange : Theme.tileBottom }
             }
             Image {
                 anchors.fill: parent
                 source: tile.kind === "game" ? tile.icon : ""
                 fillMode: Image.PreserveAspectCrop
                 smooth: true; mipmap: true
+                asynchronous: true   // nie im Bild-Takt dekodieren: neue Kacheln am Rand hielten sonst den Wechsel an
                 sourceSize: Qt.size(Theme.tileSizeFocus * 1.5, Theme.tileSizeFocus * 1.5)
                 visible: status === Image.Ready
             }

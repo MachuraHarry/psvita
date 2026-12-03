@@ -304,13 +304,14 @@ int LibraryProxy::indexOf(const QString &id) const {
 // ---- Vorhang (phoenix-curtain, liegt neben dem Dashboard) ----
 static const char CURTAIN_READY[] = "/tmp/phoenix-curtain.ready", CURTAIN_STOP[] = "/tmp/phoenix-curtain.stop";
 
-void GameLibrary::startCurtain(const QUrl &icon, const QString &title) {
+void GameLibrary::startCurtain(const QUrl &icon, const QString &title, double phaseMs) {
 	// "Halten" im Fenstermanager (phoenix-wm): das Spielfenster entsteht unter dem Vorhang, der Vorhang nimmt es beim Gehen weg
 	const QString wm = QCoreApplication::applicationDirPath() + "/phoenix-wm";
 	if (QFile::exists(wm)) QProcess::execute(wm, {"--hold", "1"});
 	QFile::remove(CURTAIN_READY);
 	QStringList args { "--ready-file", CURTAIN_READY, "--stop-file", CURTAIN_STOP, "--game-title", title };
 	if (icon.isLocalFile()) args << "--game-icon" << icon.toLocalFile();
+	if (phaseMs > 0) args << "--phase-ms" << QString::number(qint64(phaseMs));   // (das Lauflicht des Ladebalkens läuft nahtlos weiter)
 	QProcess::startDetached(QCoreApplication::applicationDirPath() + "/phoenix-curtain", args);
 }
 

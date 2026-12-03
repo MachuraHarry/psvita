@@ -123,7 +123,7 @@ Item {
                     Column {
                         anchors { left: ic.right; right: dot.left; leftMargin: 20; rightMargin: 12; verticalCenter: parent.verticalCenter }
                         spacing: 3
-                        Text { width: parent.width; elide: Text.ElideRight; text: (row.modelData.app || "Phoenix") + "  ·  " + row.modelData.when; color: Theme.textMuted; font { family: Theme.font; pixelSize: 18 } }
+                        Text { width: parent.width; elide: Text.ElideRight; text: (row.modelData.app || "Phoenix System") + "  ·  " + row.modelData.when; color: Theme.textMuted; font { family: Theme.font; pixelSize: 18 } }
                         Text { width: parent.width; elide: Text.ElideRight; text: row.modelData.title; color: Theme.text; font { family: Theme.font; pixelSize: 25; weight: Font.Medium } }
                         Text { width: parent.width; elide: Text.ElideRight; maximumLineCount: 1; text: row.modelData.body; color: Qt.rgba(1, 1, 1, 0.8); font { family: Theme.font; pixelSize: 21 } }
                     }

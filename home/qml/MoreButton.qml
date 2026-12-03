@@ -18,7 +18,7 @@ Item {
         radius: face.radius
         blur: 26
         spread: 2
-        color: Qt.rgba(1, 1, 1, 0.22)
+        color: Theme.glow
     }
     Rectangle {
         id: face

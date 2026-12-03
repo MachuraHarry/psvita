@@ -15,12 +15,14 @@ echo "== Bootbild"
 magick "$H/assets/phoenix-boot.png" -rotate 90 -depth 8 bgra:"$H/assets/phoenix-boot.fb"
 echo "== Quellen aufs Tablet"
 ssh_ 'mkdir -p /data/vita/src/phoenix-home'
-tar -C "$H" -c CMakeLists.txt src qml shaders sounds session.sh assets/phoenix-boot.png assets/phoenix-boot.fb assets/fonts | ssh_ 'tar -C /data/vita/src/phoenix-home -x'
+tar -C "$H" -c CMakeLists.txt VERSION src qml shaders sounds session.sh assets/phoenix-boot.png assets/phoenix-boot.fb assets/fonts assets/phoenix-logo-512.png assets/phoenix-logo-128.png assets/glow.png | ssh_ 'tar -C /data/vita/src/phoenix-home -x'
 tar -C "$H/../store" -c client.py | ssh_ 'tar -C /data/vita/src/phoenix-home -x && mv /data/vita/src/phoenix-home/client.py /data/vita/src/phoenix-home/store-client.py'
 echo "== Bauen auf dem Tablet"
-# Systemsoftware-Version für Einstellungen > System: Datum und Stand des Repos (+ wenn ungespeicherte Änderungen dabei sind)
-VER="$(git -C "$P" log -1 --format=%cd --date=format:%y.%m.%d 2>/dev/null || date +%y.%m.%d) ($(git -C "$P" rev-parse --short HEAD 2>/dev/null)$(git -C "$P" diff --quiet HEAD 2>/dev/null || echo +))"
-ssh_ "mkdir -p ~/vita/home && printf '%s\n' '$VER' > ~/vita/home/system-version"
+# Systemsoftware für Einstellungen > System: erste Zeile die Version (home/VERSION, z. B. "0.5 Beta"), zweite der Bau --
+# Datum und Stand des Repos (+ wenn ungespeicherte Änderungen dabei sind)
+VER="$(head -n1 "$H/VERSION")"
+BUILD="$(git -C "$P" log -1 --format=%cd --date=format:%y.%m.%d 2>/dev/null || date +%y.%m.%d) ($(git -C "$P" rev-parse --short HEAD 2>/dev/null)$(git -C "$P" diff --quiet HEAD 2>/dev/null || echo +))"
+ssh_ "mkdir -p ~/vita/home && printf '%s\n%s\n' '$VER' '$BUILD' > ~/vita/home/system-version"
 ssh_ 'mkdir -p /data/vita/tmp; export TMPDIR=/data/vita/tmp; cd /data/vita/src/phoenix-home && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release > build-config.log 2>&1 || { tail -20 build-config.log; exit 1; }
       cmake --build build -j4 2>&1 | grep -E "error|warning: unused|FAILED|Linking" || true
       ls -la build/phoenix-home build/phoenix-curtain build/phoenix-notify build/phoenix-watchdog build/phoenix-wm

@@ -23,6 +23,9 @@ Item {
 
     // ---- Kategorien (Reihenfolge und Namen wie bei der PS5) ----
     readonly property var categories: [
+        { id: "games", title: "Spiele", glyph: "play",
+          subs: [ { id: "gfx", title: "Grafik" }, { id: "perf", title: "Leistung" }, { id: "controls", title: "Steuerung" },
+                  { id: "misc", title: "Ton, Sprache, Speichern" } ] },
         { id: "network", title: "Netzwerk", glyph: "wifi",
           subs: [ { id: "status", title: "Verbindungsstatus" }, { id: "wifi", title: "Einstellungen" } ] },
         { id: "system", title: "System", glyph: "settings",
@@ -31,7 +34,7 @@ Item {
                 .concat(consoleInfo.devMode ? [ { id: "dev", title: "Entwickleroptionen" } ] : []) },
         { id: "storage", title: "Speicher", glyph: "save", subs: [ { id: "space", title: "Konsolenspeicher" } ] },
         { id: "sound", title: "Sound", glyph: "speaker", subs: [ { id: "volume", title: "Audioausgabe" }, { id: "levels", title: "Musik und Spiele" } ] },
-        { id: "screen", title: "Bildschirm und Video", glyph: "sun", subs: [ { id: "display", title: "Bildschirm" }, { id: "video", title: "Videoausgabe der Spiele" } ] },
+        { id: "screen", title: "Bildschirm und Video", glyph: "sun", subs: [ { id: "display", title: "Bildschirm" }, { id: "dashboard", title: "Startbildschirm" } ] },
         { id: "accessories", title: "Zubehör", glyph: "gamepad", subs: [ { id: "pads", title: "Controller" }, { id: "bt", title: "Bluetooth-Zubehör" } ] },
         { id: "power", title: "Akku und Energiesparen", glyph: "battery", subs: [ { id: "battery", title: "Akku" }, { id: "temps", title: "Temperatur" } ] }
     ]
@@ -50,6 +53,17 @@ Item {
     readonly property var shoulders: [
         { id: "bumpers", label: "Schultertasten (L1/R1)" }, { id: "triggers", label: "Trigger (L2/R2)" }
     ]
+
+    // ---- Spiele: Wertelisten (Schlüssel der settings.ini, die die Runtime jedes Spiels beim Start liest) ----
+    readonly property var scales: [ { id: "1", label: "Original (960 × 544)" }, { id: "2", label: "Doppelt (1920 × 1088)" } ]
+    readonly property var anisos: [ { id: "1", label: "Aus" }, { id: "2", label: "2×" }, { id: "4", label: "4×" }, { id: "8", label: "8×" }, { id: "16", label: "16×" } ]
+    readonly property var shadows: [ { id: "0", label: "Wie im Spiel" }, { id: "1", label: "Weich" }, { id: "2", label: "Sehr weich" } ]
+    readonly property var osds: [ { id: "0", label: "Aus" }, { id: "1", label: "Bildrate" }, { id: "2", label: "Ausführlich" } ]
+    readonly property var budgets: [ { id: "256", label: "256 MB (sparsam)" }, { id: "384", label: "384 MB" }, { id: "512", label: "512 MB" }, { id: "1024", label: "1024 MB (viel)" } ]
+    readonly property var deadzones: [ { id: "0", label: "Aus" }, { id: "0.1", label: "Klein" }, { id: "0.2", label: "Mittel" }, { id: "0.3", label: "Groß" } ]
+    readonly property var cursorSpeeds: [ { id: "0.5", label: "Langsam" }, { id: "1", label: "Normal" }, { id: "1.5", label: "Schnell" }, { id: "2", label: "Sehr schnell" } ]
+    readonly property var saveDialogs: [ { id: "ask", label: "Nachfragen" }, { id: "auto", label: "Automatisch bestätigen" } ]
+    readonly property var idleRates: [ { id: "60", label: "Immer flüssig (60 Bilder)" }, { id: "30", label: "30 Bilder" }, { id: "20", label: "Sparsam (20 Bilder)" }, { id: "15", label: "Sehr sparsam (15 Bilder)" } ]
 
     property int level: 0          // 0 Kategorien, 1 eine Kategorie
     property int cat: 0
@@ -137,10 +151,45 @@ Item {
                  value: () => { consoleInfo.settingsRevision; return page.labelOf(list, consoleInfo.gameSetting(key, fallback)) } }
     }
 
+    // ein Schalter über eine Spiel-Einstellung (settings.ini: 0 | 1)
+    function gameToggle(label, sub, key, fallback) {
+        const on = () => { consoleInfo.settingsRevision; return consoleInfo.gameSetting(key, fallback) !== "0" }
+        return { t: "toggle", label: label, sub: sub, get: on, act: () => consoleInfo.setGameSetting(key, on() ? "0" : "1") }
+    }
+    readonly property string nextStart: "Gilt ab dem nächsten Spielstart."
+
     // Einträge einer Seite. Typen: header, note, info, toggle, slider, choice, action, item, bar.
     function rowsFor(c, s) {
         const r = []
-        if (c === "network" && s === "status") {
+        if (c === "games" && s === "gfx") {
+            r.push({ t: "note", text: "Diese Einstellungen gelten für alle Spiele. " + "Sie wirken ab dem nächsten Spielstart." })
+            r.push(page.gameChoice("Bildformat", "Wie das 16:9-Bild der Vita den Bildschirm füllt", "aspect", page.aspects, "fit"))
+            r.push(page.gameChoice("Interne Auflösung", "Doppelt ist schärfer, kostet aber viel Leistung", "render_scale", page.scales, "1"))
+            r.push(page.gameChoice("Texturfilter", "Schärfere Texturen in der Schräge, kostet Leistung", "anisotropy", page.anisos, "1"))
+            r.push(page.gameChoice("Schatten", "Weichere Schattenkanten kosten Leistung", "shadow_filter", page.shadows, "1"))
+        } else if (c === "games" && s === "perf") {
+            r.push({ t: "note", text: "Diese Einstellungen gelten für alle Spiele. " + "Sie wirken ab dem nächsten Spielstart." })
+            r.push(page.gameChoice("Leistungsanzeige im Spiel", "Zeigt die Bildrate im Spiel an", "osd", page.osds, "0"))
+            r.push({ t: "header", label: "Für Fortgeschrittene" })
+            r.push(page.gameToggle("Schneller Zeichenpfad", "Viel schneller in 3D-Spielen. Nur bei Bildfehlern ausschalten.", "phoenix_index_hint", "1"))
+            r.push(page.gameChoice("Grafikspeicher für Texturen", "Weniger hilft, wenn ein Spiel mit der Zeit langsamer wird", "phoenix_tex_budget", page.budgets, "1024"))
+            r.push(page.gameToggle("Shader vorbereiten", "Baut bekannte Shader beim Start, damit das Spiel nicht stockt", "shader_prep", "1"))
+        } else if (c === "games" && s === "controls") {
+            r.push({ t: "note", text: "Diese Einstellungen gelten für alle Spiele. " + "Sie wirken ab dem nächsten Spielstart." })
+            r.push(page.gameChoice("L- und R-Taste der Vita", "Das andere Paar steuert den Touch-Cursor", "shoulder_buttons", page.shoulders, "triggers"))
+            r.push(page.gameChoice("Totzone der Sticks", "Hilft, wenn ein Stick von selbst wandert", "stick_deadzone", page.deadzones, "0"))
+            r.push(page.gameChoice("Tempo des Touch-Cursors", "Wie schnell der Cursor den Sticks folgt", "touch_cursor_speed", page.cursorSpeeds, "1"))
+            r.push(page.gameToggle("Bewegungssensor des Controllers", "Neigen des Controllers als Bewegungssensor der Vita", "gyro", "1"))
+        } else if (c === "games" && s === "misc") {
+            r.push({ t: "note", text: "Diese Einstellungen gelten für alle Spiele. " + "Sie wirken ab dem nächsten Spielstart." })
+            r.push({ t: "slider", label: "Lautstärke der Spiele", sub: page.nextStart, get: () => audio.gameVolume, text: () => "" + Math.round(audio.gameVolume * 100), set: v => audio.setGameVolume(v), step: 0.05 })
+            r.push(page.gameChoice("Sprache in Spielen", "Fehlt die Sprache im Spiel, bleibt es bei Englisch", "game_language", page.languages, "auto"))
+            r.push(page.gameChoice("Speichern und Rückfragen", "Ob Spiele vor dem Speichern nachfragen", "save_dialog", page.saveDialogs, "ask"))
+        } else if (c === "screen" && s === "dashboard") {
+            r.push({ t: "note", text: "Weniger Bilder im Leerlauf sparen Akku und halten das Gerät kühl. Bei jeder Eingabe läuft alles sofort wieder flüssig." })
+            r.push(page.gameChoice("Bildrate im Leerlauf", "Ohne Eingabe bewegt sich nur der Hintergrund", "phoenix_idle_fps", page.idleRates, "20"))
+            r.push(page.gameToggle("Schwebende Lichtpunkte", "Langsam treibende Lichtpunkte im Hintergrund", "phoenix_particles", "1"))
+        } else if (c === "network" && s === "status") {
             r.push({ t: "info", label: "WLAN", value: () => wifi.enabled ? "Ein" : "Aus" })
             r.push({ t: "info", label: "Verbunden mit", value: () => wifi.active || "Nicht verbunden" })
             r.push({ t: "info", label: "IP-Adresse", value: () => systemStatus.ip || "–" })
@@ -162,13 +211,14 @@ Item {
                          chevron: true, act: () => page.joinNetwork(n) })
             if (!others.length && !wifi.active) r.push({ t: "note", text: "Keine Netzwerke gefunden. „Netzwerke suchen“ versucht es noch einmal." })
         } else if (c === "system" && s === "software") {
-            r.push({ t: "info", label: "Systemsoftware", value: () => consoleInfo.systemVersion, act: () => page.versionTap(),
-                     sub: () => consoleInfo.devMode ? "Entwicklermodus ist an" : "Aktuelle Version" })
+            r.push({ t: "brand" })
+            r.push({ t: "info", label: "Systemsoftware", value: () => "Phoenix System " + consoleInfo.systemVersion, act: () => page.versionTap(),
+                     sub: () => consoleInfo.devMode ? "Entwicklermodus ist an" + (consoleInfo.systemBuild ? " · Build " + consoleInfo.systemBuild : "") : "Aktuelle Version" })
             r.push({ t: "note", text: "Neue Systemsoftware und Updates für Spiele kommen über den Store." })
         } else if (c === "system" && s === "console") {
             r.push({ t: "choice-text", label: "Konsolenname", sub: "So heißt die Konsole im Netzwerk und auf anderen Geräten.",
                      value: () => consoleInfo.consoleName, act: () => page.startEntry("name", "Konsolenname", consoleInfo.consoleName, false) })
-            r.push({ t: "info", label: "Modell", value: "Phoenix (SM-T510)" })
+            r.push({ t: "info", label: "Modell", value: "Phoenix System (SM-T510)" })
             r.push({ t: "info", label: "Verbundene Controller", value: () => consoleInfo.pads.length ? "" + consoleInfo.pads.length : "Keine" })
         } else if (c === "system" && s === "language") {
             r.push({ t: "info", label: "Systemsprache", value: "Deutsch" })
@@ -211,8 +261,6 @@ Item {
             r.push({ t: "choice", label: "Bildschirmausrichtung", sub: "Wie die Konsole gehalten wird", options: page.rotations,
                      current: () => display.rotation, pick: id => display.setRotation(id), value: () => page.rotations[page.rotIndex()].label })
             r.push({ t: "action", label: "Bildschirm ausschalten", sub: "Eine beliebige Taste oder die Power-Taste schaltet ihn wieder ein.", act: () => display.screenOff() })
-        } else if (c === "screen" && s === "video") {
-            r.push(page.gameChoice("Bildformat", "Wie das Bild der Vita (16:9) den Bildschirm (16:10) füllt. Gilt ab dem nächsten Start.", "aspect", page.aspects, "fit"))
         } else if (c === "accessories" && s === "pads") {
             if (consoleInfo.pads.length) r.push({ t: "header", label: "Verbundene Controller" })
             for (const p of consoleInfo.pads) r.push({ t: "item", glyph: "gamepad", label: p.name, value: "Verbunden", act: () => {} })
@@ -244,7 +292,7 @@ Item {
         }
         return r
     }
-    function isFocusable(t, act) { return t !== "header" && t !== "note" && (t !== "info" || !!act) }
+    function isFocusable(t, act) { return t !== "header" && t !== "note" && t !== "brand" && (t !== "info" || !!act) }
     function focusable(i) { return i >= 0 && i < rows.length && isFocusable(rows[i].t, rows[i].act) }
     function firstRow() { const rr = rowsFor(catNow.id, subNow.id); for (let i = 0; i < rr.length; i++) if (isFocusable(rr[i].t, rr[i].act)) return i; return 0 }
     function hasFocusable() { for (let i = 0; i < rows.length; i++) if (focusable(i)) return true; return false }
@@ -622,8 +670,8 @@ Item {
         property bool shown: false
         property real radius: 18
         visible: shown
-        Rectangle { anchors.fill: parent; anchors.margins: -5; radius: parent.radius + 5; color: "transparent"; border.width: 5; border.color: Qt.rgba(1, 1, 1, 0.10) }
-        Rectangle { anchors.fill: parent; anchors.margins: -10; radius: parent.radius + 10; color: "transparent"; border.width: 5; border.color: Qt.rgba(1, 1, 1, 0.04) }
+        Rectangle { anchors.fill: parent; anchors.margins: -5; radius: parent.radius + 5; color: "transparent"; border.width: 5; border.color: Theme.glow }
+        Rectangle { anchors.fill: parent; anchors.margins: -10; radius: parent.radius + 10; color: "transparent"; border.width: 5; border.color: Theme.glowOuter }
     }
 
     // ein Eintrag rechts
@@ -636,10 +684,10 @@ Item {
         readonly property string type: spec.t || "info"
         readonly property string label: page.ev(spec.label) || ""
         readonly property string subText: page.ev(spec.sub) || ""
-        readonly property bool box: type !== "header" && type !== "note"
+        readonly property bool box: type !== "header" && type !== "note" && type !== "brand"
         readonly property color ink: lit ? Theme.textOnLight : Theme.text
-        readonly property color inkMuted: lit ? Qt.rgba(0.06, 0.07, 0.09, 0.62) : Theme.textMuted
-        height: type === "header" ? 70 : type === "note" ? noteText.implicitHeight + 20 : type === "bar" ? 132 : subText ? 116 : 96
+        readonly property color inkMuted: lit ? Qt.rgba(0.10, 0.06, 0.04, 0.62) : Theme.textMuted
+        height: type === "header" ? 70 : type === "note" ? noteText.implicitHeight + 20 : type === "brand" ? 200 : type === "bar" ? 132 : subText ? 116 : 96
 
         FocusGlow { anchors.fill: parent; shown: sr.lit; radius: 20 }
         Rectangle {   // Fläche: weiß mit Fokus, sonst nur beim Drücken
@@ -649,6 +697,22 @@ Item {
             color: sr.lit ? "white" : rowTap.pressed ? Theme.panelHi : "transparent"
         }
 
+        Row {   // Kopf der Systemsoftware: Logo, Name, Version
+            visible: sr.type === "brand"
+            x: 32; anchors.verticalCenter: parent.verticalCenter
+            spacing: 30
+            Image {
+                source: sr.type === "brand" ? "qrc:/phoenix-logo-512.png" : ""
+                height: 150; width: height * 334 / 512
+                smooth: true; mipmap: true
+            }
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 6
+                Text { text: "Phoenix System"; color: Theme.text; font { family: Theme.font; pixelSize: 44; weight: Font.Light } }
+                Text { text: "Version " + consoleInfo.systemVersion; color: Theme.fireBright; font { family: Theme.font; pixelSize: 24; weight: Font.Medium } }
+            }
+        }
         Text {   // Abschnittstitel
             visible: sr.type === "header"
             x: 32; anchors.bottom: parent.bottom; anchors.bottomMargin: 12
@@ -661,7 +725,7 @@ Item {
             visible: sr.type === "note"
             x: 32; y: 10; width: parent.width - 64
             wrapMode: Text.WordWrap
-            text: sr.spec.text || ""
+            text: typeof sr.spec.text === "string" ? sr.spec.text : ""
             color: sr.spec.warn ? Theme.warn : Theme.textDim
             font { family: Theme.font; pixelSize: 23 }
         }
@@ -741,7 +805,7 @@ Item {
             readonly property bool on: sr.type === "toggle" && !!sr.spec.get && sr.spec.get()
             anchors { right: parent.right; rightMargin: 32; verticalCenter: parent.verticalCenter }
             width: 88; height: 46; radius: 23
-            color: on ? Theme.accent : sr.lit ? "#c4c4c8" : Qt.rgba(1, 1, 1, 0.24)
+            color: on ? Theme.accent : sr.lit ? "#cac4c0" : Qt.rgba(1, 1, 1, 0.24)
             Behavior on color { ColorAnimation { duration: Theme.fast } }
             Rectangle {
                 width: 38; height: 38; radius: 19; color: "white"

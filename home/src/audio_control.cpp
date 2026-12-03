@@ -24,7 +24,7 @@ AudioControl::AudioControl(QObject *parent) : QObject(parent) {
 		if (ok && v >= 0 && v <= 1) m_music = v;
 	}
 	connect(&m_timer, &QTimer::timeout, this, &AudioControl::pull);
-	m_timer.start(2000);
+	if (!qgetenv("PHOENIX_PROBE").contains("noaudiopoll")) m_timer.start(2000);
 	pull();
 }
 

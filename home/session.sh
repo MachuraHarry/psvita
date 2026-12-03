@@ -35,6 +35,9 @@ mkdir -p "$H"
 grep -q '^fullscreen' "$H/settings.ini" || echo 'fullscreen = 1' >> "$H/settings.ini"
 # Bumper = Vita L/R, Trigger = Touch-Cursor (Steam Controller und Handy-Gamepad: die Schultertasten sitzen wie bei der Vita)
 grep -q '^shoulder_buttons' "$H/settings.ini" || echo 'shoulder_buttons = bumpers' >> "$H/settings.ini"
+# Vorgaben der Konsole für die Mali-G71 (Einstellungen > Spiele ändert sie): kein FXAA, keine Anisotropie
+grep -q '^post_aa' "$H/settings.ini" || echo 'post_aa = 0' >> "$H/settings.ini"
+grep -q '^anisotropy' "$H/settings.ini" || echo 'anisotropy = 1' >> "$H/settings.ini"
 export RECOMP_SETTINGS_SHARED=$H/settings.ini
 # Konsole: das schlanke deutsche Spielmenü der Runtime (Guide, Back+Start oder Finger in der oberen rechten Ecke:
 # Fortsetzen / Spiel beenden) statt Menüleiste und Reitern, in derselben Schrift wie das Dashboard
@@ -87,10 +90,10 @@ while :; do
   # ist die Leistungsanzeige an (~/vita/home/perf-overlay), läuft sie vom Start an (RECOMP_OSD=2, core/metrics.c)
   if [ -f "$H/devmode" ]; then
     export RECOMP_CONSOLE_DEV=1 RECOMP_OSD_SYSTEM=1
-    if [ -f "$H/perf-overlay" ]; then export RECOMP_OSD=2; else export RECOMP_OSD=0; fi
+    if [ -f "$H/perf-overlay" ]; then export RECOMP_OSD=2; else unset RECOMP_OSD; fi
   else
-    unset RECOMP_CONSOLE_DEV RECOMP_OSD_SYSTEM; export RECOMP_OSD=0
-  fi
+    unset RECOMP_CONSOLE_DEV RECOMP_OSD_SYSTEM RECOMP_OSD
+  fi   # (ohne RECOMP_OSD gilt "osd" aus settings.ini: Einstellungen > Spiele > Leistung > Leistungsanzeige im Spiel)
   rm -f "$GREADY"
   ( cd "$G" && RECOMP_READY_FILE=$GREADY exec "./$script" ) > "$H/last-game.log" 2>&1 &
   game=$!

@@ -44,7 +44,7 @@ Item {
         anchors.fill: parent
         opacity: shown ? 1 : 0
         visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: 650; easing.type: Easing.InOutQuad } }
+        Behavior on opacity { NumberAnimation { duration: Theme.heroFade; easing.type: Easing.InOutSine } }
 
         Image {   // Spielmotiv, nur als Textur für den Shader darunter. Deckel: ein großes PNG würde sonst beim Wechsel die Mali blockieren
             id: pic
@@ -57,6 +57,11 @@ Item {
         ShaderEffect {   // Bild + Verlauf in einem Durchgang (shaders/hero.frag)
             anchors.fill: parent
             visible: l.picture != "" && pic.status === Image.Ready
+            // einmal in eine Textur gerechnet (so groß wie das Bild selbst), danach je Bild nur noch kopiert: der
+            // Vollbild-Shader liefe sonst bei jedem Bild der Partikel neu
+            layer.enabled: probe.indexOf("noherolayer") < 0
+            layer.textureSize: Qt.size(1280, 800)
+            layer.smooth: true
             fragmentShader: "qrc:/shaders/hero.frag.qsb"
             property variant source: pic
             property color tint: Qt.rgba(0.07, 0.02, 0.01, 1)

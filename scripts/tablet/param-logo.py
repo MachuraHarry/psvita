@@ -9,7 +9,8 @@ andere wird Byte für Byte übernommen.
 
   scripts/tablet/param-logo.py                  baut out/param/param-phoenix.img (+ Vorschau-JPEGs)
   scripts/tablet/param-logo.py --check <img>    prüft ein Abbild (Liste der Einträge, Bildgrößen)
-  Optionen: --backup <param.img> (library/backup/2026-11-30-vor-konsole/param.img), --image <png> (home/assets/phoenix-boot.png)
+  Optionen: --backup <param.img> (library/backup/2026-11-30-vor-konsole/param.img), --image <png> (home/assets/phoenix-boot.png),
+            --quality <n> (97)
 
 Schreiben (root auf dem Tablet, nach Sicherung):  dd if=param-phoenix.img of=/dev/disk/by-partlabel/param bs=1M conv=fsync
 Rückweg: die Sicherung genauso zurückschreiben. Der Download-Modus funktioniert auch mit kaputter param (nur ohne Bild).
@@ -22,11 +23,11 @@ SIZE = 8 * 1024 * 1024
 REPLACE = ("logo.jpg", "svb_orange.jpg", "lpm.jpg")   # booting_warning.jpg ist schon schwarz und bleibt
 
 
-def jpeg_from(png: Path) -> bytes:
+def jpeg_from(png: Path, quality: int = 97) -> bytes:
     """1200x1920 hochkant wie das Panel: das Querformat-Bild um 90° im Uhrzeigersinn gedreht (wie phoenix-boot.fb, das
     X mit "xrandr right" zeigt). Baseline, 4:4:4, hohe Qualität: das Bild soll pixelgleich in das Rohbild übergehen"""
     out = subprocess.run(["magick", str(png), "-rotate", "90", "-strip", "-interlace", "none",
-                          "-sampling-factor", "1x1", "-quality", "97", "-colorspace", "sRGB", "jpg:-"],
+                          "-sampling-factor", "1x1", "-quality", str(quality), "-colorspace", "sRGB", "jpg:-"],
                          check=True, capture_output=True).stdout
     info = subprocess.run(["magick", "identify", "-format", "%w %h %[jpeg:sampling-factor] %[interlace]", "jpg:-"],
                           input=out, check=True, capture_output=True).stdout.decode()
@@ -50,6 +51,7 @@ def main():
     ap.add_argument("--backup", default=str(P / "library/backup/2026-11-30-vor-konsole/param.img"))
     ap.add_argument("--image", default=str(P / "home/assets/phoenix-boot.png"))
     ap.add_argument("--out", default=str(P / "out/param"))
+    ap.add_argument("--quality", type=int, default=97, help="JPEG-Qualität (Platz vor dem Parameterblock)")
     ap.add_argument("--check", metavar="IMG")
     a = ap.parse_args()
     if a.check:
@@ -64,7 +66,7 @@ def main():
     for n in REPLACE:
         if n not in names:
             sys.exit(f"{n} fehlt in der Sicherung")
-    jpg = jpeg_from(Path(a.image))
+    jpg = jpeg_from(Path(a.image), a.quality)
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     (out / "phoenix-logo.jpg").write_bytes(jpg)
 

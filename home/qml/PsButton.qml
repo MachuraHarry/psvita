@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Effects
 import Phoenix
 
-// Knopf im Stil der PS5: mit Fokus weiß gefüllt mit dunkler Schrift (leicht vergrößert, weicher Schein),
+// Knopf im Stil der PS5: mit Fokus weiß gefüllt mit dunkler Schrift (leicht vergrößert, Glut: weicher Schein in Orange),
 // ohne Fokus durchscheinend grau mit weißer Schrift. Mit progress >= 0 läuft unten im Knopf ein Fortschrittsbalken
 // (Downloads). Tippen löst tapped() aus.
 Item {
@@ -29,14 +29,14 @@ Item {
         radius: face.radius
         blur: 30
         spread: 2
-        color: Qt.rgba(1, 1, 1, 0.22)
+        color: Theme.glow
     }
     Rectangle {
         id: face
         anchors.fill: parent
         radius: 14
         clip: true
-        color: b.focused ? (tap.pressed ? "#dde1e8" : "white") : Qt.rgba(1, 1, 1, tap.pressed ? 0.26 : 0.16)
+        color: b.focused ? (tap.pressed ? "#efe4dc" : "white") : Qt.rgba(1, 1, 1, tap.pressed ? 0.26 : 0.16)
         Behavior on color { ColorAnimation { duration: Theme.fast } }
         Rectangle {   // Fortschritt: schmaler Balken unten im Knopf
             visible: b.progress >= 0

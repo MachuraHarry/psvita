@@ -71,7 +71,7 @@ QImage ToastWindow::render(const QString &app, const QString &title, const QStri
 	// oben: App-Name · jetzt
 	p.setFont(small); p.setPen(QColor(255, 255, 255, 150));
 	p.drawText(QRect(tx, 18, tw, 24), Qt::AlignLeft | Qt::AlignVCenter,
-	           QFontMetrics(small).elidedText((app.isEmpty() ? QStringLiteral("Phoenix") : app) + QStringLiteral("  ·  jetzt"), Qt::ElideRight, tw));
+	           QFontMetrics(small).elidedText((app.isEmpty() ? QStringLiteral("Phoenix System") : app) + QStringLiteral("  ·  jetzt"), Qt::ElideRight, tw));
 	// Titel
 	p.setFont(bold); p.setPen(QColor("#ffffff"));
 	p.drawText(QRect(tx, 44, tw, 34), Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(bold).elidedText(title, Qt::ElideRight, tw));

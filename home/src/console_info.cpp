@@ -1,3 +1,4 @@
+#include "input_probe.h"
 #include "console_info.h"
 #include "console_proc.h"
 #include <QCoreApplication>
@@ -12,9 +13,6 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 
-static bool testBit(const unsigned long *bits, int n) {
-	return (bits[n / (8 * sizeof(long))] >> (n % (8 * sizeof(long)))) & 1;
-}
 
 static void disk(const char *path, qint64 *total, qint64 *free) {
 	struct statvfs s {};
@@ -31,7 +29,14 @@ ConsoleInfo::ConsoleInfo(QObject *parent) : QObject(parent) {
 	};
 	m_name = firstLine(home + "console-name");
 	if (m_name.isEmpty()) m_name = QStringLiteral("Phoenix");
-	m_version = firstLine(home + "system-version");
+	// system-version (home/build-on-tablet.sh): erste Zeile die Version (home/VERSION), zweite der Bau
+	{
+		QFile f(home + "system-version");
+		if (f.open(QIODevice::ReadOnly)) {
+			m_version = QString::fromUtf8(f.readLine()).trimmed();
+			m_build = QString::fromUtf8(f.readLine()).trimmed();
+		}
+	}
 	if (m_version.isEmpty()) m_version = QStringLiteral("–");
 	m_dev = QFile::exists(home + "devmode");
 	m_perf = QFile::exists(home + "perf-overlay");
@@ -72,27 +77,23 @@ void ConsoleInfo::refresh() {
 	const QStringList events = QDir("/dev/input").entryList({"event*"}, QDir::System);
 	for (const QString &name : events) {
 		const QString path = "/dev/input/" + name;
-		const int fd = ::open(path.toLocal8Bit().constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-		if (fd < 0) continue;
-		unsigned long keys[(KEY_MAX + 1) / (8 * sizeof(long)) + 1] = {};
-		ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys);
-		char nm[128] = {};
-		ioctl(fd, EVIOCGNAME(sizeof nm - 1), nm);
-		::close(fd);
-		if (!testBit(keys, BTN_SOUTH)) continue;
+		QString nm;
+		if (!inputIsGamepad(name, &nm)) continue;
 		QVariantMap m;
-		m["name"] = QString::fromUtf8(nm);
+		m["name"] = nm;
 		m["path"] = path;
 		pads << m;
 	}
 
-	const bool same = cpu == m_cpu && gpu == m_gpu && bat == m_bat && rt == m_rootTotal && rf == m_rootFree
-	                  && dt == m_dataTotal && df == m_dataFree && pads == m_pads;
-	if (same) return;
+	const bool stats = cpu != m_cpu || gpu != m_gpu || bat != m_bat || rt != m_rootTotal || rf != m_rootFree
+	                   || dt != m_dataTotal || df != m_dataFree;
+	const bool padsNew = pads != m_pads, lowBefore = rootLow();
 	m_cpu = cpu; m_gpu = gpu; m_bat = bat;
 	m_rootTotal = rt; m_rootFree = rf; m_dataTotal = dt; m_dataFree = df;
 	m_pads = pads;
-	emit changed();
+	if (stats) emit statsChanged();
+	if (padsNew) emit padsChanged();
+	if (rootLow() != lowBefore) emit rootLowChanged();
 }
 
 void ConsoleInfo::setPerfOverlay(bool on) {
@@ -186,7 +187,7 @@ void ConsoleInfo::setGameSetting(const QString &key, const QString &value) {
 	QFile f(path + ".neu");
 	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) { f.write(lines.join('\n').toUtf8()); f.close(); QFile::remove(path); QFile::rename(path + ".neu", path); }
 	m_rev++;
-	emit changed();
+	emit settingsChanged();
 }
 
 void ConsoleInfo::setConsoleName(const QString &name) {
