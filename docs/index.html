@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phoenix System – dein Tablet, wiedergeboren als Konsole</title>
+  <meta name="description" content="Phoenix System macht das Galaxy Tab A 10.1 zur Spielkonsole: Vita-Spiele und Homebrew laufen nativ, mit eigener Konsolen-Oberfläche, Store und Controller-Bedienung. Freie Software.">
+  <meta name="theme-color" content="#070201">
+  <meta name="color-scheme" content="dark">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Phoenix System">
+  <meta property="og:description" content="Dein Tablet, wiedergeboren als Konsole. Vita-Spiele nativ auf dem Galaxy Tab A 10.1.">
+  <meta property="og:image" content="assets/og.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="assets/phoenix-logo.svg" type="image/svg+xml">
+  <link rel="icon" href="assets/favicon.png" type="image/png" sizes="64x64">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="preload" href="assets/fonts/NotoSans-Light.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/NotoSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <a class="skip" href="#inhalt">Zum Inhalt springen</a>
+
+  <header class="nav" id="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="#top" aria-label="Phoenix System, zum Seitenanfang">
+        <img src="assets/phoenix-logo.svg" alt="" width="21" height="32">
+        <span>Phoenix System</span>
+      </a>
+      <nav class="nav-links" aria-label="Hauptnavigation">
+        <a href="#oberflaeche">Oberfläche</a>
+        <a href="#funktionen">Funktionen</a>
+        <a href="#technik">Technik</a>
+        <a href="#spiele">Spiele</a>
+        <a href="#start">Loslegen</a>
+      </nav>
+      <a class="btn btn-ghost btn-small" href="https://github.com/MachuraHarry/psvita" rel="noopener">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.7 5.4-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
+        GitHub
+      </a>
+    </div>
+  </header>
+
+  <main id="inhalt">
+    <!-- Auftakt -->
+    <section class="hero" id="top">
+      <canvas class="embers" id="embers" aria-hidden="true"></canvas>
+      <div class="hero-light" aria-hidden="true"></div>
+      <div class="wrap hero-inner">
+        <div class="hero-logo">
+          <span class="hero-halo" aria-hidden="true"></span>
+          <img src="assets/phoenix-logo.svg" alt="Phoenix-Logo" width="2147" height="3294">
+        </div>
+        <p class="pill"><span class="dot"></span>Version 0.5 Beta</p>
+        <h1><span class="wordmark">Phoenix System</span></h1>
+        <p class="lead">Dein Tablet, <em>wiedergeboren</em> als Konsole.</p>
+        <p class="sub">Phoenix System macht aus dem Galaxy Tab A 10.1 eine Spielkonsole. Vita-Spiele und Homebrew laufen
+          nativ auf der Hardware, direkt und ohne Emulator. Vom Einschalten bis zum Spiel sieht man nur die Konsole.</p>
+        <div class="cta">
+          <a class="btn btn-primary" href="https://github.com/MachuraHarry/psvita" rel="noopener">Auf GitHub ansehen</a>
+          <a class="btn btn-ghost" href="#technik">So funktioniert es</a>
+        </div>
+      </div>
+      <a class="scroll-hint" href="#oberflaeche" aria-label="Weiter zur Oberfläche"><span></span></a>
+    </section>
+
+    <!-- Oberfläche -->
+    <section class="section" id="oberflaeche">
+      <div class="wrap">
+        <header class="head reveal">
+          <p class="eyebrow">Die Oberfläche</p>
+          <h2>Einschalten, Controller nehmen, spielen.</h2>
+          <p>Phoenix Home ist die Startseite der Konsole. Eine Reihe aus Kacheln, großes Motiv, ruhige Bewegung.
+            Bedient wird mit Controller oder per Touch.</p>
+        </header>
+
+        <div class="device reveal" id="device">
+          <div class="screen" id="screen" tabindex="0" role="group"
+               aria-label="Nachbau der Startseite. Mit den Pfeiltasten oder per Klick durch die Kacheln gehen.">
+            <div class="scr-glow" aria-hidden="true"></div>
+            <div class="scr-top">
+              <div class="scr-tabs"><span class="on">Spiele</span><span>Medien</span></div>
+              <div class="scr-status">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5a13 13 0 0 1 18 0M6.5 13a8 8 0 0 1 11 0M10 16.5a3 3 0 0 1 4 0"/></svg>
+                <span id="scrClock">20:15</span>
+              </div>
+            </div>
+            <div class="scr-row" id="scrRow"></div>
+            <div class="scr-hero">
+              <p class="scr-kicker" id="scrKicker"></p>
+              <p class="scr-title" id="scrTitle"></p>
+              <p class="scr-info" id="scrInfo"></p>
+              <div class="scr-actions">
+                <span class="scr-play" id="scrPlay">Spielen</span>
+                <span class="scr-more" aria-hidden="true"><i></i><i></i><i></i></span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="caption reveal">Nachbau der Startseite im Browser. Probier es aus: Kachel anklicken oder mit ← → wechseln.</p>
+      </div>
+    </section>
+
+    <!-- Funktionen -->
+    <section class="section" id="funktionen">
+      <div class="wrap">
+        <header class="head reveal">
+          <p class="eyebrow">Funktionen</p>
+          <h2>Alles, was eine Konsole ausmacht.</h2>
+        </header>
+
+        <div class="grid">
+          <article class="card card-wide reveal">
+            <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg></div>
+            <h3>Start ohne eine Zeile Text</h3>
+            <p>Vom Druck auf die Power-Taste bis zur Startseite steht das Phoenix-Logo auf dem Bildschirm. Kein Bootlog,
+              kein Desktop, kein Flackern. Auch beim Wechsel ins Spiel und zurück bleibt der Übergang nahtlos.</p>
+          </article>
+          <article class="card reveal">
+            <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="19" height="10" rx="5"/><path d="M7 10.5v3M5.5 12h3"/><circle cx="16.5" cy="12" r="1.1"/></svg></div>
+            <h3>Controller und Touch</h3>
+            <p>Gamepads per Bluetooth oder USB. Aktiv ist immer das, das du gerade in der Hand hast.</p>
+          </article>
+          <article class="card reveal">
+            <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16l-1.2 11H5.2z"/><path d="M8.5 8a3.5 3.5 0 0 1 7 0"/></svg></div>
+            <h3>Lokaler Store</h3>
+            <p>Spiele aus dem eigenen Heimnetz laden: Entdecken, Durchsuchen, Warteschlange mit Tempo und Restzeit.</p>
+          </article>
+          <article class="card reveal">
+            <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 12h3M11 12h9M4 17h12M20 17h0"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></svg></div>
+            <h3>Kontrollzentrum</h3>
+            <p>Lautstärke, Helligkeit, WLAN, Bluetooth und Strom-Menü, jederzeit erreichbar, auch im Spiel.</p>
+          </article>
+          <article class="card reveal">
+            <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg></div>
+            <h3>Benachrichtigungen</h3>
+            <p>Hinweise erscheinen als Einblendung über dem laufenden Spiel und sammeln sich in der Zentrale.</p>
+          </article>
+          <article class="card reveal">
+            <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></svg></div>
+            <h3>Speicherstände und Medien</h3>
+            <p>Spielstände verwalten, Bibliothek durchsuchen, eigene Medien ansehen. Alles an einem Ort.</p>
+          </article>
+          <article class="card card-wide reveal">
+            <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18"/><path d="m5 15 4-5 3.5 3L17 6l2 2.5"/></svg></div>
+            <h3>Entwicklermodus</h3>
+            <p>Auf Wunsch blendet die Konsole live ein, was im Gerät passiert: Bilder pro Sekunde, Auslastung von CPU und
+              GPU, Shader. Im Dashboard und mitten im Spiel, zuschaltbar in den Einstellungen.</p>
+            <div class="hud" aria-hidden="true">
+              <span><b id="hudFps">60</b> fps</span><span>CPU <b id="hudCpu">31</b> %</span><span>GPU <b id="hudGpu">74</b> %</span><span>16,6 ms</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Technik -->
+    <section class="section section-tint" id="technik">
+      <div class="wrap">
+        <header class="head reveal">
+          <p class="eyebrow">Technik</p>
+          <h2>Nativ statt emuliert.</h2>
+          <p>Vita-Programme sind ARM-Code, das Tablet hat einen ARM-Prozessor. Phoenix System lässt den Code deshalb
+            direkt auf der CPU laufen und übersetzt nur, was die Hardware nicht von selbst versteht: Systemaufrufe und Grafik.</p>
+        </header>
+
+        <div class="split">
+          <div class="paths">
+            <article class="path reveal">
+              <span class="num">1</span>
+              <div>
+                <h3>Der direkte Weg</h3>
+                <p>Das Spiel läuft unverändert als 32-Bit-Prozess. Spiel, Runtime und Grafiktreiber teilen sich einen
+                  Prozess, ein Systemaufruf des Spiels kostet nur einen Funktionsaufruf.</p>
+              </div>
+            </article>
+            <article class="path reveal">
+              <span class="num">2</span>
+              <div>
+                <h3>Einmal übersetzen</h3>
+                <p><a href="https://github.com/TheLostPantheon/nativ" rel="noopener">Project Nativ</a> übersetzt den
+                  ARM-Code einer Anwendung einmal nach C. Daraus entsteht ein normales 64-Bit-Programm. Der Laptop baut,
+                  das Tablet spielt.</p>
+              </div>
+            </article>
+            <article class="path reveal">
+              <span class="num">3</span>
+              <div>
+                <h3>Grafik über Vulkan</h3>
+                <p>Die Shader der Spiele werden nach SPIR-V übersetzt und laufen über SDL3 und den freien Treiber
+                  Mesa PanVK auf der Mali-G71. Mit eigenen Patches für Tempo.</p>
+              </div>
+            </article>
+          </div>
+
+          <div class="stack reveal" aria-label="Aufbau des Systems, von oben nach unten">
+            <div class="layer l1"><b>Spiel</b><span>unveränderter ARM-Code</span></div>
+            <div class="layer l2"><b>Phoenix-Runtime</b><span>Systemaufrufe, Ton, Eingabe, Dateien</span></div>
+            <div class="layer l3"><b>SDL3 GPU</b><span>Shader als SPIR-V</span></div>
+            <div class="layer l4"><b>Mesa PanVK</b><span>Vulkan 1.3</span></div>
+            <div class="layer l5"><b>Mali-G71 · Exynos 7885</b><span>Galaxy Tab A 10.1, postmarketOS</span></div>
+          </div>
+        </div>
+
+        <div class="stats">
+          <div class="stat reveal"><b>Vulkan 1.3</b><span>auf der Mali-G71 mit dem freien Treiber PanVK</span></div>
+          <div class="stat reveal"><b>60 fps</b><span>in osu!octave nach der Analyse des Kachel-Layouts der GPU</span></div>
+          <div class="stat reveal"><b>19,5 <i>→</i> 35,7</b><span>Bilder pro Sekunde in Rayman Origins durch eine Shader-Variante</span></div>
+          <div class="stat reveal"><b>0,003 µs</b><span>pro Systemaufruf des Spiels, statt 2,5 µs über eine Signal-Falle</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Spiele -->
+    <section class="section" id="spiele">
+      <div class="wrap">
+        <header class="head reveal">
+          <p class="eyebrow">Stand der Dinge</p>
+          <h2>Was heute läuft.</h2>
+          <p>Phoenix System ist eine Beta. Hier steht ehrlich, wie weit die getesteten Titel sind.</p>
+        </header>
+
+        <ul class="games">
+          <li class="game reveal"><div><h3>Rayman Origins</h3><p>Flüssig, mit Ton in Echtzeit</p></div><span class="tag ok">Spielbar</span></li>
+          <li class="game reveal"><div><h3>osu!octave</h3><p>Homebrew, 60 fps</p></div><span class="tag ok">Spielbar</span></li>
+          <li class="game reveal"><div><h3>Pingo</h3><p>Homebrew</p></div><span class="tag ok">Spielbar</span></li>
+          <li class="game reveal"><div><h3>Final Fantasy X-2 HD</h3><p>Startet und läuft bis ins Intro-Video</p></div><span class="tag wip">Startet</span></li>
+          <li class="game reveal"><div><h3>Need for Speed Most Wanted</h3><p>10–15 fps im Rennen, noch nicht stabil</p></div><span class="tag wip">In Arbeit</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Loslegen -->
+    <section class="section" id="start">
+      <div class="wrap">
+        <div class="start reveal">
+          <div class="start-text">
+            <p class="eyebrow">Loslegen</p>
+            <h2>Freie Software. Bau es selbst.</h2>
+            <p>Du brauchst ein Galaxy Tab A 10.1 (SM-T510) mit postmarketOS und einen Linux-Rechner zum Bauen.
+              Die vollständige Anleitung steht in der README.</p>
+            <ul class="checks">
+              <li>Quelltext unter der GNU GPL, Version 2 oder später</li>
+              <li>Läuft im Heimnetz, ohne Konto und ohne Cloud</li>
+              <li>Spiele nur aus eigenen Dumps oder freie Homebrew</li>
+            </ul>
+            <div class="cta cta-left">
+              <a class="btn btn-primary" href="https://github.com/MachuraHarry/psvita#readme" rel="noopener">Anleitung lesen</a>
+              <a class="btn btn-ghost" href="https://github.com/MachuraHarry/psvita/issues" rel="noopener">Fehler melden</a>
+            </div>
+          </div>
+          <div class="term">
+            <div class="term-bar"><i></i><i></i><i></i><span>laptop</span>
+              <button class="copy" id="copy" type="button">Kopieren</button></div>
+<pre id="code"><code><span class="c"># Quelltext holen</span>
+git clone https://github.com/MachuraHarry/psvita.git
+cd psvita
+
+<span class="c"># Werkzeuge einrichten (einmalig, ohne root)</span>
+scripts/setup-aarch64-toolchain.sh
+
+<span class="c"># Spiel bauen und auf dem Tablet starten</span>
+scripts/vita-build.sh ~/Downloads/spiel.vpk
+scripts/vita-deploy.sh TITEL-ID --run</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div class="brand">
+        <img src="assets/phoenix-logo.svg" alt="" width="21" height="32">
+        <span>Phoenix System</span>
+      </div>
+      <p>Phoenix System ist ein unabhängiges, nicht kommerzielles Projekt und steht in keiner Verbindung zu Sony
+        Interactive Entertainment oder Samsung. Alle genannten Marken und Spieltitel gehören ihren jeweiligen Inhabern.
+        Das Projekt enthält weder Firmware noch Spiele.</p>
+      <p class="fine">© <span id="year">2026</span> Harry Machura · Code: GPL-2.0-or-later · Schrift: Noto Sans (SIL OFL 1.1) ·
+        <a href="https://github.com/MachuraHarry/psvita" rel="noopener">GitHub</a></p>
+    </div>
+  </footer>
+
+  <script src="js/main.js" defer></script>
+</body>
+</html>
