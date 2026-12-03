@@ -85,6 +85,9 @@ if [[ ! -d $MS ]]; then
   tar xJf "mesa-$MV.tar.xz"
   # PANVK_OVERLAP (aus, solange nicht gesetzt): Vertex/Fragment-Überlappung + Barrieren-Diagnose, siehe README
   patch -d "$MS" -p1 < "$P/patches/mesa-0001-panvk-jm-overlap.patch"
+  # PANVK_INDEX_RANGE_HINT (aus, solange nicht gesetzt): indizierte Draws ohne GPU-seitige Min/Max-Suche, die Runtime
+  # nennt den Indexbereich (RECOMP_GPU_INDEX_HINT=1). NFS-Prüfbild 204 -> 88 ms GPU. Nur lokal, nicht für Mesa upstream.
+  patch -d "$MS" -p1 < "$P/patches/mesa-0003-panvk-jm-index-range-hint.patch"
 fi
 
 # --- Host-Werkzeuge (mesa_clc, vtn_bindgen2, panfrost_compile) nativ ---

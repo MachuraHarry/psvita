@@ -92,7 +92,8 @@ Item {
             if (c.update) act.push({ title: "Update verfügbar", sub: "Version " + c.update.replace(/^0/, ""), glyph: "update", act: "options" })
             act.push({ title: "Spielinfo und Optionen", sub: [c.mode, c.version ? "v" + c.version : ""].filter(x => x).join(" · "), glyph: "info", act: "options" })
             rows.push({ title: "Aktivitäten", cards: act, w: 340, h: 192 })
-            if (media.length) rows.push({ title: "Medien", cards: media.map((u, i) => ({ image: u, act: "view", n: i })), w: 340, h: 192 })
+            // Medien liegen unter dem Falz. Erst laden, wenn der Hub offen ist, sonst decodiert jeder Kachelwechsel bis zu acht Bilder
+            if (page.zone === "hub" && media.length) rows.push({ title: "Medien", cards: media.map((u, i) => ({ image: u, act: "view", n: i })), w: 340, h: 192 })
         } else if (kind === "store") {
             const cards = []
             for (let i = 0; i < store.count && cards.length < 8; i++) {
@@ -159,12 +160,38 @@ Item {
     // erstes Spiel wählen (die Store-Kachel steht davor), beim Start und wenn die Reihe neu gefüllt wird
     function selectFirstGame() { tiles.currentIndex = homeRow.count > 2 ? 1 : 0 }
     function selectId(id) { const r = homeRow.indexOf(id); if (r >= 0) tiles.currentIndex = r }
-    Component.onCompleted: selectFirstGame()
+    Component.onCompleted: { selectFirstGame(); warmTimer.restart() }
     Connections {
         target: homeRow
         function onCountChanged() { page.selectFirstGame() }
     }
-    onCurrentChanged: { if (zone === "hub") zone = "actions"; hubRow = 0; hubIdx = 0; if (idx >= buttonCount()) idx = 0 }
+    // Nachbar-Motive schon decodieren, gleiche Größe wie HeroBackground, damit der nächste Wechsel aus dem Cache kommt
+    function neighborArt(delta) {
+        const row = homeRow.get(tiles.currentIndex + delta)
+        return row && row.kind === "game" && row.background ? row.background : ""
+    }
+    // Hub-Bilder einzeln und erst nach dem Wechsel, nicht alle im selben Frame
+    property var warmQueue: []
+    property url warmOne: ""
+    Timer {
+        id: warmTimer
+        interval: 400
+        onTriggered: page.warmQueue = page.kind === "game" ? page.media.slice() : []
+    }
+    Timer {
+        interval: 160
+        repeat: true
+        running: page.warmQueue.length > 0
+        onTriggered: { page.warmOne = page.warmQueue[0]; page.warmQueue = page.warmQueue.slice(1) }
+    }
+    Image { source: page.warmOne; asynchronous: true; cache: true; sourceSize.width: 425; visible: false }
+    onCurrentChanged: {
+        if (zone === "hub") zone = "actions"
+        hubRow = 0; hubIdx = 0
+        if (idx >= buttonCount()) idx = 0
+        warmQueue = []; warmOne = ""
+        warmTimer.restart()
+    }
 
     // ---- Inhalt: scrollt beim Wechsel in den Hub als Ganzes nach oben ----
     Item {
@@ -400,4 +427,9 @@ Item {
         }
         TapHandler { onTapped: page.viewer = -1 }
     }
+
+    // Nach der Kachelreihe: der Cache-Schlüssel muss zur Hero-Größe passen, sonst decodiert der Wechsel trotzdem neu
+    Image { source: page.neighborArt(-1); asynchronous: true; cache: true; sourceSize: Qt.size(1280, 800); visible: false }
+    Image { source: page.neighborArt(1); asynchronous: true; cache: true; sourceSize: Qt.size(1280, 800); visible: false }
+    Image { source: page.warmOne; asynchronous: true; cache: true; sourceSize.width: 425; visible: false }
 }

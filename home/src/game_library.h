@@ -9,11 +9,13 @@
 #include <QFileSystemWatcher>
 #include <QTimer>
 #include <QUrl>
+#include <QVariant>
 #include <QVector>
 
 struct GameEntry {
 	QString id, title, version, dir;
 	QUrl icon, background;
+	QVariantList media;   // Hub-Bilder, beim Einlesen gesammelt (nicht beim Umschalten)
 	bool native = false, recomp = false, needsRebuild = false;
 	QString updateVersion;   // update.json im Spielordner (scripts/vita-update.py check-all)
 	QDateTime lastPlayed;

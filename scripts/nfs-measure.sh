@@ -32,7 +32,7 @@ done
 rm -rf fs/savedata0 && cp -a "fs/savedata0.$SAVE" fs/savedata0
 : > ~/vita/home/last-game.log   # (the marker must come from this run's log, not the last one's)
 usleep 3000000
-echo "$T" > ~/vita/home/.launch; pkill -TERM -x phoenix-home; pkill -TERM -x nativ-home
+echo "$T" > ~/vita/home/.launch; pkill -TERM -x phoenix-home || true; pkill -TERM -x nativ-home || true
 EOF
 echo "gestartet ($name), warte auf die Szene ..."
 for i in $(seq 120); do ssh -o BatchMode=yes "$TAB" "grep -q '$MARK' ~/vita/home/last-game.log" && break; sleep 3; done

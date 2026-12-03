@@ -12,16 +12,16 @@ Die Arbeitsteilung: **Der Laptop übersetzt und baut, das Tablet spielt.**
 Der eigene Code steht unter der [GNU GPL, Version 2 oder später](LICENSE). Die Schrift Noto Sans steht gesondert unter der
 SIL OFL 1.1 (`dashboard/assets/LICENSE-Noto.txt`).
 
-## Stand (2026-11-30)
+## Stand (2026-12-03)
 
 | Phase | Status |
 |---|---|
-| 0 Infrastruktur | ✅ SSH per WLAN (`$TABLET`, Schlüssel), USB liefert nur Gadget Serial (siehe Probleme) |
+| 0 Infrastruktur | ✅ SSH per WLAN (`$TABLET`, Schlüssel) und per USB-Netz (`ssh user@172.16.42.1`, seit 2026-12-03) |
 | 1 Vulkan auf der G71 | ✅ SDL3-GPU-Dreieck mit 60 fps über PanVK 25.2.7 (mit SDL-Patch und Flags) |
 | 2 Nativ auf dem Laptop | 🔶 Firmware 3.74 importiert, Homebrew osu!octave übersetzt |
 | 3 Port aarch64 + musl | 🔶 Runtime kompiliert und linkt, osu!octave-Build fürs Tablet läuft |
 | 4–7 | 🔶 Dashboard/Launcher läuft auf dem Tablet (Kacheln, Touch/Stick, Start + Rückkehr), Rest offen |
-| **Direkter Weg** (ohne Übersetzen) | ✅ Vita-Code läuft nativ im 32-Bit-Modus (`native32/`), Mesa PanVK 26.3.1 als 32-Bit-Treiber (Vulkan 1.3 auf der G71). Spielbar: Rayman Origins, osu!octave, Pingo, Final Fantasy X-2 HD (bis ins Intro-Video); NFS Most Wanted startet |
+| **Direkter Weg** (ohne Übersetzen) | ✅ Vita-Code läuft nativ im 32-Bit-Modus (`native32/`), Mesa PanVK 26.3.1 als 32-Bit-Treiber (Vulkan 1.3 auf der G71). Spielbar: Rayman Origins, osu!octave, Pingo, Final Fantasy X-2 HD (bis ins Intro-Video); NFS Most Wanted fährt im Rennen mit 10–15 fps statt 4–6 (seit 2026-12-03, siehe Leistungsanalyse), stürzt aber nach einigen Minuten aus Speichermangel ab |
 | **Lokaler Store** | ✅ Fertige Spielordner auf dem Laptop, **Store**-App (erste Kachel der Startseite) auf dem Tablet. Nur das Heimnetz, kein PKG und kein Entschlüsseln auf dem Tablet |
 
 ## Kurzfassung: ein Spiel übersetzen und bauen
@@ -483,6 +483,75 @@ einzelne `LOAD.i32` (Bifrost v6 bündelt nur bei beweisbarer 16-Byte-Ausrichtung
 
 ### Leistungsanalyse auf der Mali-G71
 
+#### Befund 2026-12-03: indizierte Draws waren der Hauptengpass
+
+NFS im Rennen (1070–1226 Draws) lag bei 254–264 ms GPU-Zeit pro Bild. Die Mali-Zähler zeigten 76 % der Zeit in der
+Vertex/Tiler/Compute-Schiene (JS1) und nur 24 % bei den Pixeln, mit ~6500 Jobs pro Bild.
+
+**Ursache.** PanVK schickt auf der G71 (JM-Pfad) jeden `vkCmdDrawIndexed` durch den indirekten Pfad
+(`jm/panvk_vX_cmd_draw.c`): je Draw ein Write-Value-Job, eine Min/Max-Suche über die Indizes als Compute-Job, ein
+Helfer-Job, der den eigentlichen Job auf der GPU ausfüllt, und erst dann der IDVS-Job, alle als Abhängigkeitskette.
+
+**Beweis** (`tests/gpuprobe/drawbench.c`, 1000 Mini-Dreiecke pro Bild, Dashboard angehalten, GPU-Takt fest):
+
+| Variante | GPU-Zeit je Draw |
+|---|---|
+| nicht indiziert | 3,0 µs |
+| nicht indiziert, Uniforms je Draw neu | 5,5 µs |
+| indiziert, Indexpuffer 4 KB | 63 µs |
+| indiziert, Indexpuffer 16 MB | 68 µs |
+| indiziert mit Indexbereich-Hinweis (Patch `mesa-0003`) | 5,5 µs |
+
+**Abhilfe.** `patches/mesa-0003-panvk-jm-index-range-hint.patch` (nur lokal, nicht für Mesa upstream) und
+`RECOMP_GPU_INDEX_HINT=1` in der Runtime: Die Runtime kennt den Indexbereich jedes Draws und nennt ihn dem Treiber über
+die Instanz-Argumente (`firstInstance` = Zahl der Vertices im Bereich, `instanceCount` = kleinster Index + 1). Mit
+`PANVK_INDEX_RANGE_HINT` zeichnet der Treiber dann eine Instanz auf dem direkten Pfad, ohne die Jobs davor.
+**Ein Treiber ohne den Patch würde `lo + 1` Instanzen zeichnen: Schalter und Treiber gehören zusammen.**
+Der Schalter steht in `native32/nativ-env.sh` und gilt für alle Spiele.
+
+| NFS | vorher | mit Hinweis |
+|---|---|---|
+| Prüfbild `race-1`, ganzes Bild | 204 ms | 88 ms, Ausgabebild bytegleich |
+| davon Hauptszene (640×368, 4×MSAA, 452 Draws) | 147,6 ms | 66,5 ms |
+| davon Schattenkarte (1024×2048, 240 Draws) | 39 ms | 4,5 ms |
+| Rennen live, GPU-Zeit je Bild | 254–264 ms | 64–99 ms |
+| Rennen live, Bildrate | 3,9–4,3 fps | 10–15 fps |
+
+Danach ist NFS pixelgebunden (JS0 99 %, JS1 2,5 %). Geprüft ist bisher nur NFS; die anderen Spiele sind mit dem
+Schalter noch nicht gegengeprüft.
+
+**Offen: Speicher.** Mit dem Hinweis hält der Treiber im Rennen ~1,4 GB GPU-Speicher fest (`drm-resident-memory` im
+fdinfo, bei 1,9 GB RAM), das Spiel wandert in den Swap, die Bildrate fällt nach einigen Minuten, und am Ende scheitern
+Abbildungen des Treibers (`MESA: error: mmap(..., size=2097152) failed`) und das Spiel stürzt ab. Verdacht, noch nicht
+gemessen: Der direkte Pfad legt die Varying-Puffer je Draw im Pool des Command Buffers an (Indexbereich × Stride), der
+alte Pfad nahm sie aus einem festen Heap. Der 32-Bit-Prozess steht außerdem schon beim Start bei ~3,7 von 4 GB
+Adressraum (2,25 GB für den Vita-Speicher reserviert). `native32/pulse-client.conf` schaltet PulseAudios Shared Memory
+ab und spart davon 256 MB.
+
+**Widerlegt am selben Tag:**
+- Die Deskriptor-Kopierjobs je Draw kosten nur ~2,5 µs je Draw.
+- Puffer-Uploads sind billig (1 MB in 0,4–1,1 ms, `tests/gpuprobe/uploadbench.c`).
+- `RECOMP_GPU_NO_INDEXED=1` greift im GPU-Fetch-Pfad nicht (das Job-Protokoll ist bytegleich); die Zeile „Zeichnen ohne
+  Indexpuffer ohne Wirkung“ weiter unten war deshalb kein Test.
+- `BIFROST_MESA_DEBUG=noidvs` (+4 %) und `PANVK_DEBUG=` ohne `linear` (±0) bringen auf dem NFS-Prüfbild nichts.
+
+**Prüfstand.** `native32/build-replay32.sh` baut `replay32`, `scripts/bench-capture.sh` nimmt Prüfbilder auf,
+`scripts/gpu-bench.sh` spielt sie ab. Gültig sind die Zeiten nur unter zwei Bedingungen, die `gpu-bench.sh` noch nicht
+selbst herstellt:
+- Das Dashboard lastet die GPU im Leerlauf zu ~95 % aus und läuft beim Replay weiter:
+  vorher `pkill -STOP -x phoenix-home`, danach `pkill -CONT -x phoenix-home`.
+- Der GPU-Takt fällt zwischen den Schüben auf 343 MHz: `min_freq` der GPU-devfreq für die Messung auf `845000000`
+  (als root), danach zurück auf `343000000`.
+
+So streut das Replay nur noch ±0,2 ms.
+
+**Job-Protokoll.** `PANVK_DEBUG=linear,trace PANDECODE_DUMP_FILE=<pfad>` schreibt jede Job-Kette des Treibers als Text
+(~550 MB für ein NFS-Bild, danach löschen). Damit fiel der indirekte Pfad auf: 437 Draws, 1309 Compute-Jobs.
+
+Der Plan mit Reihenfolge und Abnahmewerten steht in `Plan.md`.
+
+#### Werkzeuge und ältere Befunde
+
 Alle Schalter kommen als `export …`-Zeile vor `exec` ins Startskript des Spiels (`~/vita/games/<ID>/start-native.sh`).
 
 | Werkzeug | zeigt |
@@ -497,6 +566,9 @@ Alle Schalter kommen als `export …`-Zeile vor `exec` ins Startskript des Spiel
 | `native32/gpuload.py [s]` (auf dem Tablet) | GPU-Auslastung Vertex/Tiler und Fragment des laufenden Spiels (Panfrost-fdinfo, braucht `profiling=1` als root) plus fps |
 | `tests/shaderstat` (`build.sh`; Aufruf siehe Kopf von `shaderstat.c`) | übersetzte Shader aus `RECOMP_SPIRV_DUMP` offline vom echten PanVK kompilieren: mit `BIFROST_MESA_DEBUG=shaderdb` Befehle, Takte (Rechnen/Laden), Spills, Register je Shader; `...=shaders` die Disassembly. Ein Vertex-Shader allein oder ein Paar `vs.spv,fs.spv` |
 | `RECOMP_GPU_VIEW_LOG=1` | jede Art View-Pass einmal: Textur, Größe, Format, Dekodiermodus, Quelle |
+| `tests/gpuprobe/drawbench.c`, `uploadbench.c` (32 Bit, Aufruf über `~/vita/rt32/run32`) | Kosten je Draw je nach Bindungsmuster und indiziert/nicht indiziert; Kosten eines Puffer-Uploads je Ausrichtung |
+| `tests/shaderstat/build-host.sh`, `scripts/mesa-shim.sh` | `shaderstat` auf dem Laptop gegen PanVK mit Mesas drm-shim (`PAN_GPU_ID=6000`): Mali-Takte in Sekunden |
+| `scripts/shader-autopsy.py` | Top-Liste „Mali-Takte je USSE-Befehl“ aus einer Aufnahme |
 
 Befunde bei NFS (2026-11-29/30), Rennen ≈ 140–190 ms GPU-Zeit pro Bild:
 
@@ -586,6 +658,7 @@ parallel und die GPU-Zeit sinkt.
 | `patches/nativ-aarch64-musl-panvk.patch` | Alles an Nativ (v0.1.6 + Fork-Stand), erzeugt mit `git -C src/nativ diff HEAD` (neue Dateien vorher `git add -N`). musl ohne `execinfo.h` → `backtrace_compat.h`; `shaderClipDistance` abgewählt; Homebrew-Titel-IDs. **Direkter Modus** `native_arm32.c` (Übergänge Gast/Host, Stub-Tabelle, CPU-Eigenheiten, Module zur Laufzeit), `sceKernel*Module`, `sceAppMgrLoadExec`, `sceSas*` (`sas.c`), Mali-Optimierungen in `gfx_gpu.c`/`usse_spirv.c` (F16, sRGB-Varianten, Vertex-Fetch), GPU-Statistiken, Fensterdrehung. |
 | `patches/mesa-0002-panvk-push-dyn-ubo.patch` | Experimentell, fehlerhaft: SDLs dynamische Uniform-Puffer in die FAU-Register (`PANVK_PUSH_DYN_UBO`), siehe Leistungsanalyse FFX-2. Wird von `setup-armv7-mesa.sh` nicht angewendet. |
 | `patches/mesa-0001-panvk-jm-overlap.patch` | PanVK (JM/v6): `PANVK_OVERLAP` (1–3), `PANVK_OVERLAP_FILE`, `PANVK_OVERLAP_STATS` (siehe Leistungsanalyse); ohne Variablen wie upstream. `setup-armv7-mesa.sh` wendet ihn an. |
+| `patches/mesa-0003-panvk-jm-index-range-hint.patch` | PanVK (JM/v6): `PANVK_INDEX_RANGE_HINT`, indizierte Draws mit bekanntem Indexbereich auf dem direkten Pfad (siehe Leistungsanalyse). Ohne die Variable wie vorher. `setup-armv7-mesa.sh` wendet ihn an. Mit KI-Hilfe entstanden und deshalb nur lokal: Mesas Panfrost-Regeln schließen solche Patches upstream aus. |
 | `patches/sdl-0001-allow-nonconformant-vulkan.patch` | SDL lehnt nicht-konforme Vulkan-Treiber ab. Mit `SDL_GPU_VULKAN_ALLOW_NONCONFORMANT=1` wird PanVK trotzdem genutzt. |
 
 Beide sind so gehalten, dass sie upstream gehen können (Nativ: aarch64/musl-Support, SDL: Testschalter).
@@ -609,8 +682,12 @@ Beide sind so gehalten, dass sie upstream gehen können (Nativ: aarch64/musl-Sup
 
 ## Bekannte Probleme
 
-- **USB-Netz fehlt:** Der 6.18-Kernel hat `CONFIG_USB_G_SERIAL=y`. Das legacy-Gadget belegt den USB-Controller, sodass
-  postmarketOS kein NCM/RNDIS anlegen kann. Abhilfe: im Kernel `=n` setzen (configfs-ACM/NCM bleiben an).
+- **NFS stürzt nach einigen Minuten ab:** Speichermangel mit `RECOMP_GPU_INDEX_HINT=1`, siehe Leistungsanalyse
+  („Offen: Speicher“). Zurück zum alten Verhalten: die Zeile in `~/vita/rt32/nativ-env.sh` auskommentieren.
+- **Dashboard und GPU:** Phoenix lastet die GPU im Leerlauf zu ~95 % aus (845 MHz Dauertakt). Im Spiel ist es beendet,
+  bei Messungen neben dem Dashboard muss es angehalten werden.
+- **USB-Netz:** gelöst seit 2026-12-03 mit dem Bootargument `initcall_blacklist=gserial_init`
+  (`scripts/kernel/konsole-bootargs.txt`); das fest eingebaute Serial-Gadget belegte vorher den USB-Controller.
 - **Mesa:** Das System-Mesa (Alpine 25.2.7, 64 Bit) hat PanVK auf der G71 nur als Vulkan 1.0, nicht konform, ohne
   `shaderClipDistance`, `fragmentStoresAndAtomics` und BC-Texturen. Der direkte Modus nutzt deshalb das selbst gebaute
   Mesa 26.3.1 (armv7, Vulkan 1.3) aus `~/vita/rt32`; der rekompilierte 64-Bit-Weg hängt weiter am System-Mesa.

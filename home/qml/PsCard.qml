@@ -56,7 +56,8 @@ Item {
                 source: c.image
                 fillMode: c.imageFill
                 asynchronous: true
-                smooth: true; mipmap: true
+                smooth: true
+                cache: true
                 sourceSize.width: c.artWidth * 1.25
                 visible: status === Image.Ready
                 opacity: visible ? 1 : 0

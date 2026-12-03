@@ -1,12 +1,18 @@
-pmos.nosplash exynos7885.dispaud=1 cma=128M rootdelay=15 g_serial.use_acm=1 console=ttyGS0,115200 console=ttynull quiet logo.nologo fbcon=map:9 vt.global_cursor_default=0 consoleblank=0 panic=10
+pmos.nosplash exynos7885.dispaud=1 cma=128M rootdelay=15 initcall_blacklist=gserial_init console=ttynull quiet logo.nologo fbcon=map:9 vt.global_cursor_default=0 consoleblank=0 panic=10
 # Kernel-Kommandozeile der NATIV-Konsole (landet per fdtput in /chosen/bootargs des eingebetteten DTB, make-bootimg.py).
 # Gegenüber dem Bring-up (… console=ttyGS0,115200 console=tty0):
 #   console=tty0 raus, console=ttynull zuletzt  /dev/console verwirft alles: OpenRC schreibt nicht mehr auf den Bildschirm
-#                                              (Kernelmeldungen weiter auf der seriellen USB-Konsole ttyGS0)
+#   initcall_blacklist=gserial_init            das fest eingebaute Serial-Gadget (CONFIG_USB_G_SERIAL=y) startet nicht und
+#                                              belegt den USB-Controller nicht mehr: die pmOS-Initramfs richtet per configfs
+#                                              USB-Netz ein, ssh user@172.16.42.1 per Kabel (seit 2026-12-03; vorher
+#                                              g_serial.use_acm=1 console=ttyGS0,115200 -> "Couldn't write new UDC")
 #   fbcon=map:9                                fbcon bindet sich an kein vorhandenes fb (es gibt kein fb9): nie Text auf
 #                                              dem Display, auch nicht bei VT-Wechseln; fb0 zeigt nur, was man hineinschreibt
 #   logo.nologo                                kein Tux (CONFIG_LOGO=y im laufenden Kernel)
-#   quiet                                      weniger Meldungen auf der seriellen Konsole
+#   quiet                                      weniger Kernelmeldungen
 #   vt.global_cursor_default=0 consoleblank=0  kein Cursor, kein Abschalten der (unsichtbaren) Textkonsole
 #   panic=10                                   nach einem Kernel-Panic nach 10 s neu starten statt stehen zu bleiben
 # Nur die erste Zeile zählt; alles ab "#" ist Kommentar.
+# ACHTUNG: ~/Projects/kernel/uniLoader-t510/blob/Image ist seit 2026-11-30 22:27 ein Versuchskernel, der nicht zu den
+# Modulen im Rootfs passt. Den laufenden pmOS-Kernel nehmen: /boot/vmlinuz ab Offset 0x14000 nach blob/Image einer
+# uniLoader-Kopie legen und make-bootimg.py --uniloader <kopie> aufrufen.

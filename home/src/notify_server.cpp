@@ -157,9 +157,9 @@ void NotifyServer::watchPads() {
 	m_padsKnown = true;
 }
 
-// Akku: Laden an/aus, Warnungen bei 20, 10 und 5 %
+// Akku: Laden an/aus, Quick Charge oder Normal, Warnungen bei 20, 10 und 5 %
 void NotifyServer::watchPower() {
-	int cap = -1, charging = -1;
+	int cap = -1, charging = -1, limitUa = -1;
 	for (const QString &d : QDir("/sys/class/power_supply").entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
 		const QString base = "/sys/class/power_supply/" + d;
 		QFile t(base + "/type");
@@ -169,10 +169,26 @@ void NotifyServer::watchPower() {
 		if (s.open(QIODevice::ReadOnly)) { const QByteArray st = s.readAll().trimmed(); charging = st == "Charging" || st == "Full"; }
 		break;
 	}
+	QFile lim("/sys/class/power_supply/s2mu005-charger/input_current_limit");
+	if (lim.open(QIODevice::ReadOnly)) limitUa = lim.readAll().trimmed().toInt();
 	if (cap < 0) return;
-	if (m_lastCharging >= 0 && charging != m_lastCharging)
-		notify("System", 0, {}, charging ? QStringLiteral("Wird geladen") : QStringLiteral("Ladekabel getrennt"),
-		       QStringLiteral("Akku %1 %").arg(cap), {}, 3500);
+	/* Über 1,5 A hat der Lader einen stärkeren 5-V-Vertrag angenommen. Darunter bleibt es Normal. */
+	const int fast = charging && limitUa > 1500000 ? 1 : 0;
+	const bool modeChanged = charging && m_lastFast >= 0 && fast != m_lastFast;
+	if ((m_lastCharging >= 0 && charging != m_lastCharging) || modeChanged) {
+		QString title, body;
+		if (!charging) {
+			title = QStringLiteral("Ladekabel getrennt");
+			body = QStringLiteral("Akku %1 %").arg(cap);
+		} else if (fast) {
+			title = QStringLiteral("Schnellladen");
+			body = QStringLiteral("Quick Charge · Akku %1 %").arg(cap);
+		} else {
+			title = QStringLiteral("Wird geladen");
+			body = QStringLiteral("Normal · Akku %1 %").arg(cap);
+		}
+		notify("System", 0, {}, title, body, {}, 3500);
+	}
 	if (charging) m_lowWarned = 101;
 	else for (int level : { 20, 10, 5 })
 		if (cap <= level && m_lowWarned > level) {
@@ -181,6 +197,7 @@ void NotifyServer::watchPower() {
 			break;
 		}
 	m_lastCharging = charging;
+	m_lastFast = charging ? fast : -1;
 	m_lastBattery = cap;
 }
 

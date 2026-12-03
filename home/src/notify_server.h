@@ -51,6 +51,7 @@ private:
 	bool m_padsKnown = false;
 	int m_lastBattery = -1, m_lowWarned = 101;
 	int m_lastCharging = -1;
+	int m_lastFast = -1;   // 1: Eingang über 1,5 A (Quick Charge), 0: Normal
 };
 
 // org.freedesktop.Notifications (Spezifikation 1.2): Notify, CloseNotification, GetCapabilities, GetServerInformation

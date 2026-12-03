@@ -3,6 +3,12 @@
  *   BIFROST_MESA_DEBUG=shaderdb MESA_SHADER_CACHE_DISABLE=true PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1 \
  *     ~/vita/rt32/run32 ./shaderstat <vs.spv> [fs.spv] ...
  *
+ * Das Device verlangt dieselben Features wie die Runtime (robustBufferAccess, fragmentStoresAndAtomics,
+ * dynamicRendering). Ohne robustBufferAccess verpackt PanVK auf Bifrost keine SSBO-Loads in Verzweigungen,
+ * und die Taktzahlen liegen unter dem, was das Spiel wirklich ausführt.
+ *
+ * Offline auf dem Laptop (PanVK + drm-shim, Mali-G71): PAN_GPU_ID=6000, siehe tests/shaderstat/build-host.sh.
+ *
  * Je Argumentgruppe eine Grafik-Pipeline: ein Vertex-Shader allein (Rasterizer aus) oder ein Paar "vs.spv,fs.spv".
  * Die Bindungen (Set/Binding, Uniform-/Storage-Buffer, Textur+Sampler) liest das Programm aus dem SPIR-V selbst; keine
  * Vertex-Attribute (die Runtime holt alles per gl_VertexIndex aus Storage-Buffern). Mesa schreibt mit
@@ -17,6 +23,7 @@
 
 #define VKF(n) static PFN_##n n
 VKF(vkGetInstanceProcAddr); VKF(vkCreateInstance); VKF(vkEnumeratePhysicalDevices); VKF(vkCreateDevice); VKF(vkGetDeviceProcAddr);
+VKF(vkGetPhysicalDeviceFeatures2);
 VKF(vkCreateShaderModule); VKF(vkCreateDescriptorSetLayout); VKF(vkCreatePipelineLayout); VKF(vkCreateGraphicsPipelines);
 VKF(vkDestroyPipeline); VKF(vkDestroyShaderModule); VKF(vkDestroyPipelineLayout); VKF(vkDestroyDescriptorSetLayout);
 
@@ -60,11 +67,21 @@ int main(int argc, char **argv) {
 	VkApplicationInfo ai = { .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .apiVersion = VK_API_VERSION_1_3 };
 	VkInstanceCreateInfo ici = { .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &ai };
 	if (vkCreateInstance(&ici, 0, &inst)) { fprintf(stderr, "no instance\n"); return 1; }
-	IGET(vkEnumeratePhysicalDevices); IGET(vkCreateDevice); IGET(vkGetDeviceProcAddr);
+	IGET(vkEnumeratePhysicalDevices); IGET(vkCreateDevice); IGET(vkGetDeviceProcAddr); IGET(vkGetPhysicalDeviceFeatures2);
 	uint32_t np = 1; VkPhysicalDevice pd; if (vkEnumeratePhysicalDevices(inst, &np, &pd) < 0 || !np) { fprintf(stderr, "no device\n"); return 1; }
+	VkPhysicalDeviceVulkan13Features have13 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
+	VkPhysicalDeviceFeatures2 have = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &have13 };
+	vkGetPhysicalDeviceFeatures2(pd, &have);
+	fprintf(stderr, "device features: robustBufferAccess %d, fragmentStoresAndAtomics %d, dynamicRendering %d\n",
+	        have.features.robustBufferAccess, have.features.fragmentStoresAndAtomics, have13.dynamicRendering);
+	if (!have.features.robustBufferAccess || !have.features.fragmentStoresAndAtomics || !have13.dynamicRendering) {
+		fprintf(stderr, "device is missing a feature the runtime enables; cycles would not match the game\n"); return 1;
+	}
 	float prio = 1; VkDeviceQueueCreateInfo qci = { .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueCount = 1, .pQueuePriorities = &prio };
 	VkPhysicalDeviceVulkan13Features f13 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, .dynamicRendering = VK_TRUE };
-	VkDeviceCreateInfo dci = { .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .pNext = &f13, .queueCreateInfoCount = 1, .pQueueCreateInfos = &qci };
+	VkPhysicalDeviceFeatures2 en = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &f13 };
+	en.features.robustBufferAccess = VK_TRUE; en.features.fragmentStoresAndAtomics = VK_TRUE;
+	VkDeviceCreateInfo dci = { .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .pNext = &en, .queueCreateInfoCount = 1, .pQueueCreateInfos = &qci };
 	VkDevice dev; if (vkCreateDevice(pd, &dci, 0, &dev)) { fprintf(stderr, "no logical device\n"); return 1; }
 #define DGET(n) n = (PFN_##n)vkGetDeviceProcAddr(dev, #n)
 	DGET(vkCreateShaderModule); DGET(vkCreateDescriptorSetLayout); DGET(vkCreatePipelineLayout); DGET(vkCreateGraphicsPipelines);

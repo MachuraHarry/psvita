@@ -69,20 +69,22 @@ void GameLibrary::take_session_results() {
 	}
 }
 
-QVariantList GameLibrary::media(const QString &id) const {
+// pic0 und die großen LiveArea-Bilder. Einmal beim Einlesen, damit der Wechsel im Menü nicht das Verzeichnis abläuft.
+static QVariantList collect_media(const QString &sys) {
 	QVariantList out;
-	for (const GameEntry &g : m_games) {
-		if (g.id != id) continue;
-		const QString sys = g.dir + "/fs/app0/sce_sys";
-		QStringList files;
-		if (QFileInfo::exists(sys + "/pic0.png")) files << sys + "/pic0.png";
-		const QDir live(sys + "/livearea/contents");
-		for (const QFileInfo &fi : live.entryInfoList({ "*.png", "*.PNG" }, QDir::Files, QDir::Name))
-			if (fi.size() > 40 * 1024) files << fi.absoluteFilePath();   // (kleine Rahmen und Knöpfe auslassen)
-		for (const QString &f : files.mid(0, 8)) out << QUrl::fromLocalFile(f);
-		break;
-	}
+	QStringList files;
+	if (QFileInfo::exists(sys + "/pic0.png")) files << sys + "/pic0.png";
+	const QDir live(sys + "/livearea/contents");
+	for (const QFileInfo &fi : live.entryInfoList({ "*.png", "*.PNG" }, QDir::Files, QDir::Name))
+		if (fi.size() > 40 * 1024) files << fi.absoluteFilePath();   // (kleine Rahmen und Knöpfe auslassen)
+	for (const QString &f : files.mid(0, 8)) out << QUrl::fromLocalFile(f);
 	return out;
+}
+
+QVariantList GameLibrary::media(const QString &id) const {
+	for (const GameEntry &g : m_games)
+		if (g.id == id) return g.media;
+	return {};
 }
 
 void GameLibrary::dismissLastRun() { m_lastRun.clear(); emit lastRunChanged(); }
@@ -142,6 +144,7 @@ void GameLibrary::rescan() {
 		// Hintergrund: pic0.png, sonst das LiveArea-Bild, sonst (leer) das vergrößerte Icon in QML
 		for (const QString &c : { sys + "/pic0.png", sys + "/livearea/contents/bg0.png", sys + "/livearea/contents/bg.png" })
 			if (QFileInfo::exists(c)) { g.background = QUrl::fromLocalFile(c); break; }
+		g.media = collect_media(sys);
 		const auto saved = m_saved.value(id);
 		g.lastPlayed = saved.first;
 		g.playSeconds = saved.second;

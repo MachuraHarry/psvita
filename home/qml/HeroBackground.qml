@@ -26,22 +26,32 @@ Item {
         property url icon: ""
         property real zoom: 1.0          // langsames Hineinzoomen (PS5): 1.0 -> 1.08 über 24 s nach jedem Wechsel
         property real drift: 0.0         // dabei leicht seitlich wandern (Anteil der Breite)
+        property real burnT: 1           // 0..1, 1 = steht. Schritte statt jedes Bildes: der Vollbild-Shader würde sonst 24 s lang jeden Frame neu rechnen
         property bool shown: false
-        function kenBurns() { zoomAnim.restart() }
-        ParallelAnimation {
-            id: zoomAnim
-            NumberAnimation { target: l; property: "zoom"; from: 1.0; to: 1.08; duration: 24000; easing.type: Easing.OutSine }
-            NumberAnimation { target: l; property: "drift"; from: 0.0; to: -0.015; duration: 24000; easing.type: Easing.InOutSine }
+        function kenBurns() { burnT = 0; zoom = 1; drift = 0 }
+        Timer {
+            interval: 66
+            repeat: true
+            running: l.shown && l.burnT < 1
+            onTriggered: {
+                l.burnT = Math.min(1, l.burnT + 66 / 24000)
+                const s = Math.sin(l.burnT * Math.PI / 2)                 // OutSine
+                const io = (1 - Math.cos(l.burnT * Math.PI)) / 2          // InOutSine
+                l.zoom = 1 + 0.08 * s
+                l.drift = -0.015 * io
+            }
         }
         anchors.fill: parent
         opacity: shown ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: 650; easing.type: Easing.InOutQuad } }
 
-        Image {   // Spielmotiv, nur als Textur für den Shader darunter
+        Image {   // Spielmotiv, nur als Textur für den Shader darunter. Deckel: ein großes PNG würde sonst beim Wechsel die Mali blockieren
             id: pic
             source: l.picture
             asynchronous: true
+            cache: true
+            sourceSize: Qt.size(1280, 800)
             visible: false
         }
         ShaderEffect {   // Bild + Verlauf in einem Durchgang (shaders/hero.frag)
@@ -58,17 +68,20 @@ Item {
             readonly property real cy: (ia > sa ? 1 : ia / sa) / l.zoom
             property vector4d crop: Qt.vector4d(cx, cy, (1 - cx) / 2 + l.drift * cx, (1 - cy) / 2)
         }
-        Image {   // ohne Motiv: das Icon, groß und weich (einmal unscharf gerechnet, danach nur angezeigt)
+        Item {   // Zoom außerhalb der Unschärfe, sonst rechnet der Weichzeichner bei jedem Schritt neu
             anchors.fill: parent
             scale: l.zoom
-            source: l.icon
-            fillMode: Image.PreserveAspectCrop
-            sourceSize: Qt.size(128, 128)
             visible: l.icon != ""
-            opacity: 0.6
-            layer.enabled: visible
-            layer.textureSize: Qt.size(240, 150)
-            layer.effect: MultiEffect { blurEnabled: true; blur: 1.0; blurMax: 32 }
+            Image {
+                anchors.fill: parent
+                source: l.icon
+                fillMode: Image.PreserveAspectCrop
+                sourceSize: Qt.size(128, 128)
+                opacity: 0.6
+                layer.enabled: visible
+                layer.textureSize: Qt.size(240, 150)
+                layer.effect: MultiEffect { blurEnabled: true; blur: 1.0; blurMax: 32 }
+            }
         }
     }
     Layer { id: layerA; shown: hero.front === 1 }

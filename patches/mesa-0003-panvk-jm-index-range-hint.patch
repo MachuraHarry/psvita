@@ -1,0 +1,65 @@
+--- a/src/panfrost/vulkan/jm/panvk_vX_cmd_draw.c	2026-12-03 14:15:59.382211957 +0100
++++ b/src/panfrost/vulkan/jm/panvk_vX_cmd_draw.c	2026-12-03 14:17:13.431644629 +0100
+@@ -85,8 +85,17 @@
+ static bool
+ is_indirect_draw(const struct panvk_draw_data *draw)
+ {
+-   return draw->info.indirect.buffer_dev_addr != 0 ||
+-          draw->info.index.index_size != 0;
++   return draw->info.indirect.buffer_dev_addr != 0;
++}
++
++static bool
++index_range_hint(void)
++{
++   static int v = -1;
++
++   if (v < 0)
++      v = getenv("PANVK_INDEX_RANGE_HINT") != NULL;
++   return v;
+ }
+ 
+ static bool
+@@ -920,6 +929,14 @@
+       /* In case of indirect draw, the descriptor will be patched at runtime */
+       cfg.index_count = is_indirect_draw(draw) ? 1 : draw->info.vertex.count;
+ 
++      if (!is_indirect_draw(draw) && draw->info.index.index_size) {
++         cfg.indices = draw->info.index.buffer_dev_addr +
++                       (uint64_t)draw->info.index.offset *
++                          draw->info.index.index_size;
++         cfg.base_vertex_offset = (int64_t)draw->info.vertex.base -
++                                  draw->info.vertex.raw_offset;
++      }
++
+       cfg.low_depth_cull = cfg.high_depth_cull =
+          vk_rasterization_state_depth_clip_enable(rs);
+ 
+@@ -1782,6 +1799,27 @@
+     * firstInstnace. */
+    assert(firstInstance < INT32_MAX);
+ 
++   if (index_range_hint() && firstInstance > 0) {
++      const uint32_t min_index = instanceCount - 1;
++
++      struct panvk_draw_data hinted = {
++         .info = {
++            .index = panvk_draw_info_index(cmdbuf, firstIndex),
++            .vertex.base = vertexOffset,
++            .vertex.raw_offset = vertexOffset + (int32_t)min_index,
++            .vertex.count = indexCount,
++            .instance.base = 0,
++            .instance.count = 1,
++            .prim = panvk_get_client_prim(cmdbuf),
++         },
++         .vertex_range = firstInstance,
++         .padded_vertex_count = firstInstance,
++      };
++
++      panvk_cmd_draw(cmdbuf, &hinted);
++      return;
++   }
++
+    struct pan_ptr indirect_index_alloc = panvk_cmd_alloc_dev_mem(
+       cmdbuf, desc, sizeof(struct VkDrawIndexedIndirectCommand), 8);
+ 
