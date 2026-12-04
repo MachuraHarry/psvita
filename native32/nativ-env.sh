@@ -17,6 +17,7 @@ export RECOMP_GPU_INDEX_HINT=1   # indizierte Draws nennen dem Treiber ihren Ind
 # Einstellungen > Spiele > Leistung (Schlüssel phoenix_* in settings.ini, vom Dashboard geschrieben)
 phoenix_setting() { [ -f "${RECOMP_SETTINGS_SHARED:-}" ] && sed -n "s/^$1 *= *//p" "$RECOMP_SETTINGS_SHARED" | tail -n 1; }
 [ "$(phoenix_setting phoenix_index_hint)" = 0 ] && export RECOMP_GPU_INDEX_HINT=0
+[ "$(phoenix_setting phoenix_flip_wait)" = 0 ] && export RECOMP_FLIP_WAIT_MS=0   # Flackerschutz aus: Szenen warten nicht, bis ihr Puffer gezeigt ist (gxm_sony.c dq_wait_free, Standard 200 ms)
 # Der Treiber liest PANVK_INDEX_RANGE_HINT nur einmal, beim ersten indizierten Draw. Setzte erst die Runtime die Variable,
 # kam das ImGui-Overlay (Entwickleranzeige, Spielmenü) bei eingeschalteter Anzeige zuerst und der Hinweis blieb das ganze
 # Spiel aus (NFS 115 statt 60 ms je Bild, 2026-12-03). Deshalb schon hier; ohne Runtime-Hinweis (firstInstance 0) wirkungslos.

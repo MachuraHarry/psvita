@@ -21,7 +21,7 @@ SIL OFL 1.1 (`dashboard/assets/LICENSE-Noto.txt`).
 | 2 Nativ auf dem Laptop | 🔶 Firmware 3.74 importiert, Homebrew osu!octave übersetzt |
 | 3 Port aarch64 + musl | 🔶 Runtime kompiliert und linkt, osu!octave-Build fürs Tablet läuft |
 | 4–7 | 🔶 Dashboard/Launcher läuft auf dem Tablet (Kacheln, Touch/Stick, Start + Rückkehr), Rest offen |
-| **Direkter Weg** (ohne Übersetzen) | ✅ Vita-Code läuft nativ im 32-Bit-Modus (`native32/`), Mesa PanVK 26.3.1 als 32-Bit-Treiber (Vulkan 1.3 auf der G71). Spielbar: Rayman Origins, osu!octave, Pingo, Final Fantasy X-2 HD (bis in die erste Spielszene); NFS Most Wanted fährt mit ~14 fps statt 4–6 und bleibt dabei (seit 2026-12-04 ohne Speicherwachstum, siehe Leistungsanalyse) |
+| **Direkter Weg** (ohne Übersetzen) | ✅ Vita-Code läuft nativ im 32-Bit-Modus (`native32/`), Mesa PanVK 26.3.1 als 32-Bit-Treiber (Vulkan 1.3 auf der G71). Spielbar: Rayman Origins, Minecraft (30 fps), osu!octave, Pingo, Borderlands 2 (~15 fps), Final Fantasy X-2 HD (bis in die erste Spielszene); NFS Most Wanted fährt mit ~15 fps statt 4–6 und bleibt dabei (seit 2026-12-04 ohne Speicherwachstum, siehe Leistungsanalyse) |
 | **Lokaler Store** | ✅ Fertige Spielordner auf dem Laptop, **Store**-App (erste Kachel der Startseite) auf dem Tablet. Nur das Heimnetz, kein PKG und kein Entschlüsseln auf dem Tablet |
 
 ## Kurzfassung: ein Spiel übersetzen und bauen
@@ -386,14 +386,34 @@ aufs Tablet, Startskript. Komprimierte FSELFs gehen über `fself2elf`, verschieb
 | Rayman Origins (PCSB00079) | läuft, im Level ≈ 51 fps (46–52, 4 min gemessen am 2026-12-04, `library/measure/PCSB00079/rayman-2026-12-04.txt`; vorher ≈ 36) |
 | osu!octave (OSU000001) | läuft: Bild, Ton, Touch, 18–30 fps (GPU-gebunden) |
 | Pingo (GRZB00003) | läuft auf Anhieb, 19–29 fps (CPU-gebunden) |
+| Minecraft: PlayStation Vita Edition (PCSB00560) | spielbar, 30 fps (2026-12-04) |
 | Left Seat (SKYH00001) | stürzt in libgxm ab: braucht `sceSharedFb*`, fehlt in Nativ (libpgf + sa0-Schriften laufen schon) |
 | Need for Speed Most Wanted (PCSB00183) | spielbar: Fahrszene Fairhaven 14,4 fps konstant über 9 min (13,0–14,6), Downtown ~10 fps; GPU-gebunden, siehe unten |
+| Borderlands 2 (PCSF00570) | spielbar: ~15 fps im Spiel, Intro-Video ~30 fps (2026-12-04); Himmel, Objekte und Bildflackern behoben, siehe unten |
 | Final Fantasy X-2 HD (PCSB00394) | läuft: Launcher, Titelstart (`sceAppMgrLoadExec`), Magic-Plugins zur Laufzeit, Intro-Video (H.264); erste Spielszene (Konzert) 14–24 fps (2026-12-04, vorher ~10; GPU-gebunden, siehe unten) |
 
 **NFS Most Wanted, blauer Film (behoben):** SNCs Farbumrechner (`0x81158462`) nutzt `vzip` mit gleichem Quell- und
 Zielregister, laut ARM „UNPREDICTABLE“. Der A9 der Vita liefert das Gewünschte, auf dem Tablet ergibt Weiß beim A53
 (0, 0, 1, 1) = blauer Film und beim A73 (0, 0, 0, 0) = fehlende Elemente. `native_arm32.c` ersetzt die Folge beim Laden
 durch eine gleich lange, definierte (Tabelle `cpu_fixes`, greift für jedes Spiel mit dieser Bytefolge).
+
+**Borderlands 2 (PCSF00570): Himmel, Objekte, Bildflackern (behoben 2026-12-04).** Drei Fehler, alle in der
+gemeinsamen Runtime, sie gelten also für jedes Spiel. Danach liefen auch Minecraft mit 30 fps und NFS weiter mit ~15 fps.
+Bau und Start: `docs/spiele-portieren.md`.
+
+- **Schwarzer Himmel:** USSE-Befehle `VDUAL` mit skalarem Ergebnis (`frsq` bis `flog`) schrieben nur eine Lane. Auf der
+  Vita geht das Ergebnis an alle Lanes der Maske. Der Höhennebel bekam deshalb in `.w` eine 0 statt `exp2`. Behoben in
+  beiden Shader-Wegen (`usse.c`, `usse_spirv.c`).
+- **Objekte kamen und gingen:** Die Sichtbarkeitsabfragen zählen in einem Fragment-Shader per `atomicAdd`. Ohne
+  Farbausgabe übersprang PanVK diesen Shader, alle Zählungen waren 0. Jetzt schreibt der Shader eine Farbe, die das
+  Blending (`ZERO, ONE`) wieder verwirft (`vis_query.frag`, `gfx_gpu.c`).
+- **Ganz kurz alle Objekte weg (Flackern):** Das Spiel lief der Display Queue um bis zu zwei Einträge voraus und malte
+  schon in einen Puffer, der noch gezeigt werden sollte. Auf der Konsole wartet die GPU auf den Fragment-Sync des
+  Puffers, die Runtime zeichnete dagegen sofort. Jetzt wartet `BeginScene`, bis kein Eintrag der Queue den Sync mehr
+  hält (Freigabe beim Flip, `gxm_sony.c`, `gpu.c`). Im Intro sind das 11–15 ms je Szene, die Bildrate bleibt gleich.
+  `RECOMP_FLIP_WAIT_MS` (Standard 200 ms, 0 = aus) und der Dashboard-Schalter „Flackerschutz“ (Einstellungen > Spiele
+  > Leistung) schalten es ab, falls ein Spiel damit hakt. Diagnose: `RECOMP_LOG_FLIP=1` zeigt Szenen, Queue-Einträge,
+  Flips und Presents mit Zeitstempel.
 
 **Final Fantasy X-2 HD (PCSB00394): zwei Programme, Plugins zur Laufzeit, Filme (behoben 2026-11-30).**
 
@@ -877,6 +897,7 @@ Gilt für alle Spiele, wirkt ab dem nächsten Spielstart. Das Dashboard schreibt
 | Grafik | Bildformat, Interne Auflösung, Texturfilter, Schatten | `aspect`, `render_scale`, `anisotropy`, `shadow_filter` |
 | Leistung | Leistungsanzeige im Spiel (Aus, Bildrate, Ausführlich) | `osd` |
 | Leistung | Schneller Zeichenpfad, Grafikspeicher für Texturen | `phoenix_index_hint`, `phoenix_tex_budget` |
+| Leistung | Flackerschutz (Szene wartet, bis ihr Anzeigepuffer gezeigt ist; aus = `RECOMP_FLIP_WAIT_MS=0`) | `phoenix_flip_wait` |
 | Leistung | Shader vorbereiten | `shader_prep` |
 | Steuerung | L/R-Tasten, Totzone, Tempo des Touch-Cursors, Bewegungssensor | `shoulder_buttons`, `stick_deadzone`, `touch_cursor_speed`, `gyro` |
 | Ton, Sprache, Speichern | Lautstärke, Sprache, Rückfragen | `volume`, `game_language`, `save_dialog` |

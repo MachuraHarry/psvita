@@ -95,3 +95,5 @@ exec ~/vita/rt32/run32 "$VITA32" game.img 8168b31c 100000000000
 ```
 
 `chmod +x` nicht vergessen. Ein Start aus der Kachel braucht danach noch `game.img`, `native.tbl` und die vier Modul-Abbilder. Die schreibt `native32/vita-native.sh PCSF00570`, sobald die Analyse von `eboot.bin` fertig ist.
+
+Stand 2026-12-04: spielbar mit rund 15 fps im Spiel. Das Intro-Video (etwa 7 Minuten) läuft bei jedem Start und lässt sich nicht überspringen. Die Fehler mit Himmel, Objekten und Flackern sind behoben, siehe README (Abschnitt „Borderlands 2“).

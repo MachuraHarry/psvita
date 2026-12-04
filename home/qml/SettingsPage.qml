@@ -172,6 +172,7 @@ Item {
             r.push(page.gameChoice("Leistungsanzeige im Spiel", "Zeigt die Bildrate im Spiel an", "osd", page.osds, "0"))
             r.push({ t: "header", label: "Für Fortgeschrittene" })
             r.push(page.gameToggle("Schneller Zeichenpfad", "Viel schneller in 3D-Spielen. Nur bei Bildfehlern ausschalten.", "phoenix_index_hint", "1"))
+            r.push(page.gameToggle("Flackerschutz", "Verhindert kurz verschwindende Objekte. Nur ausschalten, wenn ein Spiel hakt.", "phoenix_flip_wait", "1"))
             r.push(page.gameChoice("Grafikspeicher für Texturen", "Weniger hilft, wenn ein Spiel mit der Zeit langsamer wird", "phoenix_tex_budget", page.budgets, "1024"))
             r.push(page.gameToggle("Shader vorbereiten", "Baut bekannte Shader beim Start, damit das Spiel nicht stockt", "shader_prep", "1"))
         } else if (c === "games" && s === "controls") {
