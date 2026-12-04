@@ -1381,10 +1381,38 @@ index 569cea0..5b9dc4e 100644
  	if (!f) { perror(argv[1]); return 1; }
  	char magic[4]; uint32_t version;
 diff --git c/runtime/gfx/display.c w/runtime/gfx/display.c
-index 0b73988..d0c3147 100644
+index 0b73988..6665998 100644
 --- c/runtime/gfx/display.c
 +++ w/runtime/gfx/display.c
-@@ -532,6 +532,13 @@ static void h_audio_output(Cpu *c) {   /* (port, buffer) */
+@@ -173,6 +173,15 @@ float display_frame_period_ms(void) { return frame_period_ms; }
+ static void load_mark(void);   /* below, with the input replay */
+ static void (*frame_hook)(uint64_t);   /* display_set_frame_hook: called once per presented frame (verify.c's F6 capture steps its phases on it) */
+ void display_set_frame_hook(void (*f)(uint64_t)) { frame_hook = f; }
++/* RECOMP_LOG_FLIP=1: a frame's events across threads in order, timed -- scene begin/end and sceGxmDisplayQueueAddEntry (the
++ * game's thread), the flip's SetFrameBuf and its present (the display queue's thread). Borderlands 2's flicker (2026-12-04) */
++int flip_log_on(void) { static int v = -1; if (v < 0) v = getenv("RECOMP_LOG_FLIP") != 0; return v; }
++void flip_log(const char *what, uint32_t a, uint32_t b) {
++	if (!flip_log_on()) return;
++	static uint64_t t00; const uint64_t t = raw_us(); if (!t00) t00 = t;
++	char th[16]; extern void plat_thread_name(char *, size_t); plat_thread_name(th, sizeof th);
++	fprintf(stderr, "    flip: %10.2f ms %-15s %s %#x %#x\n", (t - t00) / 1e3, th, what, a, b);
++}
+ static void h_set_frame_buf(Cpu *c) {
+ 	metrics_game_frame();   /* once per presented game frame: frame-time stats, last frame's renderer/GPU-draw counts, the ~1 Hz RECOMP_METRICS line (metrics.c) */
+ 	frames++;
+@@ -202,9 +211,11 @@ static void h_set_frame_buf(Cpu *c) {
+ 	  if (at_vb) { uint64_t edge = vb_setbuf + 1; if (present_edge && present_edge + hold > edge) edge = present_edge + hold; vb_sleep_to_edge(edge); present_edge = edge; }
+ 	  static int ptrace = -1; if (ptrace < 0) ptrace = getenv("RECOMP_PRESENT_TRACE") != 0;   /* RECOMP_PRESENT_TRACE=1: each present's distance from the one before (the cadence the window gets) */
+ 	  static uint64_t plast; uint64_t pnow = raw_us(); if (ptrace && plast) fprintf(stderr, "    present: +%.1f ms (set +%.1f ms)\n", (pnow - plast) / 1e3, hitch_dur / 1e3); plast = pnow; }
++	flip_log("setframebuf", RD32(A0 + 4), c->r[14]);
+ 	int b = sched_block_begin();   /* presenting is the display hardware's work: no run slot meanwhile (RECOMP_SCHED) */
+ 	gfx_present(RD32(A0 + 4), RD32(A0 + 16), RD32(A0 + 20), RD32(A0 + 8), RD32(A0 + 12));
+ 	if (b) sched_block_end();
++	flip_log("presented", RD32(A0 + 4), 0);
+ 	stallprof_present();
+ 	{ extern void waitstats_present(void); waitstats_present(); }   /* (RECOMP_WAIT_STATS) */
+ 	if (hitch_ms()) hitch_note(hitch_dur, __atomic_load_n(&frame_edges, __ATOMIC_RELAXED));
+@@ -532,6 +543,13 @@ static void h_audio_output(Cpu *c) {   /* (port, buffer) */
  	 * wait for the output to drain). A sound thread that checks for its grain (`cmp r0, #0x200; bne exit`) quit after its first buffer */
  	const uint32_t result = A1 ? port_len[i] : 0;
  	if (A1) wav_write(i, G(A1));
@@ -1398,8 +1426,24 @@ index 0b73988..d0c3147 100644
  	if (port_dev[i]) {
  		if (A1) {
  			uint32_t n = port_len[i] * port_ch[i];
+diff --git c/runtime/gfx/gfx_dispatch.c w/runtime/gfx/gfx_dispatch.c
+index 8226b9c..c8a14fe 100644
+--- c/runtime/gfx/gfx_dispatch.c
++++ w/runtime/gfx/gfx_dispatch.c
+@@ -229,8 +229,10 @@ static void present_scene_wait(uint32_t base) {
+ 	const uint64_t t0 = now_us(); static unsigned waits, timeouts;
+ 	for (int first = 1;; first = 0) {
+ 		int open; LOCKED(open = gfx_gpu_scene_open_on(base));
++		if (!open && !first) { extern void flip_log(const char *, uint32_t, uint32_t); flip_log("present waited us", base, (uint32_t)(now_us() - t0)); }
+ 		if (!open) { if (!first && !waits++) fprintf(stderr, "    present: waited for a scene still drawing into the buffer shown (%#x, %.2f ms): the first such\n", base, (now_us() - t0) / 1e3); return; }
+-		if (now_us() - t0 > (uint64_t)lim * 1000) { if (!timeouts++) fprintf(stderr, "    present: a scene into the buffer shown (%#x) still open after %d ms: shown as it is\n", base, lim); return; }
++		if (now_us() - t0 > (uint64_t)lim * 1000) { extern void flip_log(const char *, uint32_t, uint32_t); flip_log("present TIMEOUT", base, (uint32_t)(now_us() - t0));
++			if (!timeouts++) fprintf(stderr, "    present: a scene into the buffer shown (%#x) still open after %d ms: shown as it is\n", base, lim); return; }
+ 		plat_sleep_ns(100000);
+ 	}
+ }
 diff --git c/runtime/gfx/gfx_gpu.c w/runtime/gfx/gfx_gpu.c
-index 6d364ff..60e8faa 100644
+index 6d364ff..8bcfa9d 100644
 --- c/runtime/gfx/gfx_gpu.c
 +++ w/runtime/gfx/gfx_gpu.c
 @@ -1,3 +1,4 @@
@@ -1738,13 +1782,25 @@ index 6d364ff..60e8faa 100644
  			.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER, .width = t->width, .height = t->height, .layer_count_or_depth = (Uint32)layers, .num_levels = (Uint32)levels, .sample_count = SDL_GPU_SAMPLECOUNT_1 };
  		e->tex = SDL_CreateGPUTexture(gpu(), &tci);
  		if (!e->tex) { fprintf(stderr, "    gpu: texture %ux%u fmt %#x layout %d: SDL_CreateGPUTexture failed: %s\n", t->width, t->height, t->format, e->layout, SDL_GetError()); return; }
-@@ -1464,6 +1581,14 @@ static TexEntry *get_texture(const GfxTexture *t) {
+@@ -1464,6 +1581,26 @@ static TexEntry *get_texture(const GfxTexture *t) {
  	uint64_t th0 = us_now();
  	int layout = (t->u_mode >> 4) & 3, watch = gwatch_on();
  	n_tex_binds++;
 +	{ static int lg = -1; if (lg < 0) lg = getenv("RECOMP_TEXFMT_LOG") != 0;   /* RECOMP_TEXFMT_LOG=1: each texture format once (address, size, layout) */
 +	  static uint32_t seen[64]; static int ns; if (lg) { int k = 0; for (; k < ns && seen[k] != t->format; k++); if (k == ns && ns < 64) { seen[ns++] = t->format;
 +	    fprintf(stderr, "    texfmt %#010x at %#x %ux%u layout %d\n", t->format, t->data, t->width, t->height, layout); }
++	    {	/* RECOMP_TEXDUMP=<n>: the first n compressed textures (PVRTC/BC: base format 0x80-0x87) of each address, decoded, to
++		 * /data/vita/tmp/tex-<address>-<format>-<w>x<h>.ppm (colour) -- to see whether a decode is right */
++		static int left = -1; if (left < 0) { const char *e = getenv("RECOMP_TEXDUMP"); left = e ? atoi(e) : 0; }
++		static uint32_t dumped[256]; static int nd;
++		const uint32_t base = t->format >> 24;
++		if (left > 0 && base >= 0x80 && base <= 0x87 && t->width <= 2048 && t->height <= 2048) {
++		  int k = 0; for (; k < nd && dumped[k] != t->data; k++);
++		  if (k == nd && nd < 256) { dumped[nd++] = t->data; left--;
++		    extern void gfx_decode_texture_rgba8(const GfxTexture *, uint8_t *); uint8_t *px = malloc(4u * t->width * t->height); gfx_decode_texture_rgba8(t, px);
++		    char fn[128]; snprintf(fn, sizeof fn, "/data/vita/tmp/tex-%08x-%08x-%ux%u.ppm", t->data, t->format, t->width, t->height);
++		    FILE *fo = fopen(fn, "wb"); if (fo) { fprintf(fo, "P6\n%u %u\n255\n", t->width, t->height); for (uint32_t i = 0; i < t->width * t->height; i++) fwrite(px + 4 * i, 1, 3, fo); fclose(fo); }
++		    free(px); } } }
 +	    static unsigned nyuv; if ((t->format & 0xfc000000u) == 0x90000000u && ++nyuv % 200 == 100) {   /* (a YUV texture's decode, now and then, to /data/vita/tmp/yuv.ppm) */
 +	      extern void gfx_decode_texture_rgba8(const GfxTexture *, uint8_t *); uint8_t *px = malloc(4u * t->width * t->height); gfx_decode_texture_rgba8(t, px);
 +	      FILE *fo = fopen("/data/vita/tmp/yuv.ppm", "wb"); if (fo) { fprintf(fo, "P6\n%u %u\n255\n", t->width, t->height); for (uint32_t i = 0; i < t->width * t->height; i++) fwrite(px + 4 * i, 1, 3, fo); fclose(fo); }
@@ -1753,7 +1809,7 @@ index 6d364ff..60e8faa 100644
  	TexEntry *e = 0;   /* one entry per (address, format, size): a layout change re-decodes it in place */
  	const unsigned key = tex_key(t);
  	#define TEX_MATCH(x) ((x)->addr == t->data && (x)->format == t->format && (x)->width == t->width && (x)->height == t->height && (x)->palette == t->palette)
-@@ -1915,6 +2040,9 @@ static TargetEntry *get_target(const GfxTarget *t) {
+@@ -1915,6 +2052,9 @@ static TargetEntry *get_target(const GfxTarget *t) {
  	return get_target_at(t, sx, sy);
  }
  static TargetEntry *get_target_at(const GfxTarget *t, uint8_t sx, uint8_t sy) {
@@ -1763,7 +1819,7 @@ index 6d364ff..60e8faa 100644
  	for (int i = 0; i < ntargets; i++) if (targets[i].addr == t->data && targets[i].width == t->stride && targets[i].height == t->height && targets[i].kind == target_kind_of(t) && targets[i].type == t->type && targets[i].sx == sx && targets[i].sy == sy) {
  		TargetEntry *e = &targets[i];
  		e->used = ++target_clock;
-@@ -2085,9 +2213,17 @@ static void target_download_texels(TargetEntry *e, float *out, uint8_t *raw) {
+@@ -2085,9 +2225,17 @@ static void target_download_texels(TargetEntry *e, float *out, uint8_t *raw) {
  }
  /* an 8-bit target whose guest format is the GPU texture's own byte layout (gfx_target_plain_rgba8): guest memory takes the
   * downloaded bytes as they are -- the float round trip (decode, then encode texel by texel) cost ~3 ms a 960x544 present */
@@ -1782,7 +1838,7 @@ index 6d364ff..60e8faa 100644
  }
  static void target_download_to_buffer(TargetEntry *e, uint8_t *out) {   /* as RGBA8, for RECOMP_GFX_CHECK's comparison */
  	uint32_t npx = e->width * e->height;
-@@ -2100,6 +2236,7 @@ static void textures_invalidate(uint32_t lo, uint32_t hi);
+@@ -2100,6 +2248,7 @@ static void textures_invalidate(uint32_t lo, uint32_t hi);
   * this memory in another format or layout, present and RECOMP_SHOT all see the real bytes) */
  static const char *sync_why = "";   /* for the trace: what asked for this download */
  static void target_download_to_guest(TargetEntry *e) {
@@ -1790,7 +1846,7 @@ index 6d364ff..60e8faa 100644
  	if (trace_sync()) fprintf(stderr, "gpu trace: download target %#x to guest %s (after %u gpu + %u software draws)\n", e->addr, sync_why, n_gpu_draws, n_fallback);
  	uint64_t tdl0 = us_now(); n_tgt_downloads++;
  	uint32_t npx = e->width * e->height;
-@@ -2115,7 +2252,7 @@ static void target_download_to_guest(TargetEntry *e) {
+@@ -2115,7 +2264,7 @@ static void target_download_to_guest(TargetEntry *e) {
  		e->gpu_dirty = 0; box_none(e);
  		textures_invalidate(e->addr, e->addr + gbytes);
  		t_tgt_download += us_now() - tdl0;
@@ -1799,7 +1855,7 @@ index 6d364ff..60e8faa 100644
  		return;
  	}
  	float *f = malloc(16u * npx); target_download_floats(e, f);
-@@ -2138,7 +2275,7 @@ static void target_download_to_guest(TargetEntry *e) {
+@@ -2138,7 +2287,7 @@ static void target_download_to_guest(TargetEntry *e) {
  	e->gpu_dirty = 0; box_none(e);
  	textures_invalidate(e->addr, e->addr + gbytes);
  	t_tgt_download += us_now() - tdl0;
@@ -1808,7 +1864,7 @@ index 6d364ff..60e8faa 100644
  }
  
  /* ---------------------------------------------------------------- pipelines */
-@@ -2223,6 +2360,13 @@ static PipeEntry *pipe_evict(void) {
+@@ -2223,6 +2372,13 @@ static PipeEntry *pipe_evict(void) {
  	if (!n_pipe_evictions++) fprintf(stderr, "    gpu: the pipeline table is full (%d): the least recently used ones are released from now on\n", npipelines);
  	return v;
  }
@@ -1822,7 +1878,7 @@ index 6d364ff..60e8faa 100644
  static SDL_GPUCompareOp conv_cmp(uint32_t f) { static const SDL_GPUCompareOp t[8] = {
  	SDL_GPU_COMPAREOP_NEVER, SDL_GPU_COMPAREOP_LESS, SDL_GPU_COMPAREOP_EQUAL, SDL_GPU_COMPAREOP_LESS_OR_EQUAL,
  	SDL_GPU_COMPAREOP_GREATER, SDL_GPU_COMPAREOP_NOT_EQUAL, SDL_GPU_COMPAREOP_GREATER_OR_EQUAL, SDL_GPU_COMPAREOP_ALWAYS };
-@@ -2286,6 +2430,10 @@ static void pipe_create_info(const GfxDraw *d, const ShaderEntry *vs, const Shad
+@@ -2286,6 +2442,10 @@ static void pipe_create_info(const GfxDraw *d, const ShaderEntry *vs, const Shad
  	}
  	/* SceGxmColorMask (A=1 R=2 G=4 B=8) -> SDL_GPUColorComponentFlags (R=1 G=2 B=4 A=8); forced to
  	 * nothing when the fragment program itself is disabled (depth/stencil still ran, above) */
@@ -1833,7 +1889,7 @@ index 6d364ff..60e8faa 100644
  	if (d->fp_disabled) { bs.enable_color_write_mask = true; bs.color_write_mask = 0; }
  	else if (d->blend.present && (d->blend.mask & 0xf) != 0xf) {
  		bs.enable_color_write_mask = true;
-@@ -2314,6 +2462,8 @@ static void pipe_create_info(const GfxDraw *d, const ShaderEntry *vs, const Shad
+@@ -2314,6 +2474,8 @@ static void pipe_create_info(const GfxDraw *d, const ShaderEntry *vs, const Shad
  		const UsseProgram *fp = usse_get(d->fprog); const UsseFragLayout *fl = usse_fragment_layout(fp);
  		null_fs = !(fl && fl->discard_used) && !usse_program_uses_kill(fp) && !usse_program_uses_depthf(fp) && null_fragment_shader() != 0;
  	}
@@ -1842,7 +1898,7 @@ index 6d364ff..60e8faa 100644
  	*null_fs_io = null_fs;
  	SDL_GPUGraphicsPipelineCreateInfo ci = {0};   /* (filled here, copied out at the end) */
  	ci.vertex_shader = vs->shader; ci.fragment_shader = null_fs ? null_fragment_shader() : fs->shader;
-@@ -3458,7 +3608,8 @@ static void readback_complete(Readback *r) {
+@@ -3458,7 +3620,8 @@ static void readback_complete(Readback *r) {
  	else SDL_ReleaseGPUFence(gpu(), r->fence);
  	uint32_t npx = r->t.stride * r->t.height;
  	const int raw = ((r->kind == TK_U8 || r->kind == TK_U8S) && r->t.stride == r->t.width && gfx_target_plain_rgba8(&r->t))
@@ -1852,7 +1908,7 @@ index 6d364ff..60e8faa 100644
  	const uint32_t gbytes = (uint32_t)gfx_target_bpp(&r->t) * npx;
  	float *f = raw ? 0 : malloc(16u * npx);
  	/* (no memory for the floats: this copy doesn't land, and the target stays the GPU's -- guest memory keeps its last
-@@ -3524,9 +3675,29 @@ static int readback_due(const Readback *r) { return readback_wait_all() || r->fr
+@@ -3524,9 +3687,29 @@ static int readback_due(const Readback *r) { return readback_wait_all() || r->fr
   * download (a shot, a CPU write over a GPU target) waits for two frames of queued GPU work instead of one -- the
   * headless run's shot frames went 30 -> 54 ms; RECOMP_GPU_READBACK_AGE=1 keeps the queue one frame deep. */
  static uint64_t prewait_us; static uint32_t prewait_n;
@@ -1882,7 +1938,7 @@ index 6d364ff..60e8faa 100644
  	for (int i = 0; i < nreadbacks && n < max; i++) { Readback *r = &readbacks[i]; if (readback_due(r) && !SDL_QueryGPUFence(gpu(), r->fence)) { r->pinned = 1; fences[n++] = r->fence; } }
  	return n;
  }
-@@ -3834,9 +4005,32 @@ static const SDL_GPUTextureFormat view_fmts[] = { SDL_GPU_TEXTUREFORMAT_R32G32B3
+@@ -3834,9 +4017,32 @@ static const SDL_GPUTextureFormat view_fmts[] = { SDL_GPU_TEXTUREFORMAT_R32G32B3
  static int view_fmt_index(SDL_GPUTextureFormat f) { for (int i = 0; i < NVIEWFMT; i++) if (view_fmts[i] == f) return i; return -1; }
  /* the view's own texture format: RGBA32F unless VIEW_FAST, a linear-filtered view (filtering a narrow
   * format isn't exact), a depth view, or an unsupported narrow format on this GPU */
@@ -1916,7 +1972,7 @@ index 6d364ff..60e8faa 100644
  	switch (mode) {
  	case 3: case 5: f = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM; break;
  	case 4: f = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_SNORM; break;
-@@ -4139,6 +4333,17 @@ static int view_render(TexEntry *v, SDL_GPUTexture *src, int from_depth, const V
+@@ -4139,6 +4345,17 @@ static int view_render(TexEntry *v, SDL_GPUTexture *src, int from_depth, const V
  	SDL_GPUGraphicsPipeline *pipe = view_pipeline_general(from_depth, (SDL_GPUTextureFormat)u->vfmt);   /* the pass may bind a baked variant instead (view_pipeline_for); this one must exist on any backend */
  	if (!pipe || !v->tex) return 0;
  	uint64_t t0 = us_now();
@@ -1934,7 +1990,7 @@ index 6d364ff..60e8faa 100644
  	/* the pass goes into the consuming scene's command buffer (batch_add_view): at its head when its
  	 * source is another scene's target (nothing pending writes it, nothing pending sampled this view),
  	 * else in draw order, where it sees what the pending draws drew (the scene's own target or depth)
-@@ -4384,6 +4589,9 @@ static void bind_unit(const GfxTexture *tex, int unit, SDL_GPUTextureSamplerBind
+@@ -4384,6 +4601,9 @@ static void bind_unit(const GfxTexture *tex, int unit, SDL_GPUTextureSamplerBind
  	}
  	if (tex && tex->data && unit >= 0 && unit < 16) {   /* sRGB: a gamma texture over plain data decodes in the shader; a non-gamma one over an sRGB target re-encodes what the GPU decoded */
  		int tg = GFX_TEX_GAMMA(tex->format) && !tex_wide(tex->format), st = (src_target && src_target->kind == TK_U8S) || (te && te->view_src && te->vlinear);
@@ -1944,7 +2000,7 @@ index 6d364ff..60e8faa 100644
  		if (tg && !st) *srgb_dec |= 1u << unit;
  		if (!tg && st) *srgb_enc |= 1u << unit;
  	}
-@@ -4412,8 +4620,9 @@ static void bind_unit(const GfxTexture *tex, int unit, SDL_GPUTextureSamplerBind
+@@ -4412,8 +4632,9 @@ static void bind_unit(const GfxTexture *tex, int unit, SDL_GPUTextureSamplerBind
   * it, a ring wrap (then the submitted scene buffers' fences are waited for: see ring_fences_wait), RECOMP_GFX_CHECK (it compares
   * every draw's own result), present and sync. RECOMP_GPU_STATS's "gpu batch" line counts each. */
  typedef struct {
@@ -1955,7 +2011,7 @@ index 6d364ff..60e8faa 100644
  	uint32_t vring_off, vbytes, iring_off, nidx, first_vertex;   /* this draw's region of each ring (bytes) */
  	uint32_t ibytes; int isize;   /* its index ring region's size (a multiple of 4) and the index element size (2 or 4; the GPU-side fetch draws the game's 16-bit indices as they are) */
  	int wring;   /* binds the LDST window ring as storage buffer 1 (its windows: placed when the draw is recorded) */
-@@ -4525,7 +4734,7 @@ static uint32_t batch_gen;   /* batches flushed so far (mv_pend: a pending draw'
+@@ -4525,7 +4746,7 @@ static uint32_t batch_gen;   /* batches flushed so far (mv_pend: a pending draw'
  static struct { int idx; uint32_t gen, vprog; } mv_pend_d[64];   /* this frame's unmatched motion draws no sibling had matched yet (mv_sib_apply) */
  static BatchDraw *batch_add(void) {
  	if (batch.n == batch.cap) { batch.cap = batch.cap ? 2 * batch.cap : 256; batch.d = realloc(batch.d, (size_t)batch.cap * sizeof *batch.d); }
@@ -1964,7 +2020,7 @@ index 6d364ff..60e8faa 100644
  	return b;
  }
  static BatchEvent *batch_event(void) {
-@@ -4677,6 +4886,10 @@ int gfx_gpu_transfer_fill(uint32_t base, uint32_t w, uint32_t h, uint32_t stride
+@@ -4677,6 +4898,10 @@ int gfx_gpu_transfer_fill(uint32_t base, uint32_t w, uint32_t h, uint32_t stride
   * attachments at the render scale (2 a frame, its lighting scene's shadow mask and SSAO views).
   * Returns 0 only with RECOMP_GPU_VIEW_HOIST=0 and no pending draw: view_render then submits its own. */
  static int view_hoist(void) { static int v = -1; if (v < 0) { const char *e = getenv("RECOMP_GPU_VIEW_HOIST"); v = !(e && *e == '0'); } return v; }
@@ -1975,7 +2031,7 @@ index 6d364ff..60e8faa 100644
  static int batch_add_view(SDL_GPUTexture *dst, SDL_GPUTexture *src, int from_depth, const ViewU *u) {
  	int self = scene_entry && (src == scene_entry->color || (scene_target.depth && src == scene_entry->depth));   /* (scene_entry, not batch.color/depth: those are set by the first recorded draw) */
  	int hoist = view_hoist() && !self && !batch_uses(dst);
-@@ -4688,6 +4901,7 @@ static int batch_add_view(SDL_GPUTexture *dst, SDL_GPUTexture *src, int from_dep
+@@ -4688,6 +4913,7 @@ static int batch_add_view(SDL_GPUTexture *dst, SDL_GPUTexture *src, int from_dep
  		e->pos = 0; e->hoisted = 1; n_views_hoisted++;
  	} else n_views_inorder++;
  	n_batch_views++;
@@ -1983,7 +2039,7 @@ index 6d364ff..60e8faa 100644
  	return 1;
  }
  static int fence_stats_on(void); static void fence_mark(int present);   /* RECOMP_GPU_FENCE_STATS (defined before apply_render_scale, below) */
-@@ -4808,6 +5022,10 @@ static void batch_flush_body(const char *why) {
+@@ -4808,6 +5034,10 @@ static void batch_flush_body(const char *why) {
  		int end = e < batch.nev ? batch.ev[e].pos : batch.n;
  		if (end > pos) {   /* the scene's draws [pos, end) in one render pass */
  			SDL_GPUColorTargetInfo cti = { .texture = batch.color, .load_op = batch.debug_clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD, .clear_color = (SDL_FColor){0, 1, 0, 1}, .store_op = SDL_GPU_STOREOP_STORE };
@@ -1994,7 +2050,7 @@ index 6d364ff..60e8faa 100644
  			/* depth/stencil: cleared to the surface's background values by the scene's first pass
  			 * unless force-loaded, loaded otherwise; always stored -- later passes and later scenes
  			 * sharing the surface load it (force_store's guest-memory round trip isn't done: the
-@@ -4841,9 +5059,10 @@ static void batch_flush_body(const char *why) {
+@@ -4841,9 +5071,10 @@ static void batch_flush_body(const char *why) {
  				if (b->ntsb && (!last || last->ntsb != b->ntsb || memcmp(last->tsb, b->tsb, (size_t)b->ntsb * sizeof b->tsb[0]))) SDL_BindGPUFragmentSamplers(rp, 0, b->tsb, (uint32_t)b->ntsb);
  				if (b->nvtsb && (!last || last->nvtsb != b->nvtsb || memcmp(last->vtsb, b->vtsb, (size_t)b->nvtsb * sizeof b->vtsb[0]))) SDL_BindGPUVertexSamplers(rp, 0, b->vtsb, (uint32_t)b->nvtsb);
  				if (b->qslot >= 0) SDL_BindGPUFragmentStorageBuffers(rp, 0, &qbuf, 1);   /* a visibility query: its counters (the slot is in its uniforms) */
@@ -2006,7 +2062,7 @@ index 6d364ff..60e8faa 100644
  				} else SDL_DrawGPUPrimitives(rp, b->nidx, 1, b->first_vertex, 0);   /* gl_VertexIndex = first_vertex + i */
  				last = b;
  			}
-@@ -4886,7 +5105,7 @@ static void batch_flush_body(const char *why) {
+@@ -4886,7 +5117,7 @@ static void batch_flush_body(const char *why) {
  				if (b->nvtsb && (!last || last->nvtsb != b->nvtsb || memcmp(last->vtsb, b->vtsb, (size_t)b->nvtsb * sizeof b->vtsb[0]))) SDL_BindGPUVertexSamplers(rp, 0, b->vtsb, (uint32_t)b->nvtsb);
  				if (b->indexed) {
  					if (ibound != b->isize) { SDL_GPUBufferBinding ib = { .buffer = iring }; SDL_BindGPUIndexBuffer(rp, &ib, b->isize == 2 ? SDL_GPU_INDEXELEMENTSIZE_16BIT : SDL_GPU_INDEXELEMENTSIZE_32BIT); ibound = b->isize; }
@@ -2015,7 +2071,7 @@ index 6d364ff..60e8faa 100644
  				} else SDL_DrawGPUPrimitives(rp, b->nidx, 1, b->first_vertex, 0);
  				last = b; n_mv_draws++;
  			}
-@@ -4894,12 +5113,21 @@ static void batch_flush_body(const char *why) {
+@@ -4894,12 +5125,21 @@ static void batch_flush_body(const char *why) {
  		}
  	}
  	t_pass += us_now() - tp0;
@@ -2038,7 +2094,26 @@ index 6d364ff..60e8faa 100644
  		fence_mark(0);
  	}
  	batch.n = batch.nev = 0; batch.nq = 0; batch.mv = 0; batch.mv_clear = 0; batch_gen++;
-@@ -5374,13 +5602,13 @@ static int parse_vf(const char *s, Recipe *r) {
+@@ -5212,6 +5452,18 @@ static PipeEntry *query_pipeline(const GfxDraw *d, const ShaderEntry *vs, int ha
+ 	QueryPipe *q = &qpipes[nqpipes++]; memset(q, 0, sizeof *q);
+ 	q->vse = vs; q->cull_sdl = cull_sdl; q->has_depth = has_depth; q->ckind = ckind; q->depth_ok = depth_ok; q->stencil_ok = stencil_ok; q->depth_func = d->depth_func; q->stencil_func = sf; q->stencil_cmask = d->stencil_cmask;
+ 	SDL_GPUColorTargetDescription ctd = { .format = kind_format(ckind) }; ctd.blend_state.enable_color_write_mask = true; ctd.blend_state.color_write_mask = 0;
++	/* Vulkan: the query writes its colour target, blended away (ZERO, ONE: the pixel stays as it was). PanVK on the Mali-G71
++	 * doesn't run a fragment shader with early fragment tests and no colour written -- side effects or not: every counter
++	 * came back 0 (2026-12-04, Borderlands 2: UE3 occlusion-tests its actors' bounding boxes with INCREMENT tests and drew
++	 * none of the ones it got 0 for -- Claptrap, rocks and wreckage came and went, a frame's 59 boxes all 0 on the GPU and
++	 * 53 of them counted by the software path). With a colour output (vis_query.frag) and this the counts match the
++	 * software path's, its zeros in the same places. A 32-bit float target may not blend: it keeps the old pipeline. */
++	if (!(SDL_GetGPUShaderFormats(gpu()) & SDL_GPU_SHADERFORMAT_MSL) && ckind != TK_F32 && ckind != TK_RAW) {
++		ctd.blend_state.color_write_mask = 0xF; ctd.blend_state.enable_blend = true;
++		ctd.blend_state.src_color_blendfactor = ctd.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
++		ctd.blend_state.dst_color_blendfactor = ctd.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
++		ctd.blend_state.color_blend_op = ctd.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
++	}
+ 	SDL_GPUGraphicsPipelineCreateInfo ci = {0};
+ 	ci.vertex_shader = vs->shader; ci.fragment_shader = fs; ci.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+ 	ci.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL; ci.rasterizer_state.cull_mode = (SDL_GPUCullMode)cull_sdl; ci.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE; ci.rasterizer_state.enable_depth_clip = false;
+@@ -5374,13 +5626,13 @@ static int parse_vf(const char *s, Recipe *r) {
  	return 1;
  }
  static int parse_shader(char *line, Recipe *r) {   /* "S <id> <text>": 0 if malformed or its id isn't its text's */
@@ -2055,7 +2130,7 @@ index 6d364ff..60e8faa 100644
  	return parse_sa(sa, r) && parse_vf(vf, r);
  }
  static RecipeProg *rc_prog(uint32_t hash, int add) {   /* the programs the recipes name */
-@@ -5523,18 +5751,18 @@ static void recipe_try(int i) {   /* built once its programs are registered (a f
+@@ -5523,18 +5775,18 @@ static void recipe_try(int i) {   /* built once its programs are registered (a f
  	if (r->state) return;
  	const RecipeProg *b = rc_prog(r->hash, 0), *pr = r->is_frag && r->hash2 ? rc_prog(r->hash2, 0) : 0;
  	if (!b || !b->addr || (r->is_frag && r->hash2 && (!pr || !pr->addr))) return;
@@ -2078,7 +2153,7 @@ index 6d364ff..60e8faa 100644
  	if (!e || (!shader_pending(e) && !e->ok)) { r->state = 2; rc.skipped++; return; }
  	if (!e->rid) e->rid = r->id;
  	r->e = e; r->state = 1;
-@@ -5609,12 +5837,12 @@ static int warm_translate(int i, ShaderEntry *e, ShaderJob *sj) {   /* recipe i
+@@ -5609,12 +5861,12 @@ static int warm_translate(int i, ShaderEntry *e, ShaderJob *sj) {   /* recipe i
  	int ok = prog && usse_program_hash(prog) == r->hash && (!b2 || (vprog && usse_program_hash(vprog) == r->hash2));
  	if (ok) {
  		memset(e, 0, sizeof *e);
@@ -2093,7 +2168,7 @@ index 6d364ff..60e8faa 100644
  		ok = shader_translate(e, prog, r->is_frag ? (vprog ? usse_vertex_layout(vprog) : 0) : usse_vertex_layout(prog), fl, sa, r->has_vf ? &r->vf : 0, sj);
  	}
  	usse_program_free(prog); usse_program_free(vprog);
-@@ -5730,7 +5958,7 @@ static void predict_warm(uint32_t hash) {   /* a program in the game's files: it
+@@ -5730,7 +5982,7 @@ static void predict_warm(uint32_t hash) {   /* a program in the game's files: it
  	uint32_t sa[256]; for (int i = 0; i < 256; i++) sa[i] = d.sa_unit[i] ? d.sa_unit[i] - 1u : d.sa[i].u;   /* (gfx_gpu_draw's sa_for_smp) */
  	const uint32_t cube = usse_spirv_predict_cube(prog, fl, sa);
  	for (int k = 0; k < 3; k++) {   /* kind 0; and 1, 2 for a raw-word colour (usse_spirv_key keeps those) */
@@ -2102,7 +2177,7 @@ index 6d364ff..60e8faa 100644
  		if (kind != k) break;
  		ShaderEntry *e = calloc(1, sizeof *e); ShaderJob sj;
  		if (!e) break;
-@@ -5766,10 +5994,10 @@ static void predict_registered(uint32_t addr, uint32_t h) {
+@@ -5766,10 +6018,10 @@ static void predict_registered(uint32_t addr, uint32_t h) {
  	const uint32_t cube = usse_spirv_predict_cube(prog, fl, sa);
  	const int pcf_unit = shadow_unit(addr, hash), pcf = pcf_unit >= 0 && shadow_filter_want() ? 16 : 0;
  	for (int k = 0; k < 3; k++) {
@@ -2116,7 +2191,7 @@ index 6d364ff..60e8faa 100644
  		if (recipes_verify()) fprintf(stderr, "    gpu: shader recipes: frame %llu: predicted at registration: fragment shader %#x (%08x) kind %d cube %x pcf %d\n", (unsigned long long)gpu_frame_no, addr, hash, kind, c, pcf);
  	}
  }
-@@ -5891,7 +6119,7 @@ static void recipes_warm_slice(uint64_t t0, uint64_t budget) {
+@@ -5891,7 +6143,7 @@ static void recipes_warm_slice(uint64_t t0, uint64_t budget) {
  			break;
  		}
  		Recipe *r = &rc.r[rc.warm_at++];
@@ -2125,7 +2200,7 @@ index 6d364ff..60e8faa 100644
  		ShaderEntry tmp; ShaderJob sj; const int k = warm_translate((int)(r - rc.r), &tmp, &sj);
  		if (k == 1) { r->wkey = warm_shader_key(&sj); usse_spirv_free(&sj.m); r->wstate = 1; rc.w_keyed++; }
  		else { r->wstate = 2; rc.w_missing += k < 0; }
-@@ -5990,7 +6218,59 @@ void gfx_gpu_build_status(double *wait_ms, double *total_ms, int *inflight) {
+@@ -5990,7 +6242,59 @@ void gfx_gpu_build_status(double *wait_ms, double *total_ms, int *inflight) {
  	*total_ms = __atomic_load_n(&build_wait_total, __ATOMIC_RELAXED) / 1e6 + *wait_ms;
  	pthread_mutex_lock(&bq_m); *inflight = bq_inflight - bq_low; pthread_mutex_unlock(&bq_m);   /* (the recipes' prebuilds aren't the game waiting) */
  }
@@ -2185,7 +2260,7 @@ index 6d364ff..60e8faa 100644
  	if (!gpu() || !scene_entry) { if (!gpu() || scene_soft) gfx_soft_draw(d); return; }   /* (no target and no software scene: nothing begun to draw into -- dropped) */
  	disp_note(DISP_DRAWS);
  	if (ao_scene) ao_note_draw(d);   /* the main scene's camera, for its ambient occlusion */
-@@ -6072,8 +6352,16 @@ void gfx_gpu_draw(const GfxDraw *d) {
+@@ -6072,8 +6376,16 @@ void gfx_gpu_draw(const GfxDraw *d) {
  		}
  	}
  	VfPlan plan; vf_plan(d, vl, usse_program_pa_words(vp), &plan);   /* the vertex data path (above) picks the vertex shader variant */
@@ -2204,7 +2279,7 @@ index 6d364ff..60e8faa 100644
  	/* fetch mode 1 (no framebuffer read: Vulkan) and a FRAGCOLOR program whose use of the colour it reads is a
  	 * blend the blend unit can do (usse_fragment_fb_blend -- Uncharted's deferred lights add into the HDR target,
  	 * its particles alpha-blend into it in the shader): that variant and blend, instead of a copy of the whole
-@@ -6092,7 +6380,30 @@ void gfx_gpu_draw(const GfxDraw *d) {
+@@ -6092,7 +6404,30 @@ void gfx_gpu_draw(const GfxDraw *d) {
  	}
  	/* an F32F32 surface given more half floats than it has channels: their words stored as they are (usse_spirv.c kind 6) */
  	const int fkind = scene_entry->kind == TK_F32 && (scene_entry->format & 0xf1800000u) == 0x11000000u && fl && fl->color_type == 5 /* TY_F16 */ && fl->color_comps > 2 ? 6 : scene_entry->kind;
@@ -2236,7 +2311,7 @@ index 6d364ff..60e8faa 100644
  	{	/* RECOMP_GXM_PATCHER_LOG=1: each fragment program's first draw, against when the game's shader patcher made it (hooks.c gxm_fp_create) */
  		static int on = -1; if (on < 0) on = getenv("RECOMP_GXM_PATCHER_LOG") != 0;
  		if (on) { static uint32_t seen[4096]; static int ns; int k = 0; for (; k < ns && seen[k] != d->fprog; k++) {}
-@@ -6141,18 +6452,52 @@ void gfx_gpu_draw(const GfxDraw *d) {
+@@ -6141,18 +6476,52 @@ void gfx_gpu_draw(const GfxDraw *d) {
  	 * a GPU colour target -- F16F16F16F16 or 8-bit RGBA, never the scene's own -- whose texture the shader fetches from.
  	 * Killzone's quarter-res pass reads its HDR scene so: through guest memory that was a 4 MB download a frame. */
  	TargetEntry *ldst_te[8] = {0}; uint32_t ldst_win[8][4]; memset(ldst_win, 0, sizeof ldst_win);
@@ -2291,7 +2366,7 @@ index 6d364ff..60e8faa 100644
  	/* guest memory newer than the scene's target (a software draw; in a replay, a memory record
  	 * restored over it -- ~20 ms of Unit 13's frame 757 replay, which the live game doesn't have) */
  	{ uint64_t ts0 = us_now(), tf1 = t_flush; target_sync_for_gpu(scene_entry); t_scene_sync += us_now() - ts0 - (t_flush - tf1); }
-@@ -6299,17 +6644,18 @@ void gfx_gpu_draw(const GfxDraw *d) {
+@@ -6299,17 +6668,18 @@ void gfx_gpu_draw(const GfxDraw *d) {
  		win[nwin][0] = b; win[nwin][1] = USSE_LDST_WINDOW; win[nwin][2] = (uint32_t)nwin * (USSE_LDST_WINDOW / 4); win[nwin][3] = 0; nwin++;
  		if (trace_sync()) fprintf(stderr, "gpu trace: draw %u LDST window %d: SA%d = %#x, first words %#x %#x %#x\n", n_gpu_draws, nwin - 1, vs->ldst_sa[k], b, RD32(b), RD32(b + 4), RD32(b + 8));
  	}
@@ -2314,7 +2389,7 @@ index 6d364ff..60e8faa 100644
  		}
  		uint32_t *wmap = 0;
  		for (int k = 0; k < nwin; k++) {
-@@ -6324,6 +6670,18 @@ void gfx_gpu_draw(const GfxDraw *d) {
+@@ -6324,6 +6694,18 @@ void gfx_gpu_draw(const GfxDraw *d) {
  			if (off < bwr_lo) bwr_lo = off; if (off + ww > bwr_hi) bwr_hi = off + ww;
  			win[k][2] = off;   /* the window's word offset in storage buffer 1 */
  		}
@@ -2333,7 +2408,7 @@ index 6d364ff..60e8faa 100644
  		for (int k = 0; k < mv_npwin; k++) {   /* the previous frame's windows (M2), never through the reuse cache: an address's contents of the previous frame */
  			ring_wait_region(2, wring_pos, ww, 0);
  			if (!wmap) wmap = (uint32_t *)SDL_MapGPUTransferBuffer(gpu(), wring_xfer, false);
-@@ -6373,7 +6731,7 @@ void gfx_gpu_draw(const GfxDraw *d) {
+@@ -6373,7 +6755,7 @@ void gfx_gpu_draw(const GfxDraw *d) {
  		scene_entry->fetch_copy = SDL_CreateGPUTexture(gpu(), &fci);
  	}
  	t_setup += us_now() - tr0;
@@ -2342,7 +2417,7 @@ index 6d364ff..60e8faa 100644
  	memset(unit_sx, 0, sizeof unit_sx); memset(unit_sy, 0, sizeof unit_sy);
  	uint32_t scaled_units = 0;             /* tex_srgb word 2: units bound to a texture at the render scale (a view, the target itself) -- snap_fetch */
  	if (pipe->nsmp || pipe->fetch) {
-@@ -6381,6 +6739,7 @@ void gfx_gpu_draw(const GfxDraw *d) {
+@@ -6381,6 +6763,7 @@ void gfx_gpu_draw(const GfxDraw *d) {
  			int unit = pipe->smp_units[i];
  			bind_unit((unit >= 0 && unit < 16) ? &d->tex[unit] : 0, unit, &tsb[i], &srgb_dec, &srgb_enc, &scaled_units, "fprog", d->fprog, i);
  		}
@@ -2350,7 +2425,7 @@ index 6d364ff..60e8faa 100644
  		ntsb = pipe->nsmp;
  		if (pipe->fetch && scene_entry->fetch_copy) {   /* the framebuffer copy, point-sampled, after the program's own textures */
  			static SDL_GPUSampler *fetch_sampler;
-@@ -6395,7 +6754,7 @@ void gfx_gpu_draw(const GfxDraw *d) {
+@@ -6395,7 +6778,7 @@ void gfx_gpu_draw(const GfxDraw *d) {
  		bind_unit((unit >= 0 && unit < 16) ? &d->vtex[unit] : 0, unit, &vtsb[i], &v_srgb_dec, &v_srgb_enc, &v_scaled, "vprog", d->vprog, i);
  	}
  
@@ -2359,7 +2434,7 @@ index 6d364ff..60e8faa 100644
  
  	/* record the draw (see "the draw batch"): binding its textures above may have flushed the draws
  	 * before it (a re-upload) or put a view pass after them; a FRAGCOLOR draw gets its framebuffer
-@@ -6450,8 +6809,8 @@ void gfx_gpu_draw(const GfxDraw *d) {
+@@ -6450,8 +6833,8 @@ void gfx_gpu_draw(const GfxDraw *d) {
  	if (b->mv) { const float ex = fmaxf(vp2.x, vp2.x + vp2.w), ey = fmaxf(vp2.y, vp2.y + vp2.h); if (ex > mvt->mv_ew) mvt->mv_ew = ex; if (ey > mvt->mv_eh) mvt->mv_eh = ey; }   /* (the scene's extent in its motion target: fgv_snapshot) */
  	if (mv_jit_scene && !b->hud) { b->vp.x += mv_jx; b->vp.y += mv_jy; mv_jit_draws++; }   /* (M3 jitter: the motion pass draws with the same viewport, its depth test agrees) */
  	else if (!b->hud && composite_mesh(d, pipe)) { float jx, jy; mv_jitter(mv_qframe, &jx, &jy); b->vp.x += jx; b->vp.y += jy; mv_jit_draws++; }
@@ -2370,7 +2445,7 @@ index 6d364ff..60e8faa 100644
  	memcpy(b->tsb, tsb, (size_t)ntsb * sizeof tsb[0]);
  	b->nvtsb = vs->nsmp < 16 ? vs->nsmp : 16; memcpy(b->vtsb, vtsb, (size_t)b->nvtsb * sizeof vtsb[0]);
  	{	/* the SA words plus the viewport z mapping (see emit_vert_epilogue); the fragment stage's block has the same shape */
-@@ -6494,7 +6853,7 @@ void gfx_gpu_draw(const GfxDraw *d) {
+@@ -6494,7 +6877,7 @@ void gfx_gpu_draw(const GfxDraw *d) {
  		if (plan.gpu) { b->vu.vfetch[0] = lo; b->vu.vfetch[1] = (uint32_t)plan.nst;   /* (point sprites never fetch on the GPU: vf_plan) */ for (int m = 0; m < plan.nst; m++) { b->vu.stream[plan.st[m].s][0] = vf_stream_w[plan.st[m].s]; b->vu.stream[plan.st[m].s][1] = d->stride[plan.st[m].s]; } }
  	}
  	if (b->mv) {   /* the motion pass's vertex shader (the program's motion variant) and the draw's SA of the previous frame */
@@ -2379,7 +2454,7 @@ index 6d364ff..60e8faa 100644
  		if (mvs) {
  			pipe->mv_vse = mvs; b->pvu = b->vu;
  			if (mv_psa) memcpy(b->pvu.sa, mv_psa, sizeof b->pvu.sa);
-@@ -6542,6 +6901,7 @@ void gfx_gpu_draw(const GfxDraw *d) {
+@@ -6542,6 +6925,7 @@ void gfx_gpu_draw(const GfxDraw *d) {
  	}
  	t_pass += us_now() - trc0;
  	if (check_pre) batch_flush("RECOMP_GFX_CHECK");   /* the check reads this draw's own result */
@@ -2387,7 +2462,7 @@ index 6d364ff..60e8faa 100644
  	t_total += us_now() - td0 - (t_flush - tf0);   /* the flushes inside this draw counted themselves */
  
  	if (check_pre) { gfx_check_draw(d, scene_entry, scene_target.depth != 0, check_pre, check_pre_bytes); free(check_pre); }
-@@ -6760,7 +7120,9 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
+@@ -6760,7 +7144,9 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
  	render_scale_init();
  	hud_note_present(base);
  	if (gpu()) { batch_flush("present"); readbacks_complete_at_present(); vis_complete(0); }   /* normally empty: the scene's end flushed; the CPU reads its readbacks from the next frame on */
@@ -2397,7 +2472,7 @@ index 6d364ff..60e8faa 100644
  	if (stats) {
  		fprintf(stderr, "    gpu stats: frame %llu: %u draws on the GPU (%llu indices), %u on the software path this frame, %u skipped (building), %u readbacks, tables %d shaders %d pipelines", (unsigned long long)gpu_frame_no, n_gpu_draws, (unsigned long long)n_gpu_indices, n_fallback, n_async_skips, n_readbacks, nshaders, npipelines); n_readbacks = 0; n_gpu_indices = 0; if (!hitch_log()) n_async_skips = 0;
  		for (int i = 0; i < n_fallback_why; i++) fprintf(stderr, "%s %u %s", i ? "," : ":", fallback_why[i].n, fallback_why[i].why);
-@@ -6827,6 +7189,18 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
+@@ -6827,6 +7213,18 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
  		if (srgb_copy < 0) { extern int post_srgb_raw_ready(SDL_GPUDevice *); const char *dv = SDL_GetGPUDeviceDriver(gpu());
  			srgb_copy = getenv("RECOMP_GPU_SRGB_PRESENT_SYNC") ? 0 : (dv && !strcmp(dv, "vulkan")) || post_srgb_raw_ready(gpu()); }
  		const int via_gpu = e->gpu_dirty && !gfx_soft_shot_due() && format == 0 && window_active() && !no_gpu_present && (e->kind != TK_U8S || srgb_copy);
@@ -2417,7 +2492,7 @@ index 6d364ff..60e8faa 100644
  		{ const int m = __atomic_exchange_n(&hist_save_mark, 0, __ATOMIC_ACQ_REL); if (m) hist_save(m); }
  		{ static long at = -2; if (at == -2) { const char *v = getenv("RECOMP_FRAME_HISTORY_SAVE_AT"); at = v ? atol(v) : -1; }   /* RECOMP_FRAME_HISTORY_SAVE_AT=frame: F5's save without a window (tests) */
 diff --git c/runtime/gfx/gfx_soft.c w/runtime/gfx/gfx_soft.c
-index 07c85ac..cade563 100644
+index 07c85ac..2ef1494 100644
 --- c/runtime/gfx/gfx_soft.c
 +++ w/runtime/gfx/gfx_soft.c
 @@ -1046,6 +1046,27 @@ void gfx_decode_texture_rgba8(const GfxTexture *t, uint8_t *out) {
@@ -2448,6 +2523,32 @@ index 07c85ac..cade563 100644
  	if (!fast) { decode_rgba8_generic(t, out); return; }
  	static int check = -1; if (check < 0) check = getenv("RECOMP_GPU_DECODE_CHECK") != 0;
  	if (check) {
+@@ -2418,7 +2439,7 @@ static int render_interp(const GfxDraw *d) {
+ 	int tr = (ndraw == tdraw);
+ 	if (tr) { fprintf(stderr, "trace draw %d: vertex secondary\n", ndraw); usse_set_trace(1); }
+ 	memset(&scratch, 0, sizeof scratch); usse_run_secondary(vp, &scratch, &r->vdraw);
+-	if (tr) { fprintf(stderr, "trace draw %d: vertex SA:", ndraw); for (int i = 0; i < 40; i++) fprintf(stderr, "%s%2d=%08x(%g)", i % 8 ? " " : "\n   ", i, r->vdraw.sa[i].u, r->vdraw.sa[i].f); fprintf(stderr, "\ntrace draw %d: fragment secondary\n", ndraw); }
++	if (tr) { fprintf(stderr, "trace draw %d: vertex SA:", ndraw); for (int i = 0; i < 100; i++) fprintf(stderr, "%s%2d=%08x(%g)", i % 8 ? " " : "\n   ", i, r->vdraw.sa[i].u, r->vdraw.sa[i].f); fprintf(stderr, "\ntrace draw %d: fragment secondary\n", ndraw); }
+ 	memset(&scratch, 0, sizeof scratch); usse_run_secondary(fp, &scratch, &r->fdraw);
+ 	if (tr) { usse_set_trace(0); trace_vprog = vp; }
+ 	if (gfx_prim_kind(d->prim) == GFX_PRIM_POINTS) { render_points_interp(d, vp, r); return 1; }
+diff --git c/runtime/gfx/gpu.c w/runtime/gfx/gpu.c
+index 810d152..64e1647 100644
+--- c/runtime/gfx/gpu.c
++++ w/runtime/gfx/gpu.c
+@@ -307,9 +307,10 @@ static int bridge(Bridge *b) {
+ 	 * (0x1057) until the GPU work the syncs guard is done, calls the game's display callback, then
+ 	 * releases it (0x1050). The host's GPU work is done when the scene ends, so every flip is complete
+ 	 * at once: status 0 (out { status, event flag, mask } all zero) */
+-	case 0x104f: return 1;   /* FLIP (_, display, sync handles[4], flags, count) */
++	case 0x104f: { extern void flip_log(const char *, uint32_t, uint32_t); flip_log("gpu flip", RD32(b->in + 8), RD32(b->in + 12)); return 1; }   /* FLIP (_, display, sync handles[4], flags, count) */
+ 	case 0x1057: return 1;   /* FLIP_STATUS (_, display): 0 = complete */
+-	case 0x1050: return 1;   /* FLIP_RELEASE (_, display) */
++	case 0x1050: { extern void flip_log(const char *, uint32_t, uint32_t); flip_log("gpu flip release", 0, 0);   /* FLIP_RELEASE (_, display): the entry is done -- */
++		extern void gxm_display_entry_released(void); gxm_display_entry_released(); return 1; }   /* scenes into its buffer may draw now (gxm_sony.c dq_wait_free) */
+ 	case 0x108d: WR32(b->out + 4, handle()); return 1;   /* REGISTER_TRANSFER_CONTEXT: out { error, handle } */
+ 	case 0x108e: return 1;                                /* UNREGISTER_TRANSFER_CONTEXT */
+ 	case 0x108f: transfer_submit(b); return 1;
 diff --git c/runtime/gfx/gpustat.h w/runtime/gfx/gpustat.h
 new file mode 100644
 index 0000000..2e0dff2
@@ -2520,10 +2621,18 @@ index 5c762ff..b250f08 100644
  	if (ps < 4096 || (ps & (ps - 1)) || ((uintptr_t)recomp_mem & (uintptr_t)(ps - 1))) return;
  	shift = __builtin_ctzll((unsigned long long)ps);
 diff --git c/runtime/gfx/gxm_sony.c w/runtime/gfx/gxm_sony.c
-index ec2c905..4fa2be2 100644
+index ec2c905..da5b72a 100644
 --- c/runtime/gfx/gxm_sony.c
 +++ w/runtime/gfx/gxm_sony.c
-@@ -334,7 +334,7 @@ static int8_t clamp8(int v) { return (int8_t)(v < -128 ? -128 : v > 127 ? 127 :
+@@ -10,6 +10,7 @@
+  * The layouts are the firmware's (dump/decrypted/maps/gxm-objects.md, from dev/research/gxmobjects.py);
+  * offsets below cite it.
+  */
++#include <pthread.h>
+ #include <stdarg.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -334,7 +335,7 @@ static int8_t clamp8(int v) { return (int8_t)(v < -128 ? -128 : v > 127 ? 127 :
   * Uncharted's main thread, 2026-11-01) */
  static int env_flag(const char *name, int *v) { if (*v < 0) *v = getenv(name) != 0; return *v; }
  static int ts_after;   /* (RECOMP_GXM_TWOSIDED_LOG: the stencil tests after a logged draw) */
@@ -2532,7 +2641,7 @@ index ec2c905..4fa2be2 100644
  	GfxDraw d;
  	memset(&d, 0, sizeof d);
  	uint32_t pv = RD32(cx + CX_PVSTATE), pf = RD32(cx + CX_PFSTATE);
-@@ -345,7 +345,8 @@ static void draw(uint32_t cx, const uint32_t *stream, uint32_t prim, uint32_t in
+@@ -345,7 +346,8 @@ static void draw(uint32_t cx, const uint32_t *stream, uint32_t prim, uint32_t in
  	d.nattr = (int)RD32(vp + 0x5c); if (d.nattr > 16) d.nattr = 16;
  	memcpy(d.attr, G(RD32(vp + 0x58)), 8 * d.nattr);
  	d.nstream = (int)RD32(vp + 0x64); if (d.nstream > 16) d.nstream = 16;
@@ -2542,7 +2651,7 @@ index ec2c905..4fa2be2 100644
  	memcpy(d.stream, stream, sizeof d.stream);
  	/* fragment program: GXP +0, the blend info copy at [+0x68] (0: no blending) */
  	d.fprog = RD32(fp);
-@@ -442,6 +443,18 @@ static void draw(uint32_t cx, const uint32_t *stream, uint32_t prim, uint32_t in
+@@ -442,6 +444,18 @@ static void draw(uint32_t cx, const uint32_t *stream, uint32_t prim, uint32_t in
  		static int stub = -1; if (stub < 0) { const char *e = getenv("RECOMP_VIS_SET"); stub = !(e && (!strcmp(e, "gpu") || !strcmp(e, "real"))); }
  		if (vis[i].set && stub) gfx_vis_write(vis[i].buf + 4u * vis[i].index, 1);
  		else { d.vis_addr = vis[i].buf + 4u * vis[i].index; d.vis_set = (uint8_t)vis[i].set; } } }
@@ -2561,7 +2670,7 @@ index ec2c905..4fa2be2 100644
  	/* two-sided (+0x1c4 bit 11): back faces take the back ISP word +0x1d0 and
  	 * stencil word +0x1d8, laid out as the front's. A renderer has one state a draw, so the draw is settled here: with one
  	 * side culled it takes the other side's state, and with both sides drawn and the states different it goes out as two
-@@ -492,11 +505,15 @@ static void streams_of(uint32_t cx, uint32_t *s) { for (int i = 0; i < 16; i++)
+@@ -492,11 +506,15 @@ static void streams_of(uint32_t cx, uint32_t *s) { for (int i = 0; i < 16; i++)
  
  static void o_draw(Cpu *c) {   /* sceGxmDraw(context, primitive, index format, indices, count) */
  	uint32_t s[16]; streams_of(A0, s);
@@ -2580,7 +2689,7 @@ index ec2c905..4fa2be2 100644
  }
  /* sceGxmDrawPrecomputed(context, draw): the draw keeps its parameters only as the six VDM words at
   * +0x14 and its streams patched into its PDS fetch instance ([+4]) through the vertex program's
-@@ -513,7 +530,7 @@ static void o_draw_precomputed(Cpu *c) {
+@@ -513,7 +531,7 @@ static void o_draw_precomputed(Cpu *c) {
  	/* the draw's own vertex program stands in for the context's when no precomputed vertex state says otherwise */
  	uint32_t saved = RD32(A0 + CX_VPROG);
  	if (!RD32(A0 + CX_PVSTATE)) WR32(A0 + CX_VPROG, vp);
@@ -2589,7 +2698,101 @@ index ec2c905..4fa2be2 100644
  	WR32(A0 + CX_VPROG, saved);
  }
  
-@@ -632,7 +649,13 @@ static int finish_check(const char *when) {   /* its four words: logged, the sho
+@@ -524,6 +542,64 @@ static void o_draw_precomputed(Cpu *c) {
+  *     +0x20 a SceGxmTexture of the surface (its width/height)
+  *   SceGxmDepthStencilSurface: +0 control (bit 1 force load, bit 2 force store, format & 0x07eee000;
+  *     0 = disabled), +4 depth data, +8 stencil data, +0xc background depth, +0x10 bits 0-7 background stencil */
++/* the display queue's buffers a scene may not draw into yet (2026-12-04, Borderlands 2). On the console a scene's fragment
++ * work waits for its fragment sync object, and a display queue entry holds its new buffer's sync object from
++ * sceGxmDisplayQueueAddEntry until the entry has been flipped. The host draws a scene as the game records it, so a game
++ * running ahead of its display queue drew the next frame into a buffer whose last frame was still waiting to be shown:
++ * Borderlands 2's queue runs up to two entries behind, and its flip showed that buffer half drawn (the objects gone for a
++ * frame: a 70 ms texture upload kept the scene open past present's 50 ms wait) or still holding the frame before (an old
++ * picture). So BeginScene waits, on the game's thread, until no queued entry holds its fragment sync object -- as the
++ * console's GPU waits, only on the CPU. An entry leaves the queue when the display queue releases its flip (gpu.c FLIP_RELEASE,
++ * after the game's display callback has presented it). Up to RECOMP_FLIP_WAIT_MS (default 200; 0: off, as before). */
++static pthread_mutex_t dq_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t dq_cv = PTHREAD_COND_INITIALIZER;
++#define DQ_MAX 16
++static uint32_t dq_sync[DQ_MAX]; static unsigned dq_head, dq_tail;   /* entries added and not yet released, oldest at dq_head */
++static unsigned dq_waits, dq_timeouts; static uint64_t dq_wait_us;
++static int dq_wait_ms(void) { static int v = -2; if (v == -2) { const char *e = getenv("RECOMP_FLIP_WAIT_MS"); v = e && *e ? atoi(e) : 200; } return v; }
++static void dq_add(uint32_t sync) {
++	if (!sync || dq_wait_ms() <= 0) return;
++	pthread_mutex_lock(&dq_mu);
++	if (dq_tail - dq_head == DQ_MAX) dq_head++;   /* (more than the queue can hold: the oldest can't still be waiting) */
++	dq_sync[dq_tail++ % DQ_MAX] = sync;
++	pthread_mutex_unlock(&dq_mu);
++}
++void gxm_display_entry_released(void) {   /* (gpu.c FLIP_RELEASE: the display queue's thread, once per entry, in order) */
++	pthread_mutex_lock(&dq_mu);
++	if (dq_tail != dq_head) dq_head++;
++	pthread_cond_broadcast(&dq_cv);
++	pthread_mutex_unlock(&dq_mu);
++}
++static int dq_holds(uint32_t sync) { for (unsigned i = dq_head; i != dq_tail; i++) if (dq_sync[i % DQ_MAX] == sync) return 1; return 0; }
++static void dq_wait_free(uint32_t sync) {
++	const int lim = dq_wait_ms();
++	if (!sync || lim <= 0) return;
++	pthread_mutex_lock(&dq_mu);
++	if (!dq_holds(sync)) { pthread_mutex_unlock(&dq_mu); return; }
++	struct timespec t0, dl; clock_gettime(CLOCK_MONOTONIC, &t0); dl = t0;
++	dl.tv_sec += lim / 1000; dl.tv_nsec += (long)(lim % 1000) * 1000000L; if (dl.tv_nsec >= 1000000000L) { dl.tv_sec++; dl.tv_nsec -= 1000000000L; }
++	pthread_mutex_unlock(&dq_mu);
++	const int b = sched_block_begin();   /* (waiting on the display: no run slot meanwhile, RECOMP_SCHED) */
++	pthread_mutex_lock(&dq_mu);
++	int timed_out = 0;
++	while (dq_holds(sync)) {
++		struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
++		if (now.tv_sec > dl.tv_sec || (now.tv_sec == dl.tv_sec && now.tv_nsec >= dl.tv_nsec)) { timed_out = 1; break; }
++		struct timespec rel = { 0, 1000000L };   /* (the condition's own clock is CLOCK_REALTIME: wake each ms and check the monotonic deadline) */
++		struct timespec abs; clock_gettime(CLOCK_REALTIME, &abs); abs.tv_nsec += rel.tv_nsec; if (abs.tv_nsec >= 1000000000L) { abs.tv_sec++; abs.tv_nsec -= 1000000000L; }
++		pthread_cond_timedwait(&dq_cv, &dq_mu, &abs);
++	}
++	if (timed_out) {   /* an entry that never got released (a flip the queue dropped): forgotten up to it, so it can't hold every frame up */
++		for (unsigned i = dq_head; i != dq_tail; i++) if (dq_sync[i % DQ_MAX] == sync) { dq_head = i + 1; break; }
++	}
++	pthread_mutex_unlock(&dq_mu);
++	if (b) sched_block_end();
++	struct timespec t1; clock_gettime(CLOCK_MONOTONIC, &t1);
++	const uint64_t us = (uint64_t)(t1.tv_sec - t0.tv_sec) * 1000000u + (uint64_t)((t1.tv_nsec - t0.tv_nsec) / 1000);
++	dq_waits++; dq_wait_us += us;
++	extern void flip_log(const char *, uint32_t, uint32_t); flip_log(timed_out ? "scene wait TIMEOUT us" : "scene waited us", sync, (uint32_t)us);
++	if (timed_out && dq_timeouts++ < 5) fprintf(stderr, "    display queue: a scene's buffer (sync %#x) still queued for display after %d ms: drawn into anyway\n", sync, lim);
++	if (dq_waits == 1 || dq_waits % 500 == 0) fprintf(stderr, "    display queue: %u scenes waited for their buffer to be shown (%.1f ms on average, %u timed out)\n", dq_waits, dq_wait_us / 1e3 / dq_waits, dq_timeouts);
++}
+ static void begin_scene(uint32_t rt, uint32_t cs, uint32_t ds_load, uint32_t ds_store, uint32_t valid) {
+ 	GfxTarget t;
+ 	if (clip_log()) {
+@@ -584,9 +660,10 @@ static void begin_scene(uint32_t rt, uint32_t cs, uint32_t ds_load, uint32_t ds_
+ 			        rt, rtw, rth, t.ms_x, t.ms_y, t.data, t.width, t.height, t.scale_mode, t.ds_data, t.ds_stride);
+ 		}
+ 	}
++	{ extern void flip_log(const char *, uint32_t, uint32_t); flip_log("begin scene", t.data, (uint32_t)nscenes); }
+ 	gfx_begin_scene(&t);
+ }
+-static void o_begin_scene(Cpu *c) { begin_scene(A2, STK(2), STK(3), STK(3), A3); }
++static void o_begin_scene(Cpu *c) { dq_wait_free(STK(1)); begin_scene(A2, STK(2), STK(3), STK(3), A3); }
+ static void o_begin_scene_ex(Cpu *c) {
+ 	if (clip_log()) {
+ 		uint32_t rt = A2, l = STK(3), st = STK(4);
+@@ -595,6 +672,7 @@ static void o_begin_scene_ex(Cpu *c) {
+ 		if (l) fprintf(stderr, "    clip:   load  %08x %08x %08x %08x %08x %08x\n", RD32(l), RD32(l + 4), RD32(l + 8), RD32(l + 12), RD32(l + 16), RD32(l + 20));
+ 		if (st) fprintf(stderr, "    clip:   store %08x %08x %08x %08x %08x %08x\n", RD32(st), RD32(st + 4), RD32(st + 8), RD32(st + 12), RD32(st + 16), RD32(st + 20));
+ 	}
++	dq_wait_free(STK(1));   /* (sceGxmBeginSceneEx: the fragment sync object is its sixth argument too) */
+ 	begin_scene(A2, STK(2), STK(3), STK(4), A3);
+ }
+ /* sceGxmSetRegionClip(context, mode, xMin, yMin, xMax, yMax): logged with its caller (RECOMP_LOG_CLIP) */
+@@ -607,7 +685,7 @@ static void o_set_region_clip(Cpu *c) {
+ /* sceGxmEndScene(context, vertex notification, fragment notification): the scene is drawn when the
+  * renderer's end_scene returns; Sony's EndScene then kicks it, and the kick's completion (gpu.c)
+  * writes its notifications and status words */
+-static void o_end_scene(Cpu *c) { gfx_end_scene(); }
++static void o_end_scene(Cpu *c) { gfx_end_scene(); extern void flip_log(const char *, uint32_t, uint32_t); flip_log("end scene", (uint32_t)nscenes, (uint32_t)ndraws); }
+ 
+ /* sceGxmFinish(context): everything drawn back in guest memory (the game may read its render targets). Sony's Finish then
+  * polls four words of the GPU's progress until each equals its value (the context's +0x3fc/+0x420/+0x444/+0x47c: the
+@@ -632,7 +710,13 @@ static int finish_check(const char *when) {   /* its four words: logged, the sho
  	return short_of != 0;
  }
  static void o_finish(Cpu *c) {
@@ -2604,6 +2807,15 @@ index ec2c905..4fa2be2 100644
  	finish_ctx = A0; finish_scenes = nscenes; finish_n++;
  	if (finish_ctx) finish_check("at its call, waits for");
  }
+@@ -876,7 +960,7 @@ static void o_transfer_fill(Cpu *c) {
+ 
+ /* sceGxmDisplayQueueAddEntry: the game's frame is done, on the thread that drew it (the flip itself lands later, on the
+  * display queue's thread: gfx_present) -- the motion vectors' frame boundary (gfx_gpu.c mv_frame_end) */
+-static void o_display_queue(Cpu *c) { (void)c; gfx_frame_queued(); }
++static void o_display_queue(Cpu *c) { extern void flip_log(const char *, uint32_t, uint32_t); flip_log("add entry", A2 ? RD32(A2) : 0, A1); dq_add(A1); gfx_frame_queued(); }
+ static const HleEntry observers[] = {
+ 	{"sceGxmFinish", o_finish}, {"sceGxmShaderPatcherRegisterProgram", o_register_program},
+ 	{"sceGxmDraw", o_draw}, {"sceGxmDrawInstanced", o_draw_instanced}, {"sceGxmDrawPrecomputed", o_draw_precomputed},
 diff --git c/runtime/gfx/post.c w/runtime/gfx/post.c
 index 1f5cae1..8940592 100644
 --- c/runtime/gfx/post.c
@@ -2676,8 +2888,53 @@ index 0000000..af7efca
 +	if (any(lessThan(p, vec2(0.0))) || any(greaterThanEqual(p, vec2(1.0)))) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
 +	o = vec4(texture(t, u.c.xy + p * u.c.zw).rgb, 1.0);
 +}
+diff --git c/runtime/gfx/shaders/vis_query.frag w/runtime/gfx/shaders/vis_query.frag
+index 28366e7..f73870c 100644
+--- c/runtime/gfx/shaders/vis_query.frag
++++ w/runtime/gfx/shaders/vis_query.frag
+@@ -4,4 +4,7 @@
+ layout(early_fragment_tests) in;
+ layout(set = 2, binding = 0, std430) buffer Counts { uint counts[]; };
+ layout(set = 3, binding = 0, std140) uniform QU { uint slot; } q;
+-void main() { atomicAdd(counts[q.slot], 1u); }
++// a colour output, blended away by the query pipeline (ZERO, ONE): PanVK skips a fragment shader with early tests and no
++// colour written, its atomics with it (query_pipeline)
++layout(location = 0) out vec4 o;
++void main() { atomicAdd(counts[q.slot], 1u); o = vec4(0.0); }
+diff --git c/runtime/gfx/usse.c w/runtime/gfx/usse.c
+index 8884d25..6cae6b3 100644
+--- c/runtime/gfx/usse.c
++++ w/runtime/gfx/usse.c
+@@ -1384,6 +1384,10 @@ static void du_eval(Ctx *cx, const UsseDual *v, int dop, const int8_t *s, float
+ 	case DU_FLOG: r[0] = log2f(du_src(cx, v, s[0], 0)); break;
+ 	default: break;   /* DU_INVALID: its mask is 0 */
+ 	}
++	/* a scalar op's result goes to every lane its mask names (2026-12-04, Borderlands 2's height fog: "VDUAL vmov
++	 * i2 = SA52 | fexp i0.w -> i0.w" wrote lane 0's exp2 nowhere and 0 into .w -- the fog layer's transmittance
++	 * came out 0 and the sky, fully fogged with a colour scaled by it, black on both backends) */
++	if (du_is_scalar(dop)) r[1] = r[2] = r[3] = r[0];
+ }
+ static void exec_vdual(Ctx *cx, const UOp *op) {
+ 	UsseDual v; usse_vdual_decode(op, &v);
+@@ -1490,14 +1494,14 @@ static void run_program(Ctx *cx, const UOp *code, int n, int entry) {
+ 						fprintf(stderr, " %s(bank%d r%d).%d%d%d%d%s", srcname[sx[i]], q->bank, q->num, q->swiz[0], q->swiz[1], q->swiz[2], q->swiz[3], q->negabs & 1 ? "(neg)" : q->negabs & 2 ? "(abs)" : "");
+ 					}
+ 					fprintf(stderr, " -> bank%d r%d type%d mask%x =", d->bank, d->num, d->type, m);
+-					for (int w = 0; w < 2; w++) {   /* i<k> holds one F32 per word whatever the type (§2.1) */
++					for (int w = 0; w < 4; w++) {   /* i<k> holds one F32 per word whatever the type (§2.1) */
+ 						uint32_t u = bank_read_raw(cx, d->bank, base + w); float f; memcpy(&f, &u, 4);
+ 						if (d->type == TY_F16 && d->bank != BK_FPI) fprintf(stderr, " %08x(%g|%g)", u, half_to_float((uint16_t)u), half_to_float((uint16_t)(u >> 16))); else fprintf(stderr, " %08x(%g)", u, f);
+ 					}
+ 				}
+ 			} else if (op->dst.bank != BK_NONE) {
+ 				fprintf(stderr, " dst bank%d r%d type%d mask%x =", op->dst.bank, op->dst.num, op->dst.type, op->mask);
+-				for (int w = 0; w < 2; w++) {
++				for (int w = 0; w < 4; w++) {
+ 					uint32_t v = bank_read_raw(cx, op->dst.bank, (op->dst.bank == BK_FPI ? op->dst.num * 4 : op->dst.num) + w); float f; memcpy(&f, &v, 4);   /* i<k> is words 4k..4k+3 */
+ 					if (op->dst.type == TY_F16) fprintf(stderr, " %08x(%g|%g)", v, half_to_float((uint16_t)v), half_to_float((uint16_t)(v >> 16)));   /* lane x | lane y */
+ 					else fprintf(stderr, " %08x(%g)", v, f);
 diff --git c/runtime/gfx/usse_spirv.c w/runtime/gfx/usse_spirv.c
-index 0c487e9..f3a93f8 100644
+index 0c487e9..02fa92f 100644
 --- c/runtime/gfx/usse_spirv.c
 +++ w/runtime/gfx/usse_spirv.c
 @@ -10,14 +10,18 @@
@@ -2903,7 +3160,15 @@ index 0c487e9..f3a93f8 100644
  	write_raw_comp(g, o, repeat_off, comp, float_to_lane_spv(&g->s, fval, o->type), supported);
  }
  /* a destination written as packed F16 (two lanes/word): SMP overrides its dst.type to F16 by hand
-@@ -906,7 +1011,8 @@ static void emit_vpck(Gen *g, const UOp *op, int *ok) {
+@@ -716,6 +821,7 @@ static void du_eval_spv(Gen *g, const UsseDual *v, int dop, const int8_t *sx, ui
+ 	case DU_FLOG: r[0] = glsl1(s, GLSLLog2, du_src_spv(g, v, sx[0], 0, ok)); break;
+ 	default: break;   /* DU_INVALID: its mask is 0 */
+ 	}
++	if (dop >= DU_FRSQ && dop <= DU_FLOG) r[1] = r[2] = r[3] = r[0];   /* every masked lane (usse.c du_eval: Borderlands 2's black sky) */
+ }
+ static void emit_vdual(Gen *g, const UOp *op, int *ok) {
+ 	UsseDual v; usse_vdual_decode(op, &v);
+@@ -906,7 +1012,8 @@ static void emit_vpck(Gen *g, const UOp *op, int *ok) {
  		           (op->s1.bank == op->s2.bank && op->s1.num == op->s2.num && off1 == off2 &&
  		            op->s1.swiz[0] == 0 && op->s1.swiz[1] == 1 && op->s1.swiz[2] == 2 && op->s1.swiz[3] == 3 &&
  		            (op->mask == 1 || op->mask == 3 || op->mask == 7 || op->mask == 15)));
@@ -2913,7 +3178,7 @@ index 0c487e9..f3a93f8 100644
  		for (int c = 0; c < 4; c++) if (op->mask & (1 << c)) {
  			int sel = op->s1.swiz[c] & 3;
  			const UOperand *src = (!src_f32 || wide || sel < 2) ? &op->s1 : &op->s2;
-@@ -938,11 +1044,15 @@ static void emit_vpck(Gen *g, const UOp *op, int *ok) {
+@@ -938,11 +1045,15 @@ static void emit_vpck(Gen *g, const UOp *op, int *ok) {
  			else if (!src_float && !dst_float) out = rawv;
  			else {
  				uint32_t fv = lane_to_float_spv(s, rawv, op->s1.type);
@@ -2931,7 +3196,7 @@ index 0c487e9..f3a93f8 100644
  	}
  }
  /* ---- the integer multiply-adds, as usse.c's exec_i8mad/i16mad/i32mad/i32mad2: raw 32-bit operand
-@@ -1121,7 +1231,7 @@ static int resolve_smp_unit(const UOp *op, const uint32_t sa_tex_unit[256]) {
+@@ -1121,7 +1232,7 @@ static int resolve_smp_unit(const UOp *op, const uint32_t sa_tex_unit[256]) {
  	else return -1;
  	return (unit >= 0 && unit < 16) ? unit : -1;
  }
@@ -2940,7 +3205,7 @@ index 0c487e9..f3a93f8 100644
  	uint32_t used = 0; int n = 0; const UOp *code = usse_program_code(prog, 0, &n);
  	for (int i = 0; i < n; i++) if (code[i].op == OP_SMP) {   /* (resolve_smp_unit's, without noting the read) */
  		int unit = code[i].s1.bank == BK_IMM ? code[i].s1.num : code[i].s1.bank == BK_SA ? (int)(sa_tex_unit[code[i].s1.num % 256] & 0xFF) : -1;
-@@ -1129,7 +1239,12 @@ void usse_spirv_key(const UsseProgram *prog, const UsseFragLayout *fl, const uin
+@@ -1129,7 +1240,12 @@ void usse_spirv_key(const UsseProgram *prog, const UsseFragLayout *fl, const uin
  	}
  	if (fl) for (int i = 0; i < fl->niters; i++) if (fl->iters[i].is_tex && fl->iters[i].tex_unit >= 0 && fl->iters[i].tex_unit < 16) used |= 1u << fl->iters[i].tex_unit;
  	if (cube_mask) *cube_mask &= used;
@@ -2954,7 +3219,7 @@ index 0c487e9..f3a93f8 100644
  	if (color_kind && *color_kind >= 0) *color_kind = *color_kind == 5 || *color_kind == 6 ? *color_kind : fl && (fl->color_type == TY_U32 || fl->color_type == TY_S32) && (*color_kind == 1 || *color_kind == 2) ? *color_kind : 0;   /* (emit_frag_epilogue: raw words by kind 1, 2, else bytes; kind 5 packs every colour; kind 6: half floats packed in an F32F32 surface's words) */
  }
  uint32_t usse_spirv_predict_cube(const UsseProgram *prog, const UsseFragLayout *fl, const uint32_t sa_tex_unit[256]) {
-@@ -1321,6 +1436,11 @@ static int ldst_pointer_sa(const UOp *code, int i) {
+@@ -1321,6 +1437,11 @@ static int ldst_pointer_sa(const UOp *code, int i) {
  		if (w->op == OP_VBW ? w->dst.bank != op->s0.bank || !vbw_writes_word(code, j, op->s0.num) : !writes_word(w, op->s0.bank, op->s0.num)) continue;
  		if (w->op == OP_I32MAD && w->sub2 == 2 && w->s2.bank == BK_SA) return w->s2.num;   /* a full-width addend from SA: the pointer */
  		if (w->op == OP_I32MAD2 && !w->sub2 && w->s2.bank == BK_SA && !(w->s2.negabs & 1)) return w->s2.num;   /* I32MAD2's addend is always whole (Killzone's quarter-res pass: (960y + x) * 32 + SA11) */
@@ -2966,7 +3231,7 @@ index 0c487e9..f3a93f8 100644
  		return -1;
  	}
  	return -1;
-@@ -1332,33 +1452,59 @@ static uint32_t sa_win_comp(Gen *g, int w, int comp) {   /* UsseDrawUniforms.win
+@@ -1332,33 +1453,59 @@ static uint32_t sa_win_comp(Gen *g, int w, int comp) {   /* UsseDrawUniforms.win
  }
  /* a sampled texel through the draw's sRGB masks (UsseDrawUniforms.tex_srgb, member 3 of the SA
   * block): bit `unit` of word 0 decodes the colour channels sRGB -> linear, of word 1 encodes them
@@ -3037,7 +3302,7 @@ index 0c487e9..f3a93f8 100644
  /* a sample of `slot` at `coord` with the level of detail the hardware would use: the bound texture's LOD bias
   * (UsseDrawUniforms.lod_bias, member 6 -- per draw like the sRGB masks, so read at run time) on top of the SMP's lod
   * mode, as usse.c's exec_smp reads it: 1 adds src2's first component, 2 replaces the level with it; 0 (and 3, gradients,
-@@ -1439,6 +1585,36 @@ static void emit_ldst(Gen *g, const UOp *op, const UOp *code, int i, int *ok) {
+@@ -1439,6 +1586,36 @@ static void emit_ldst(Gen *g, const UOp *op, const UOp *code, int i, int *ok) {
  	if (!*ok) return;
  	uint32_t addr = uop2(s, SpvOpIAdd, uop2(s, SpvOpIAdd, base, off), off2);
  	uint32_t wbase = sa_win_comp(g, w, 0), wlen = sa_win_comp(g, w, 1), woff = sa_win_comp(g, w, 2);   /* uvec4 win[w] = { base, bytes, word offset, 0 } */
@@ -3074,7 +3339,7 @@ index 0c487e9..f3a93f8 100644
  	for (int k = 0; k < op->reps; k++) {
  		uint32_t a = k ? uop2(s, SpvOpIAdd, addr, c_uint(s, (uint32_t)(k * elemsz))) : addr;
  		uint32_t rel = uop2(s, SpvOpISub, a, wbase);
-@@ -1462,7 +1638,9 @@ static void emit_ldst(Gen *g, const UOp *op, const UOp *code, int i, int *ok) {
+@@ -1462,7 +1639,9 @@ static void emit_ldst(Gen *g, const UOp *op, const UOp *code, int i, int *ok) {
   * texture (window w: ldst_img[w]) and a load becomes a texel fetch, packed back into the guest's bytes; the window's
   * place in the uniform block is UsseDrawUniforms.win[w] = { the target's address, its bytes, its row bytes, kind |
   * bytes a pixel << 8 } (kind 1: F16F16F16F16 -> PackHalf2x16 of .xy or .zw; else 8-bit RGBA -> PackUnorm4x8).
@@ -3085,7 +3350,7 @@ index 0c487e9..f3a93f8 100644
  static uint32_t umax2(Spv *s, uint32_t a, uint32_t b) { return result3(s, &s->func, SpvOpSelect, t_uint(s), result2(s, &s->func, SpvOpUGreaterThan, t_bool(s), a, b), a, b); }
  static void emit_ldst_target(Gen *g, const UOp *op, const UOp *code, int i, int *ok) {
  	Spv *s = &g->s;
-@@ -1491,7 +1669,9 @@ static void emit_ldst_target(Gen *g, const UOp *op, const UOp *code, int i, int
+@@ -1491,7 +1670,9 @@ static void emit_ldst_target(Gen *g, const UOp *op, const UOp *code, int i, int
  		uint32_t inw = result2(s, &s->func, SpvOpULessThan, tb, rel, tbytes);
  		uint32_t row = uop2(s, 134 /*UDiv*/, rel, rowb), inrow = uop2(s, 137 /*UMod*/, rel, rowb);
  		uint32_t col = uop2(s, 134 /*UDiv*/, inrow, bpp), sub = uop2(s, SpvOpShiftRightLogical, uop2(s, 137 /*UMod*/, inrow, bpp), c_uint(s, 2));
@@ -3096,7 +3361,7 @@ index 0c487e9..f3a93f8 100644
  		uint32_t cx = result1(s, &s->func, SpvOpBitcast, ti, uop2(s, SpvOpIMul, col, sx)), cy = result1(s, &s->func, SpvOpBitcast, ti, uop2(s, SpvOpIMul, row, sy));
  		uint32_t coord = result2(s, &s->func, SpvOpCompositeConstruct, t_vec(s, ti, 2), cx, cy);
  		uint32_t texel = nid(s); INS(&s->func, SpvOpImageFetch, t_vec(s, tf, 4), texel, img, coord, 2 /*Lod*/, c_int(s, 0));
-@@ -1501,6 +1681,13 @@ static void emit_ldst_target(Gen *g, const UOp *op, const UOp *code, int i, int
+@@ -1501,6 +1682,13 @@ static void emit_ldst_target(Gen *g, const UOp *op, const UOp *code, int i, int
  		uint32_t w16 = result3(s, &s->func, SpvOpSelect, tu, result2(s, &s->func, SpvOpIEqual, tb, sub, c_uint(s, 0)), h01, h23);
  		uint32_t w8 = result3(s, &s->func, SpvOpExtInst, tu, s->glsl_ext, 55 /*PackUnorm4x8*/, texel);
  		uint32_t word = result3(s, &s->func, SpvOpSelect, tu, is_f16, w16, w8);
@@ -3110,7 +3375,7 @@ index 0c487e9..f3a93f8 100644
  		if (elemsz < 4) {
  			uint32_t shift = uop2(s, SpvOpShiftLeftLogical, uop2(s, SpvOpBitwiseAnd, rel, c_uint(s, (uint32_t)(4 - elemsz))), c_uint(s, 3));
  			word = uop2(s, SpvOpBitwiseAnd, uop2(s, SpvOpShiftRightLogical, word, shift), c_uint(s, elemsz == 2 ? 0xFFFFu : 0xFFu));
-@@ -1840,6 +2027,7 @@ static void emit_frag_epilogue(Gen *g, int *ok) {
+@@ -1840,6 +2028,7 @@ static void emit_frag_epilogue(Gen *g, int *ok) {
  	int norm = o.type == TY_U8 || o.type == TY_S8 || o.type == TY_U16 || o.type == TY_S16;
  	for (int c = 0; c < 4; c++) {
  		if (c >= n) { comp[c] = c_float(s, c == 3 ? 1.0f : 0.0f); continue; }
@@ -3118,7 +3383,7 @@ index 0c487e9..f3a93f8 100644
  		uint32_t raw = read_raw_comp(g, &o, 0, c, ok);
  		comp[c] = norm ? lane_to_float_norm_spv(s, raw, o.type) : lane_to_float_spv(s, raw, o.type);
  	}
-@@ -1924,6 +2112,7 @@ static void emit_vert_epilogue(Gen *g, int *ok) {
+@@ -1924,6 +2113,7 @@ static void emit_vert_epilogue(Gen *g, int *ok) {
  	}
  	for (int i = 0; i < g->nvary; i++) {
  		uint32_t v[4];
@@ -3126,7 +3391,7 @@ index 0c487e9..f3a93f8 100644
  		if (canon_vary) {   /* semantic i's components from its O words, the ones the program lacks 0 (w 1) */
  			int n, base = vary_sem(g->vl, i, &n);
  			for (int c = 0; c < 4; c++) { if (c < n) { o.num = (uint16_t)(base + c); v[c] = read_comp_f(g, &o, 0, 0, ok); } else v[c] = c_float(s, c == 3 ? 1.0f : 0.0f); }
-@@ -1959,6 +2148,9 @@ static uint32_t vf_word(Gen *g, uint32_t wi) { Spv *s = &g->s; return load(s, t_
+@@ -1959,6 +2149,9 @@ static uint32_t vf_word(Gen *g, uint32_t wi) { Spv *s = &g->s; return load(s, t_
  static uint32_t vf_norm_u(Gen *g, uint32_t x, int k) {
  	Spv *s = &g->s; uint32_t tu = t_uint(s), tb = t_bool(s);
  	uint32_t N = (1u << k) - 1;
@@ -3136,7 +3401,7 @@ index 0c487e9..f3a93f8 100644
  	uint32_t msb = nid(s); INS(&s->func, SpvOpExtInst, tu, msb, s->glsl_ext, 75 /*FindUMsb*/, x);
  	uint32_t is0 = result2(s, &s->func, SpvOpIEqual, tb, x, c_uint(s, 0));
  	msb = result3(s, &s->func, SpvOpSelect, tu, is0, c_uint(s, 0), msb);   /* (FindUMsb(0) is -1: keep every shift below in range) */
-@@ -1993,6 +2185,9 @@ static uint32_t vf_norm_s(Gen *g, uint32_t x, int k, uint32_t min_bits) {
+@@ -1993,6 +2186,9 @@ static uint32_t vf_norm_s(Gen *g, uint32_t x, int k, uint32_t min_bits) {
   * and NaN: sign | 0x7f800000 | man << 13, as half_to_float. */
  static uint32_t vf_half_to_float(Gen *g, uint32_t h) {
  	Spv *s = &g->s; uint32_t tu = t_uint(s), tb = t_bool(s);
@@ -3146,7 +3411,7 @@ index 0c487e9..f3a93f8 100644
  	uint32_t sign = uop2(s, SpvOpShiftLeftLogical, uop2(s, SpvOpBitwiseAnd, h, c_uint(s, 0x8000)), c_uint(s, 16));
  	uint32_t exp10 = result3(s, &s->func, SpvOpBitFieldUExtract, tu, h, c_uint(s, 10), c_uint(s, 5));
  	uint32_t man = uop2(s, SpvOpBitwiseAnd, h, c_uint(s, 0x3ff));
-@@ -2076,7 +2271,7 @@ static void emit_vertex_fetch(Gen *g, const UsseVfLayout *vf, int npa, int *ok)
+@@ -2076,7 +2272,7 @@ static void emit_vertex_fetch(Gen *g, const UsseVfLayout *vf, int npa, int *ok)
  	 * one it builds with any other vertex shader, so the fragment stages predicted pipelines had built were never reused
  	 * (Killzone frame_12587: 0 of 200 pipelines faster; with the CPU packer's records, which come from a buffer, 1.9 s vs 14.1 s) */
  	zero_w = uop2(s, SpvOpBitwiseAnd, g->vindex, zero_w); one_w = uop2(s, SpvOpBitwiseOr, zero_w, one_w);
@@ -3155,7 +3420,7 @@ index 0c487e9..f3a93f8 100644
  	for (int i = 0; i < vf->n; i++) {
  		int st = vf->a[i].stream & 15;
  		if (c.base_w[st] || c.base_b[st]) continue;
-@@ -2093,7 +2288,7 @@ static void emit_vertex_fetch(Gen *g, const UsseVfLayout *vf, int npa, int *ok)
+@@ -2093,7 +2289,7 @@ static void emit_vertex_fetch(Gen *g, const UsseVfLayout *vf, int npa, int *ok)
  			for (int w = 0; w < (a->rawlen + 3) / 4; w++) {
  				uint32_t v = vf_fetch(g, &c, st, a->offset + 4u * (uint32_t)w, 4);
  				int tail = a->rawlen - 4 * w; if (tail < 4) v = uop2(s, SpvOpBitwiseAnd, v, c_uint(s, (1u << (8 * tail)) - 1));
@@ -3164,7 +3429,7 @@ index 0c487e9..f3a93f8 100644
  			}
  			continue;
  		}
-@@ -2105,11 +2300,12 @@ static void emit_vertex_fetch(Gen *g, const UsseVfLayout *vf, int npa, int *ok)
+@@ -2105,11 +2301,12 @@ static void emit_vertex_fetch(Gen *g, const UsseVfLayout *vf, int npa, int *ok)
  			raw[k] = k < a->comps ? vf_fetch(g, &c, st, a->offset + (uint32_t)(k * size), size) : 0;
  			comps[k] = k < a->comps ? vf_convert(g, raw[k], a->fmt) : result1(s, &s->func, SpvOpBitcast, t_float(s), k == 3 ? one_w : zero_w);   /* (0,0,0,1), opaque (above) */
  		}
@@ -3179,7 +3444,7 @@ index 0c487e9..f3a93f8 100644
  					                                      * a quiet NaN with the sign for a NaN -- the round trip's one change, selected here instead of the ~40 ops of the two conversions */
  					uint32_t isnan = result2(s, &s->func, SpvOpLogicalAnd, t_bool(s), result2(s, &s->func, SpvOpIEqual, t_bool(s), uop2(s, SpvOpBitwiseAnd, raw[k + j], c_uint(s, 0x7C00)), c_uint(s, 0x7C00)),
  					                                                                   result2(s, &s->func, SpvOpINotEqual, t_bool(s), uop2(s, SpvOpBitwiseAnd, raw[k + j], c_uint(s, 0x3FF)), c_uint(s, 0)));
-@@ -2118,12 +2314,12 @@ static void emit_vertex_fetch(Gen *g, const UsseVfLayout *vf, int npa, int *ok)
+@@ -2118,12 +2315,12 @@ static void emit_vertex_fetch(Gen *g, const UsseVfLayout *vf, int npa, int *ok)
  			}
  			uint32_t w = h[0];
  			if (k + 1 < a->dcomps) w = uop2(s, SpvOpBitwiseOr, w, uop2(s, SpvOpShiftLeftLogical, h[1], c_uint(s, 16)));
@@ -3195,7 +3460,7 @@ index 0c487e9..f3a93f8 100644
  }
  
  
-@@ -2158,6 +2354,31 @@ static int sm_state_consistent(const UOp *code, int n, int entry) {
+@@ -2158,6 +2355,31 @@ static int sm_state_consistent(const UOp *code, int n, int entry) {
  	return ok;
  }
  
@@ -3227,7 +3492,7 @@ index 0c487e9..f3a93f8 100644
  SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout *vl, const UsseFragLayout *fl,
                                    const uint32_t sa_tex_unit[256], int max_smp, int *smp_units_out, int *nsmp_out, int color_kind, uint32_t cube_mask, uint32_t snap_mask,
                                    const UsseVfLayout *vf) {
-@@ -2169,6 +2390,8 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
+@@ -2169,6 +2391,8 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
  	g.is_fragment = usse_is_fragment(prog);
  	g.cube_mask = cube_mask;
  	g.snap_mask = g.is_fragment ? snap_mask : 0;
@@ -3236,7 +3501,7 @@ index 0c487e9..f3a93f8 100644
  	g.vl = vl; g.fl = fl;
  	/* usse.c's run_program initialises inc[s][r]=r (RM_SLMSI's default, identity stepping) before
  	 * every run, unconditionally -- SMLSI/SMBO only override it from wherever they appear in program
-@@ -2203,15 +2426,25 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
+@@ -2203,15 +2427,25 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
  		if (unit >= 0 && unit < 16 && sampler_slot(&g, unit) < 0 && g.nsmp < 16) g.smp_units[g.nsmp++] = unit;
  	}
  
@@ -3267,7 +3532,7 @@ index 0c487e9..f3a93f8 100644
  	{	uint32_t arr2 = t_array(s, t_u, c_uint(s, 2), 2);   /* idx1/idx2: zero at the start of every instance, like UsseInst.idx */
  		g.var_idx = global_var(s, t_ptr(s, SpvStoragePrivate, arr2), SpvStoragePrivate, const_null_array(s, arr2));
  	}
-@@ -2284,6 +2517,20 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
+@@ -2284,6 +2518,20 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
  			g.var_win = global_var(s, t_ptr(s, 12 /*StorageBuffer*/, vstruct), 12, 0);
  			INS(&s->decos, SpvOpDecorate, g.var_win, SpvDecorationDescriptorSet, 0);
  			INS(&s->decos, SpvOpDecorate, g.var_win, SpvDecorationBinding, (uint32_t)g.nsmp + 1);
@@ -3288,7 +3553,7 @@ index 0c487e9..f3a93f8 100644
  		}
  		uint32_t ptr_in_int = t_ptr(s, SpvStorageInput, t_int(s));
  		var_vidx = global_var(s, ptr_in_int, SpvStorageInput, 0);
-@@ -2300,7 +2547,7 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
+@@ -2300,7 +2548,7 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
  		else for (uint32_t w = 0; w < npa; w++) {
  			uint32_t word = uop2(s, SpvOpIAdd, uop2(s, SpvOpIMul, g.vindex, c_uint(s, g.rec_stride)), c_uint(s, w));
  			uint32_t v = load(s, t_u, access2(s, g.ptr_vin_u, g.var_vin, c_uint(s, 0), word));
@@ -3297,7 +3562,7 @@ index 0c487e9..f3a93f8 100644
  		}
  	}
  
-@@ -2312,6 +2559,7 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
+@@ -2312,6 +2560,7 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
  	uint32_t want = ~0u;   /* canonical: a vertex module writes every semantic, a fragment module reads the ones its iterators name */
  	if (canon_vary) {
  		nlocs = USSE_CANON_VARY;
@@ -3305,7 +3570,7 @@ index 0c487e9..f3a93f8 100644
  		if (g.is_fragment) { want = 0; if (fl) for (int i = 0; i < fl->niters; i++) { const UsseIter *it = &fl->iters[i]; int k = it->is_tex ? it->tex_coord_src : it->semantic; if (k >= 0 && k < USSE_CANON_VARY) want |= 1u << k; } }
  	}
  	g.nvary = nlocs;
-@@ -2371,6 +2619,20 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
+@@ -2371,6 +2620,20 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
  				INS(&s->decos, SpvOpDecorate, g.ldst_img[w], SpvDecorationDescriptorSet, 2);
  				INS(&s->decos, SpvOpDecorate, g.ldst_img[w], SpvDecorationBinding, (uint32_t)(g.nsmp + (g.fetch == 1) + w));
  			}
@@ -3326,7 +3591,7 @@ index 0c487e9..f3a93f8 100644
  			if (g.fetch == 1) {
  				g.fetch_var = global_var(s, ptr_simg, SpvStorageUniformConstant, 0);
  				INS(&s->decos, SpvOpDecorate, g.fetch_var, SpvDecorationDescriptorSet, 2);
-@@ -2426,12 +2688,29 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
+@@ -2426,12 +2689,29 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
  	if (lerp) taps = 2;
  	if (g.motion) taps = 2;   /* the motion variant: the program again from the prologue's registers, with the previous frame's SA */
  	const uint32_t var_sa_now = g.var_sa;
@@ -3360,7 +3625,7 @@ index 0c487e9..f3a93f8 100644
  		for (int k = 0; k < 2 && !lerp && g.is_fragment; k++) {   /* the grid step in UV, UsseDrawUniforms.vfetch[0..1] */
  			uint32_t pw = nid(s); INS(&s->func, SpvOpAccessChain, g.ptr_sa_u, pw, g.var_sa, c_uint(s, 4), c_uint(s, (uint32_t)k));
  			pcf_step[k] = result1(s, &s->func, SpvOpBitcast, t_float(s), load(s, t_u, pw));
-@@ -2480,7 +2759,7 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
+@@ -2480,7 +2760,7 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
  	for (int tap = 0; tap < taps && ok; tap++) {
  		if (taps > 1) {
  			int side = taps == 16 ? 4 : taps == 9 ? 3 : 2;
@@ -3369,7 +3634,7 @@ index 0c487e9..f3a93f8 100644
  			if (g.motion) { g.var_sa = tap ? g.var_sa_prev : var_sa_now; g.pos_only = tap; }
  			else if (lerp) { if (tap) emit_frag_color_preload(&g, c_vec4(s, 1.0f), &ok); }
  			else {
-@@ -2621,7 +2900,7 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
+@@ -2621,7 +2901,7 @@ SpirvModule usse_spirv_translate(const UsseProgram *prog, const UsseVertexLayout
  		uint32_t id = nid(s); INS(&s->func, SpvOpCompositeConstruct, t_v4, id, x[0], x[1], x[2], a);
  		store(s, g.var_frag_color, id);
  	} else if (taps > 1 && ok && g.is_fragment) store(s, g.var_frag_color, result2(s, &s->func, 142 /*OpVectorTimesScalar*/, t_v4, pcf_acc, c_float(s, 1.0f / (float)taps)));
@@ -3415,13 +3680,96 @@ index 11b3a75..32912f5 100644
   * textures) and non-dependent reads in projection mode 3 -- every cube unit of Killzone's and Uncharted's recorded shaders
   * and nothing else (gfx_gpu.c's predicted shaders) */
 diff --git c/runtime/gfx/vk_shaders.h w/runtime/gfx/vk_shaders.h
-index 86fca1d..6080b37 100644
+index 86fca1d..007ce96 100644
 --- c/runtime/gfx/vk_shaders.h
 +++ w/runtime/gfx/vk_shaders.h
-@@ -3103,3 +3103,132 @@ static const uint32_t vk_vis_query_frag[] = {
- 0x00000006,0x00000017,0x00000014,0x00000015,
- 0x00000016,0x00000015,0x000100fd,0x00010038,
+@@ -3064,42 +3064,180 @@ static const uint32_t vk_view_frag[] = {
+ 0x000002dc,0x000100fd,0x00010038,
  };
+ static const uint32_t vk_vis_query_frag[] = {
+-0x07230203,0x00010300,0x000d000b,0x00000018,
++0x07230203,0x00010300,0x000d000b,0x0000001e,
+ 0x00000000,0x00020011,0x00000001,0x0006000b,
+ 0x00000001,0x4c534c47,0x6474732e,0x3035342e,
+ 0x00000000,0x0003000e,0x00000000,0x00000001,
+-0x0005000f,0x00000004,0x00000004,0x6e69616d,
+-0x00000000,0x00030010,0x00000004,0x00000007,
+-0x00030010,0x00000004,0x00000009,0x00040047,
+-0x00000007,0x00000006,0x00000004,0x00030047,
+-0x00000008,0x00000002,0x00050048,0x00000008,
+-0x00000000,0x00000023,0x00000000,0x00040047,
+-0x0000000a,0x00000021,0x00000000,0x00040047,
+-0x0000000a,0x00000022,0x00000002,0x00030047,
+-0x0000000d,0x00000002,0x00050048,0x0000000d,
+-0x00000000,0x00000023,0x00000000,0x00040047,
+-0x0000000f,0x00000021,0x00000000,0x00040047,
+-0x0000000f,0x00000022,0x00000003,0x00020013,
+-0x00000002,0x00030021,0x00000003,0x00000002,
+-0x00040015,0x00000006,0x00000020,0x00000000,
+-0x0003001d,0x00000007,0x00000006,0x0003001e,
+-0x00000008,0x00000007,0x00040020,0x00000009,
+-0x0000000c,0x00000008,0x0004003b,0x00000009,
+-0x0000000a,0x0000000c,0x00040015,0x0000000b,
+-0x00000020,0x00000001,0x0004002b,0x0000000b,
+-0x0000000c,0x00000000,0x0003001e,0x0000000d,
+-0x00000006,0x00040020,0x0000000e,0x00000002,
+-0x0000000d,0x0004003b,0x0000000e,0x0000000f,
+-0x00000002,0x00040020,0x00000010,0x00000002,
+-0x00000006,0x00040020,0x00000013,0x0000000c,
+-0x00000006,0x0004002b,0x00000006,0x00000015,
+-0x00000001,0x0004002b,0x00000006,0x00000016,
+-0x00000000,0x00050036,0x00000002,0x00000004,
+-0x00000000,0x00000003,0x000200f8,0x00000005,
+-0x00050041,0x00000010,0x00000011,0x0000000f,
+-0x0000000c,0x0004003d,0x00000006,0x00000012,
+-0x00000011,0x00060041,0x00000013,0x00000014,
+-0x0000000a,0x0000000c,0x00000012,0x000700ea,
+-0x00000006,0x00000017,0x00000014,0x00000015,
+-0x00000016,0x00000015,0x000100fd,0x00010038,
++0x0006000f,0x00000004,0x00000004,0x6e69616d,
++0x00000000,0x0000001b,0x00030010,0x00000004,
++0x00000007,0x00030010,0x00000004,0x00000009,
++0x00040047,0x00000007,0x00000006,0x00000004,
++0x00030047,0x00000008,0x00000002,0x00050048,
++0x00000008,0x00000000,0x00000023,0x00000000,
++0x00040047,0x0000000a,0x00000021,0x00000000,
++0x00040047,0x0000000a,0x00000022,0x00000002,
++0x00030047,0x0000000d,0x00000002,0x00050048,
++0x0000000d,0x00000000,0x00000023,0x00000000,
++0x00040047,0x0000000f,0x00000021,0x00000000,
++0x00040047,0x0000000f,0x00000022,0x00000003,
++0x00040047,0x0000001b,0x0000001e,0x00000000,
++0x00020013,0x00000002,0x00030021,0x00000003,
++0x00000002,0x00040015,0x00000006,0x00000020,
++0x00000000,0x0003001d,0x00000007,0x00000006,
++0x0003001e,0x00000008,0x00000007,0x00040020,
++0x00000009,0x0000000c,0x00000008,0x0004003b,
++0x00000009,0x0000000a,0x0000000c,0x00040015,
++0x0000000b,0x00000020,0x00000001,0x0004002b,
++0x0000000b,0x0000000c,0x00000000,0x0003001e,
++0x0000000d,0x00000006,0x00040020,0x0000000e,
++0x00000002,0x0000000d,0x0004003b,0x0000000e,
++0x0000000f,0x00000002,0x00040020,0x00000010,
++0x00000002,0x00000006,0x00040020,0x00000013,
++0x0000000c,0x00000006,0x0004002b,0x00000006,
++0x00000015,0x00000001,0x0004002b,0x00000006,
++0x00000016,0x00000000,0x00030016,0x00000018,
++0x00000020,0x00040017,0x00000019,0x00000018,
++0x00000004,0x00040020,0x0000001a,0x00000003,
++0x00000019,0x0004003b,0x0000001a,0x0000001b,
++0x00000003,0x0004002b,0x00000018,0x0000001c,
++0x00000000,0x0007002c,0x00000019,0x0000001d,
++0x0000001c,0x0000001c,0x0000001c,0x0000001c,
++0x00050036,0x00000002,0x00000004,0x00000000,
++0x00000003,0x000200f8,0x00000005,0x00050041,
++0x00000010,0x00000011,0x0000000f,0x0000000c,
++0x0004003d,0x00000006,0x00000012,0x00000011,
++0x00060041,0x00000013,0x00000014,0x0000000a,
++0x0000000c,0x00000012,0x000700ea,0x00000006,
++0x00000017,0x00000014,0x00000015,0x00000016,
++0x00000015,0x0003003e,0x0000001b,0x0000001d,
++0x000100fd,0x00010038,
++};
 +static const uint32_t vk_rot_frag[] = {
 +0x07230203,0x00010300,0x000d000b,0x0000007b,
 +0x00000000,0x00020011,0x00000001,0x0006000b,
@@ -3550,7 +3898,7 @@ index 86fca1d..6080b37 100644
 +0x00000025,0x0003003e,0x00000057,0x0000006f,
 +0x000200f9,0x00000070,0x000200f8,0x00000070,
 +0x000100fd,0x00010038,
-+};
+ };
 diff --git c/runtime/net/np.c w/runtime/net/np.c
 index 9bcffb4..ecf99d3 100644
 --- c/runtime/net/np.c
