@@ -11,6 +11,7 @@ import re
 import shutil
 import struct
 import sys
+import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -23,8 +24,45 @@ def sha256_file(path):
     return h.hexdigest()
 
 
-def copy_tree(src, dst, skip_elf=False):
-    """Copy files, following links, the same way vita-native.sh's tar -h does."""
+def human(n):
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1000 or unit == "GB":
+            return "%.1f %s" % (n, unit) if unit != "B" else "%d B" % n
+        n /= 1000.0
+
+
+class Progress:
+    """What a step works through, on stderr: its size first, then at most every 2 s how far it is (amount, share,
+    rate, time left, the file at hand), and the time it took."""
+
+    def __init__(self, what, files):
+        self.what, self.files = what, len(files)
+        self.total = sum(size for _, _, size in files)
+        self.done = self.n = 0
+        self.t0 = self.last = time.time()
+        print("%s: %d files, %s" % (what, self.files, human(self.total)), file=sys.stderr, flush=True)
+
+    def add(self, size, name):
+        self.done += size
+        self.n += 1
+        now = time.time()
+        if now - self.last >= 2 or self.n == self.files:
+            self.last = now
+            el = now - self.t0
+            rate = self.done / el if el > 0 else 0
+            left = (self.total - self.done) / rate if rate > 0 else 0
+            share = 100.0 * self.done / self.total if self.total else 100.0
+            print("  %s of %s (%3.0f %%), %d/%d files, %s/s, ~%.0f s left  %s"
+                  % (human(self.done), human(self.total), share, self.n, self.files, human(rate), left, name),
+                  file=sys.stderr, flush=True)
+
+    def end(self):
+        print("  %s: done in %.1f s" % (self.what, time.time() - self.t0), file=sys.stderr, flush=True)
+
+
+def tree_files(src, skip_elf=False):
+    """(source path, relative path, size) of every file under src, following links, as vita-native.sh's tar -h takes them."""
+    out = []
     for dirpath, dirnames, filenames in os.walk(src, followlinks=True):
         rel = os.path.relpath(dirpath, src)
         for name in filenames:
@@ -33,25 +71,38 @@ def copy_tree(src, dst, skip_elf=False):
             sp = os.path.join(dirpath, name)
             if os.path.islink(sp) and not os.path.exists(sp):
                 continue
-            rp = name if rel == "." else os.path.join(rel, name)
-            tp = os.path.join(dst, rp)
-            os.makedirs(os.path.dirname(tp), exist_ok=True)
-            shutil.copy2(sp, tp, follow_symlinks=True)
+            out.append((sp, name if rel == "." else os.path.join(rel, name), os.path.getsize(sp)))
+    return out
+
+
+def copy_tree(src, dst, skip_elf=False, what=None):
+    """Copy files, following links, the same way vita-native.sh's tar -h does (what: show progress under that name)."""
+    files = tree_files(src, skip_elf)
+    progress = Progress(what, files) if what else None
+    for sp, rp, size in files:
+        tp = os.path.join(dst, rp)
+        os.makedirs(os.path.dirname(tp), exist_ok=True)
+        shutil.copy2(sp, tp, follow_symlinks=True)
+        if progress:
+            progress.add(size, rp)
+    if progress:
+        progress.end()
 
 
 def write_package(files_dir, meta, manifest_dir):
+    todo = tree_files(files_dir)
+    progress = Progress("checksums (SHA-256) of %s" % files_dir, todo)
     files = []
-    for dirpath, _, filenames in os.walk(files_dir):
-        for name in filenames:
-            full = os.path.join(dirpath, name)
-            rel = os.path.relpath(full, files_dir).replace(os.sep, "/")
-            st = os.stat(full)
-            files.append({
-                "path": rel,
-                "size": st.st_size,
-                "sha256": sha256_file(full),
-                "mode": st.st_mode & 0o777,
-            })
+    for full, rp, size in todo:
+        st = os.stat(full)
+        files.append({
+            "path": rp.replace(os.sep, "/"),
+            "size": st.st_size,
+            "sha256": sha256_file(full),
+            "mode": st.st_mode & 0o777,
+        })
+        progress.add(size, rp)
+    progress.end()
     files.sort(key=lambda x: x["path"])
     manifest = dict(meta)
     manifest["bytes"] = sum(f["size"] for f in files)
@@ -152,7 +203,7 @@ def publish(title_id, repo=REPO, dump=None, store=None):
     with open(script, "w", encoding="utf-8") as f:
         f.write(start_script(repo, title_id, modules, entry))
     os.chmod(script, 0o755)
-    copy_tree(app, os.path.join(files_dir, "fs", "app0"), skip_elf=True)
+    copy_tree(app, os.path.join(files_dir, "fs", "app0"), skip_elf=True, what="copy %s -> %s" % (app, files_dir))
     meta = title_meta(app, title_id)
     meta["kind"] = "base"
     man = write_package(files_dir, meta, base)
@@ -168,7 +219,7 @@ def publish(title_id, repo=REPO, dump=None, store=None):
             dlc_files = os.path.join(dlc_dir, "files")
             if os.path.isdir(dlc_files):
                 shutil.rmtree(dlc_files)
-            copy_tree(src, os.path.join(dlc_files, "fs", "addcont0", name), skip_elf=True)
+            copy_tree(src, os.path.join(dlc_files, "fs", "addcont0", name), skip_elf=True, what="copy DLC %s" % name)
             dmeta = {"id": name, "title": name, "version": meta["version"], "kind": "dlc", "game": title_id}
             title = sfo_value(os.path.join(src, "sce_sys", "param.sfo"), "TITLE")
             if title:

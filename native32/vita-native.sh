@@ -85,19 +85,53 @@ python3 -I "$P/native32/mktable.py" "$W" "$O/native.tbl"
 entry=$(python3 -I -c 'import json,sys; print("%x" % (json.load(open(sys.argv[1]))["functions"]["module_start"] & ~1))' "$W/analysis/eboot.data.json")
 modimgs=$(for m in $mods; do printf '%s.img,' "$m"; done); modimgs=${modimgs%,}
 
+# to_tablet <ordner> <ziel> <name> [--no-elf] [--skip-same]: den Inhalt per tar über ssh kopieren, sichtbar: vorher Dateien
+# und Größe je Ordner (die ganze Liste in $W/log/<name>.list), dabei Menge, Zeit, Rate und Restzeit (pv, falls installiert),
+# danach Dateizahl und Bytes auf dem Tablet gegen den Laptop. --skip-same: liegt dort schon genau so viel (ein früherer
+# oder abgebrochener Lauf mit vollständiger Kopie), wird nichts übertragen -- nur für Ziele, die nichts anderes enthalten.
+remote_sum() { ssh -o BatchMode=yes "$TAB" "if cd $1 2>/dev/null; then echo \$(find . -type f | wc -l) \$(find . -type f -exec stat -c %s {} + | awk '{s+=\$1} END{print s+0}'); else echo 0 0; fi"; }
+to_tablet() {
+  local src=$1 dst=$2 name=$3 noelf=0 skip=0; shift 3
+  for o in "$@"; do case $o in --no-elf) noelf=1;; --skip-same) skip=1;; esac; done
+  local fx=() tx=(); (( noelf )) && { fx=(! -name '*.elf'); tx=(--exclude='*.elf'); }
+  mkdir -p "$W/log"; local list=$W/log/$name.list
+  (cd "$src" && find -L . -type f "${fx[@]}" -printf '%s %P\n' | sort -k2) > "$list"
+  local files bytes; files=$(wc -l < "$list"); bytes=$(awk '{s+=$1} END{print s+0}' "$list")
+  echo "   $name: $files Dateien, $(numfmt --to=iec "$bytes") -> $TAB:~/$dst   (Liste: $list)"
+  awk '{d=$2; sub(/\/.*/, "", d); if (d == $2) d="(oberste Ebene)"; n[d]++; s[d]+=$1}
+       END{for (k in n) printf "     %6d Dateien  %10.1f MB  %s\n", n[k], s[k]/1e6, k}' "$list" | sort -k5
+  if (( skip )); then
+    local have; have=$(remote_sum "$dst")
+    if [[ $have == "$files $bytes" ]]; then echo "   $name: liegt schon vollständig auf dem Tablet -- nichts zu übertragen"; return 0; fi
+  fi
+  ssh -o BatchMode=yes "$TAB" "mkdir -p $dst"
+  local t0=$SECONDS
+  if command -v pv >/dev/null; then
+    tar -C "$src" -ch "${tx[@]}" . | pv -f -i 2 -s "$bytes" -N "   $name" -F '%N  %b  %t  %r  %a  %e  %p' \
+      | ssh -o BatchMode=yes "$TAB" "tar -C $dst -x"
+  else
+    tar -C "$src" -ch "${tx[@]}" . | ssh -o BatchMode=yes "$TAB" "tar -C $dst -x"
+  fi
+  echo "   $name: übertragen in $((SECONDS - t0)) s"
+  if (( skip )); then
+    local have; have=$(remote_sum "$dst")
+    if [[ $have == "$files $bytes" ]]; then echo "   $name: Abgleich OK ($files Dateien, $bytes Bytes)"
+    else read -r hf hb <<<"$have"; echo "   $name: Abgleich FEHLGESCHLAGEN: Laptop $files Dateien / $bytes Bytes, Tablet $hf / $hb"; exit 1; fi
+  fi
+}
+
 say "$T: aufs Tablet ($TAB:vita/games/$T)"
 G=vita/games/$T
 ssh -o BatchMode=yes "$TAB" "mkdir -p $G/fs/ux0/data $G/fs/app0"
-tar -C "$O" -c . | ssh "$TAB" "tar -C $G -x"
+to_tablet "$O" "$G" abbilder
 "$P/native32/deploy-runtime.sh" >/dev/null   # (die Runtime für alle Spiele, zentral)
 APP=$W/app0; [[ -d $W/app0_patched ]] && APP=$W/app0_patched   # (mit Update: die zusammengeführten Spieldaten)
-tar -C "$APP" -ch --exclude='*.elf' . | ssh "$TAB" "tar -C $G/fs/app0 -x"
+to_tablet "$APP" "$G/fs/app0" spieldaten --no-elf --skip-same
 # DLC (Zusatzinhalte) aus dem eigenen Dump: library/decrypted/<ID>/addcont/<DLC-ID>/ -> fs/addcont0/<DLC-ID>/ (auf der Vita
 # ux0:addcont/<ID>/<DLC-ID>/). Ein DLC gilt im Spiel nur als gekauft, wenn sein Ordner dort liegt (apputil.c h_drm_open).
 if [[ -d $W/addcont ]] && ls "$W/addcont" | grep -q .; then
   say "$T: DLC $(ls "$W/addcont" | tr '\n' ' ')"
-  ssh -o BatchMode=yes "$TAB" "mkdir -p $G/fs/addcont0"
-  tar -C "$W/addcont" -ch --exclude='*.elf' . | ssh "$TAB" "tar -C $G/fs/addcont0 -x"
+  to_tablet "$W/addcont" "$G/fs/addcont0" dlc --no-elf --skip-same
 fi
 # sa0: (Schriften) aus Sonys systemdata-PUP, einmal gemeinsam, je Spiel ein Link. libpgf liest sa0:data/font/.
 sa0=$(ls -d "$ATIV_DUMP"/firmware/*-systemdata/sa0 "$P"/firmware/*-systemdata/sa0 2>/dev/null | sort | tail -1 || true)
@@ -118,6 +152,9 @@ sed -e "s|RECOMP_MODULES=[^ ]*|RECOMP_MODULES=$modimgs|" -e "s|RECOMP_TITLE=[A-Z
     -e "s|game.img [0-9a-f]* |game.img $entry |" -e "s|^# osu!octave.*|# $T im direkten Modus (vita-native.sh)|" "$P/native32/start-native.osu.sh" \
   | awk -v netopt="$netopt" '/^exec / && netopt { print "export RECOMP_GAME_OPTIONS=online" } { print }' \
   | ssh "$TAB" "cat > $G/start-native.sh && chmod +x $G/start-native.sh"
+# Die Startseite (home/src/game_library.cpp) beobachtet nur ~/vita/games selbst, nicht die Spielordner darin: der Ordner
+# entstand oben ohne Startskript, das Startskript allein meldet sie nicht. Eine kurz angelegte Datei daneben liest neu ein.
+ssh -o BatchMode=yes "$TAB" ": > vita/games/.rescan-$T && rm -f vita/games/.rescan-$T"
 echo "fertig: $TAB:$G/start-native.sh (Einsprung 0x$entry, Module: ${mods:-keine})"
 [[ $run == 1 ]] && ssh "$TAB" "cd $G && ./start-native.sh"
 exit 0

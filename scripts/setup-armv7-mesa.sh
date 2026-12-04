@@ -88,6 +88,8 @@ if [[ ! -d $MS ]]; then
   # PANVK_INDEX_RANGE_HINT (aus, solange nicht gesetzt): indizierte Draws ohne GPU-seitige Min/Max-Suche, die Runtime
   # nennt den Indexbereich (RECOMP_GPU_INDEX_HINT=1). NFS-Prüfbild 204 -> 88 ms GPU. Nur lokal, nicht für Mesa upstream.
   patch -d "$MS" -p1 < "$P/patches/mesa-0003-panvk-jm-index-range-hint.patch"
+  # Varying-Pool in 1-MB-Blöcken (kein Anlegen/Freigeben großer BOs je Bild); PANVK_BO_STATS=1 zählt BOs je Pool
+  patch -d "$MS" -p1 < "$P/patches/mesa-0004-panvk-jm-varying-slab-bo-stats.patch"
 fi
 
 # --- Host-Werkzeuge (mesa_clc, vtn_bindgen2, panfrost_compile) nativ ---
@@ -125,6 +127,8 @@ set(PKG_CONFIG_EXECUTABLE $X/bin/pkg-config)
 EOF
   rm -rf "$X/sdl-src" "$X/sdl-build"; mkdir "$X/sdl-src"; tar xzf "$A/dl/SDL3-3.4.16.tar.gz" -C "$X/sdl-src" --strip-components 1
   patch -d "$X/sdl-src" -p1 < "$P/patches/sdl-0001-allow-nonconformant-vulkan.patch"
+  # ruhende Command Buffer geben Treiberspeicher frei, Deskriptor-Caches nur bei Bedarf (NFS: 1,4 GB -> 840 MB)
+  patch -d "$X/sdl-src" -p1 < "$P/patches/sdl-0002-vulkan-release-idle-cmdbufs.patch"
   cmake -S "$X/sdl-src" -B "$X/sdl-build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$X/armv7-musl.cmake" -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$X/SDL3" -DCMAKE_INSTALL_LIBDIR=lib -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
     -DSDL_INSTALL_DOCS=OFF -DSDL_X11=ON -DSDL_WAYLAND=OFF -DSDL_KMSDRM=OFF -DSDL_VULKAN=ON -DSDL_PIPEWIRE=ON -DSDL_PULSEAUDIO=ON \

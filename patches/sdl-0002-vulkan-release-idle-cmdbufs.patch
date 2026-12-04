@@ -1,0 +1,159 @@
+SDL3 Vulkan (lokal, nie upstream): ruhende Command Buffer geben Treiberspeicher frei (Reset beim nächsten Erwerb
+des eigenen Threads), Deskriptor-Caches erst beim ersten Deskriptorsatz (reine Kopier-Command-Buffer brauchen keinen),
+fertige Command Buffer werden ab 16 eingereichten auch ohne Bildausgabe eingesammelt. SDL_VK_STATS=1: Zähler alle 2 s.
+NFS auf PanVK: GPU-Speicher 1150-1460 -> 838 MiB, Swap 400-800 -> 143 MiB.
+
+--- a/src/gpu/vulkan/SDL_gpu_vulkan.c
++++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
+@@ -978,7 +978,7 @@
+ 
+     // Resource bind state
+ 
+-    DescriptorSetCache *descriptorSetCache; // acquired when command buffer is acquired
++    DescriptorSetCache *descriptorSetCache; // acquired at the first descriptor set (local patch sdl-0002)
+ 
+     bool needNewVertexResourceDescriptorSet;
+     bool needNewVertexUniformDescriptorSet;
+@@ -1082,6 +1082,10 @@
+ 
+     bool swapchainRequested;
+     bool isDefrag; // Whether this CB was created for defragging
++
++    /* Done and back in its pool but not yet reset: still holds the driver's per-command-buffer memory (PanVK:
++     * varyings, descriptors). Released by the owning thread at its next acquire (local patch sdl-0002). */
++    bool needsRelease;
+ } VulkanCommandBuffer;
+ 
+ struct VulkanCommandPool
+@@ -5092,6 +5096,7 @@
+     return renderer->props;
+ }
+ 
++static Uint32 sdl0002_caches_made, sdl0002_cmdbufs_made;   /* (SDL_VK_STATS, local diagnostics) */
+ static DescriptorSetCache *VULKAN_INTERNAL_AcquireDescriptorSetCache(
+     VulkanRenderer *renderer)
+ {
+@@ -5101,6 +5106,7 @@
+         cache = SDL_malloc(sizeof(DescriptorSetCache));
+         cache->poolCount = 0;
+         cache->pools = NULL;
++        sdl0002_caches_made += 1;
+     } else {
+         cache = renderer->descriptorSetCachePool[renderer->descriptorSetCachePoolCount - 1];
+         renderer->descriptorSetCachePoolCount -= 1;
+@@ -5133,6 +5139,15 @@
+     VulkanCommandBuffer *vulkanCommandBuffer,
+     DescriptorSetLayout *descriptorSetLayout)
+ {
++    /* Local patch sdl-0002: the cache is taken at the first descriptor set, not at acquire. Copy-only command
++     * buffers (a game's texture uploads, one command buffer each) never take one, so there are only as many caches as
++     * drawing command buffers in flight (NFS on PanVK: 222 caches with 2400 descriptor pools = 300 MB before). */
++    if (!vulkanCommandBuffer->descriptorSetCache) {
++        SDL_LockMutex(renderer->acquireCommandBufferLock);
++        vulkanCommandBuffer->descriptorSetCache = VULKAN_INTERNAL_AcquireDescriptorSetCache(renderer);
++        SDL_UnlockMutex(renderer->acquireCommandBufferLock);
++    }
++
+     // Grow the pool to meet the descriptor set layout ID
+     if (descriptorSetLayout->ID >= vulkanCommandBuffer->descriptorSetCache->poolCount) {
+         vulkanCommandBuffer->descriptorSetCache->pools = SDL_realloc(
+@@ -9479,6 +9494,8 @@
+     CHECK_VULKAN_ERROR_AND_RETURN(vulkanResult, vkAllocateCommandBuffers, false);
+ 
+     commandBuffer = SDL_malloc(sizeof(VulkanCommandBuffer));
++    commandBuffer->needsRelease = false;   /* (sdl-0002) */
++    sdl0002_cmdbufs_made += 1;
+     commandBuffer->renderer = renderer;
+     commandBuffer->commandPool = vulkanCommandPool;
+     commandBuffer->commandBuffer = commandBufferHandle;
+@@ -9657,6 +9674,19 @@
+         return NULL;
+     }
+ 
++    /* Local patch sdl-0002: a finished command buffer kept everything the driver allocated for it until it was
++     * acquired again (the reset below happens at acquire). The inactive list is a stack, so after a peak the ones
++     * at the bottom were never reused and held their memory for good (Mali/PanVK: hundreds of MB of varyings,
++     * the game then swapped). Release them here, on the pool's own thread (the pool needs external sync), under
++     * acquireCommandBufferLock like every change of the list. */
++    for (Uint32 i = 0; i < commandPool->inactiveCommandBufferCount; i += 1) {
++        VulkanCommandBuffer *idle = commandPool->inactiveCommandBuffers[i];
++        if (idle->needsRelease) {
++            renderer->vkResetCommandBuffer(idle->commandBuffer, VK_COMMAND_BUFFER_RESET_RELEASE_RESOURCES_BIT);
++            idle->needsRelease = false;
++        }
++    }
++
+     if (commandPool->inactiveCommandBufferCount == 0) {
+         if (!VULKAN_INTERNAL_AllocateCommandBuffer(
+             renderer,
+@@ -9668,6 +9698,21 @@
+     commandBuffer = commandPool->inactiveCommandBuffers[commandPool->inactiveCommandBufferCount - 1];
+     commandPool->inactiveCommandBufferCount -= 1;
+ 
++    {   /* SDL_VK_STATS=1: command buffers and descriptor caches, every 2 s (local diagnostics) */
++        static int on = -1; static Uint64 last;
++        if (on < 0) on = SDL_getenv("SDL_VK_STATS") != NULL;
++        if (on && SDL_GetTicks() - last >= 2000) {
++            last = SDL_GetTicks();
++            Uint32 pools = 0;
++            for (Uint32 i = 0; i < renderer->descriptorSetCachePoolCount; i += 1) {
++                for (Uint32 j = 0; j < renderer->descriptorSetCachePool[i]->poolCount; j += 1) pools += renderer->descriptorSetCachePool[i]->pools[j].poolCount;
++            }
++            SDL_Log("sdl vk stats: cmdbufs made %u, this thread's inactive %u, submitted %u, caches made %u, idle caches %u (%u descriptor pools in them)",
++                    sdl0002_cmdbufs_made, commandPool->inactiveCommandBufferCount, renderer->submittedCommandBufferCount,
++                    sdl0002_caches_made, renderer->descriptorSetCachePoolCount, pools);
++        }
++    }
++
+     return commandBuffer;
+ }
+ 
+@@ -9690,12 +9735,9 @@
+         return NULL;
+     }
+ 
+-    DescriptorSetCache *descriptorSetCache =
+-        VULKAN_INTERNAL_AcquireDescriptorSetCache(renderer);
+-
+     SDL_UnlockMutex(renderer->acquireCommandBufferLock);
+ 
+-    commandBuffer->descriptorSetCache = descriptorSetCache;
++    commandBuffer->descriptorSetCache = NULL;   /* (sdl-0002: taken at the first descriptor set, FetchDescriptorSet) */
+ 
+     // Reset state
+ 
+@@ -10684,12 +10726,15 @@
+ 
+     commandBuffer->commandPool->inactiveCommandBuffers[commandBuffer->commandPool->inactiveCommandBufferCount] = commandBuffer;
+     commandBuffer->commandPool->inactiveCommandBufferCount += 1;
++    commandBuffer->needsRelease = true;   /* (sdl-0002: reset by the owning thread at its next acquire) */
+ 
+     // Release descriptor set cache
+ 
+-    VULKAN_INTERNAL_ReturnDescriptorSetCacheToPool(
+-        renderer,
+-        commandBuffer->descriptorSetCache);
++    if (commandBuffer->descriptorSetCache) {   /* (sdl-0002: a copy-only command buffer has none) */
++        VULKAN_INTERNAL_ReturnDescriptorSetCacheToPool(
++            renderer,
++            commandBuffer->descriptorSetCache);
++    }
+ 
+     commandBuffer->descriptorSetCache = NULL;
+ 
+@@ -10826,9 +10871,14 @@
+     Uint32 swapchainImageIndex;
+     VulkanTextureSubresource *swapchainTextureSubresource;
+     VulkanMemorySubAllocator *allocator;
++    /* Local patch sdl-0002: also once 16 or more command buffers are listed as submitted. With a window, finished
++     * command buffers were only collected at a submit that presents (or a fence wait); an emulator that submits ~300
++     * command buffers a second without a swapchain (scenes, uploads, copies) kept hundreds of finished ones listed,
++     * each holding its descriptor cache and the driver's per-command-buffer memory (NFS on PanVK: 324, ~600 MB). */
+     bool performCleanups =
+         (renderer->claimedWindowCount > 0 && vulkanCommandBuffer->swapchainRequested) ||
+-        renderer->claimedWindowCount == 0;
++        renderer->claimedWindowCount == 0 ||
++        renderer->submittedCommandBufferCount >= 16;
+ 
+     SDL_LockMutex(renderer->submitLock);
+ 

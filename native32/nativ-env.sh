@@ -17,6 +17,10 @@ export RECOMP_GPU_INDEX_HINT=1   # indizierte Draws nennen dem Treiber ihren Ind
 # Einstellungen > Spiele > Leistung (Schlüssel phoenix_* in settings.ini, vom Dashboard geschrieben)
 phoenix_setting() { [ -f "${RECOMP_SETTINGS_SHARED:-}" ] && sed -n "s/^$1 *= *//p" "$RECOMP_SETTINGS_SHARED" | tail -n 1; }
 [ "$(phoenix_setting phoenix_index_hint)" = 0 ] && export RECOMP_GPU_INDEX_HINT=0
+# Der Treiber liest PANVK_INDEX_RANGE_HINT nur einmal, beim ersten indizierten Draw. Setzte erst die Runtime die Variable,
+# kam das ImGui-Overlay (Entwickleranzeige, Spielmenü) bei eingeschalteter Anzeige zuerst und der Hinweis blieb das ganze
+# Spiel aus (NFS 115 statt 60 ms je Bild, 2026-12-03). Deshalb schon hier; ohne Runtime-Hinweis (firstInstance 0) wirkungslos.
+[ "${RECOMP_GPU_INDEX_HINT:-0}" != 0 ] && export PANVK_INDEX_RANGE_HINT=1 || unset PANVK_INDEX_RANGE_HINT
 case "$(phoenix_setting phoenix_tex_budget)" in 256|384|512|1024) export RECOMP_GPU_TEX_BUDGET_MB=$(phoenix_setting phoenix_tex_budget) ;; esac
 export PULSE_CLIENTCONFIG=$HOME/vita/rt32/pulse-client.conf   # PulseAudio ohne Shared Memory: spart 256 MB Adressraum im 32-Bit-Prozess (NFS lief sonst nach ~10 min bei 4 GB voll)
 # die Runtime: die gemeinsame, außer ein Spiel setzt VITA32 selbst (zum Testen einer anderen Fassung)

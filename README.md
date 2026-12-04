@@ -21,7 +21,7 @@ SIL OFL 1.1 (`dashboard/assets/LICENSE-Noto.txt`).
 | 2 Nativ auf dem Laptop | 🔶 Firmware 3.74 importiert, Homebrew osu!octave übersetzt |
 | 3 Port aarch64 + musl | 🔶 Runtime kompiliert und linkt, osu!octave-Build fürs Tablet läuft |
 | 4–7 | 🔶 Dashboard/Launcher läuft auf dem Tablet (Kacheln, Touch/Stick, Start + Rückkehr), Rest offen |
-| **Direkter Weg** (ohne Übersetzen) | ✅ Vita-Code läuft nativ im 32-Bit-Modus (`native32/`), Mesa PanVK 26.3.1 als 32-Bit-Treiber (Vulkan 1.3 auf der G71). Spielbar: Rayman Origins, osu!octave, Pingo, Final Fantasy X-2 HD (bis ins Intro-Video); NFS Most Wanted fährt im Rennen mit 10–15 fps statt 4–6 (seit 2026-12-03, siehe Leistungsanalyse), stürzt aber nach einigen Minuten aus Speichermangel ab |
+| **Direkter Weg** (ohne Übersetzen) | ✅ Vita-Code läuft nativ im 32-Bit-Modus (`native32/`), Mesa PanVK 26.3.1 als 32-Bit-Treiber (Vulkan 1.3 auf der G71). Spielbar: Rayman Origins, osu!octave, Pingo, Final Fantasy X-2 HD (bis in die erste Spielszene); NFS Most Wanted fährt mit ~14 fps statt 4–6 und bleibt dabei (seit 2026-12-04 ohne Speicherwachstum, siehe Leistungsanalyse) |
 | **Lokaler Store** | ✅ Fertige Spielordner auf dem Laptop, **Store**-App (erste Kachel der Startseite) auf dem Tablet. Nur das Heimnetz, kein PKG und kein Entschlüsseln auf dem Tablet |
 
 ## Kurzfassung: ein Spiel übersetzen und bauen
@@ -143,6 +143,17 @@ export PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1             # PanVK auf Bifrost v6 fr
 export SDL_GPU_VULKAN_ALLOW_NONCONFORMANT=1            # unser SDL-Patch: nicht-konformen Treiber zulassen
 ```
 
+## Bildschirm auf den PC spiegeln
+
+```sh
+scripts/tablet/mirror/build.sh        # einmalig: phoenix-mirror-grab auf dem Tablet bauen (/usr/local/bin)
+scripts/mirror.sh                     # 960x600 mit 60 fps im mpv-Fenster; --size 1280x800, --fps 30, --record x.ts
+```
+
+Das Tablet hat keinen Hardware-Encoder. `phoenix-mirror-grab` holt den Scanout direkt vom Display (DRM, card1).
+Die Mali-GPU verkleinert das Bild, dreht es und rechnet es in YUV um. Danach kodiert libx264 (ultrafast, zerolatency), und ssh trägt den Strom zu mpv.
+Das kostet rund 3 der 8 Kerne. Bei 1280x800 reicht es nur für etwa 35 fps.
+
 ## Ein VPK-Spiel testen: Schritt für Schritt
 
 Zum Begriff: Nativ **dekompiliert nicht** zu lesbarem Quellcode. Es **rekompiliert**, das heißt der ARM-Maschinencode
@@ -220,6 +231,7 @@ scripts/setup-armv7-mesa.sh --deploy      # Mesa PanVK 26.3.1 + SDL 3.4.16 für 
 |---|---|
 | `native32/loader32` | osu!octave läuft nativ durch Startcode und Libc-Init (400 Sony-Aufrufe in 4 ms) |
 | `native32/trapbench` | Signal-Falle 2,5 µs, Systemaufruf 0,18 µs, Funktionsaufruf 0,003 µs |
+| Import-Übergang (nachgestellt, 2026-12-04) | ~0,35 µs: zweimal `set_tls` (je ~0,16 µs) plus Register-/VFP-Sicherung, siehe `platform/native_arm32.c`; 7× billiger als die Signal-Falle |
 | PanVK 26.3.1 armv7 | **Mali-G71 MC2, Vulkan 1.3**, 162 Extensions, `fragmentStoresAndAtomics` ja (25.2.7/64 Bit: Vulkan 1.0) |
 | gpuprobe 32 Bit | SDL3-GPU-Dreieck, 60 fps |
 
@@ -371,12 +383,12 @@ aufs Tablet, Startskript. Komprimierte FSELFs gehen über `fself2elf`, verschieb
 
 | Spiel | Ergebnis |
 |---|---|
-| Rayman Origins (PCSB00079) | läuft, im Level ≈ 36 fps (GPU-gebunden, viele halbtransparente Ebenen) |
+| Rayman Origins (PCSB00079) | läuft, im Level ≈ 51 fps (46–52, 4 min gemessen am 2026-12-04, `library/measure/PCSB00079/rayman-2026-12-04.txt`; vorher ≈ 36) |
 | osu!octave (OSU000001) | läuft: Bild, Ton, Touch, 18–30 fps (GPU-gebunden) |
 | Pingo (GRZB00003) | läuft auf Anhieb, 19–29 fps (CPU-gebunden) |
 | Left Seat (SKYH00001) | stürzt in libgxm ab: braucht `sceSharedFb*`, fehlt in Nativ (libpgf + sa0-Schriften laufen schon) |
-| Need for Speed Most Wanted (PCSB00183) | startet, Intro und Rennen mit richtigen Farben, aber nur 4–7 fps (GPU-gebunden, siehe unten) |
-| Final Fantasy X-2 HD (PCSB00394) | läuft: Launcher, Titelstart (`sceAppMgrLoadExec`), Magic-Plugins zur Laufzeit, Intro-Video (H.264); erste Spielszene ~10 fps (GPU-gebunden, siehe unten) |
+| Need for Speed Most Wanted (PCSB00183) | spielbar: Fahrszene Fairhaven 14,4 fps konstant über 9 min (13,0–14,6), Downtown ~10 fps; GPU-gebunden, siehe unten |
+| Final Fantasy X-2 HD (PCSB00394) | läuft: Launcher, Titelstart (`sceAppMgrLoadExec`), Magic-Plugins zur Laufzeit, Intro-Video (H.264); erste Spielszene (Konzert) 14–24 fps (2026-12-04, vorher ~10; GPU-gebunden, siehe unten) |
 
 **NFS Most Wanted, blauer Film (behoben):** SNCs Farbumrechner (`0x81158462`) nutzt `vzip` mit gleichem Quell- und
 Zielregister, laut ARM „UNPREDICTABLE“. Der A9 der Vita liefert das Gewünschte, auf dem Tablet ergibt Weiß beim A53
@@ -398,6 +410,11 @@ src/nativ/.venv/bin/python native32/mkplugin.py library/decrypted/PCSB00394/app0
 R=library/decrypted/PCSB00394/app0/FFX-2_Data/GameData/PSVitaData/magic/Release
 tar -C $R -c $(cd $R; ls *.nmod) | gzip -1 | ssh "$TABLET" "gzip -d | tar -C vita/games/PCSB00394/fs/app0/${R#*app0/} -x"
 ```
+
+Fehlt auf dem Tablet `~/vita/games/PCSB00394/exec/ffx2_phyreApp.self/` (game.img, native.tbl, entry), hängt FFX-2 im
+Launcher bei schwarzem Bild und 30 fps; das Log wiederholt endlos `sceAppMgrLoadExec: no prepared image at
+exec/ffx2_phyreApp.self/` (2026-12-04 nach einer Neuinstallation gesehen). Abhilfe: das Skript oben erneut ausführen oder
+`tar -C library/decrypted/PCSB00394/native -c exec | ssh … tar -C ~/vita/games/PCSB00394 -x`.
 
 Drei Stellen waren zu lösen:
 
@@ -516,15 +533,34 @@ Der Schalter steht in `native32/nativ-env.sh` und gilt für alle Spiele.
 | davon Schattenkarte (1024×2048, 240 Draws) | 39 ms | 4,5 ms |
 | Rennen live, GPU-Zeit je Bild | 254–264 ms | 64–99 ms |
 | Rennen live, Bildrate | 3,9–4,3 fps | 10–15 fps |
+| Fahrszene Fairhaven, 9 min (2026-12-04, mit den Fixes unten) | – | 14,4 fps Median (13,0–14,6), 807–826 MiB GPU-Speicher, flach |
 
-Danach ist NFS pixelgebunden (JS0 99 %, JS1 2,5 %). Geprüft ist bisher nur NFS; die anderen Spiele sind mit dem
-Schalter noch nicht gegengeprüft.
+Danach ist NFS pixelgebunden (JS0 99 %, JS1 2,5 %). Mit dem Schalter gegengeprüft: NFS und Rayman Origins (2026-12-04,
+Bild richtig, 51 statt 36 fps); die anderen Spiele noch nicht.
 
-**Offen: Speicher.** Mit dem Hinweis hält der Treiber im Rennen ~1,4 GB GPU-Speicher fest (`drm-resident-memory` im
-fdinfo, bei 1,9 GB RAM), das Spiel wandert in den Swap, die Bildrate fällt nach einigen Minuten, und am Ende scheitern
-Abbildungen des Treibers (`MESA: error: mmap(..., size=2097152) failed`) und das Spiel stürzt ab. Verdacht, noch nicht
-gemessen: Der direkte Pfad legt die Varying-Puffer je Draw im Pool des Command Buffers an (Indexbereich × Stride), der
-alte Pfad nahm sie aus einem festen Heap. Der 32-Bit-Prozess steht außerdem schon beim Start bei ~3,7 von 4 GB
+**Behoben 2026-12-04: Hinweis still aus bei eingeschalteter Leistungsanzeige.** Der Treiber liest
+`PANVK_INDEX_RANGE_HINT` nur einmal, beim ersten indizierten Draw. Die Runtime setzte die Variable erst bei ihrem
+ersten eigenen Draw; mit Leistungsanzeige, Spielmenü oder Meldung zeichnete aber vorher schon ImGui (indiziert), der
+Hinweis blieb für das ganze Spiel aus, während die Runtime weiter Bereiche schickte: NFS 6 fps / 160 ms GPU statt
+12–14 fps. Jetzt setzt `gfx_gpu_create_device` die Variable vor jedem Draw, und `native32/nativ-env.sh` setzt sie
+schon beim Start.
+
+**Speicher (gelöst 2026-12-04).** Gemessen mit `PANVK_BO_STATS=1` (Patch `mesa-0004`, BOs je Pool) und
+`SDL_VK_STATS=1` (Patch `sdl-0002`): Der GPU-Speicher wuchs, weil SDL hunderte fertige Command Buffer festhielt. Mit
+Fenster sammelte SDL sie nur bei einer Einreichung mit Bildausgabe ein, die Runtime reicht aber ~300 Command Buffer je
+Sekunde ohne Swapchain ein. Jeder hielt seinen Deskriptor-Cache (bis 3346 Deskriptor-Pools, 309 MB) und den
+Treiberspeicher seines Command Buffers (Varying-Pool bis 350 MB). Drei Änderungen: `sdl-0002` sammelt ab 16
+eingereichten Command Buffern auch ohne Bildausgabe ein, holt Deskriptor-Caches erst beim ersten Deskriptorsatz
+(reine Kopier-Command-Buffer brauchen keinen) und lässt ruhende Command Buffer ihren Treiberspeicher freigeben;
+`mesa-0004` legt Varyings in 1-MB-Blöcken an statt je Bild große BOs anzulegen und freizugeben. Ergebnis: 1150–1460
+→ 807–826 MiB GPU-Speicher, Swap 400–800 → 151 MiB, keine sinkende Bildrate mehr. Achtung beim Messen:
+`RECOMP_GPU_FENCE_STATS` erzeugt selbst ~110 Command Buffer je Sekunde und kostet Bildrate; `nfs-measure.sh` mit
+`FENCE=0` misst ohne.
+
+Der alte Befund, zur Einordnung: Mit dem Hinweis hielt der Treiber im Rennen ~1,4 GB GPU-Speicher fest (`drm-resident-memory` im
+fdinfo, bei 1,9 GB RAM), das Spiel wanderte in den Swap, die Bildrate fiel nach einigen Minuten, und am Ende scheiterten
+Abbildungen des Treibers (`MESA: error: mmap(..., size=2097152) failed`) und das Spiel stürzte ab. Der damalige Verdacht
+(Varying-Puffer je Draw im Pool des Command Buffers, Indexbereich × Stride) war nur ein Teil davon, siehe oben. Der 32-Bit-Prozess steht außerdem schon beim Start bei ~3,7 von 4 GB
 Adressraum (2,25 GB für den Vita-Speicher reserviert). `native32/pulse-client.conf` schaltet PulseAudios Shared Memory
 ab und spart davon 256 MB.
 
@@ -612,13 +648,15 @@ Befunde bei NFS (2026-11-29/30), Rennen ≈ 140–190 ms GPU-Zeit pro Bild:
   156–162 ms GPU / 384 Draws. Die Szenen sind nicht identisch (46 % mehr Draws, Screenshot-RMSE 0,21), daher ist
   **kein Gewinn für NFS nachgewiesen** — passend zur Job-/ALU-Serialisierung oben. Die ersten beiden Läufe
   (`N-srgb-alt`, `O-srgbvar`) liefen mit der alten `vita32` von 20:56 Uhr und sind in ihren `.txt` als ungültig markiert.
-- Messen vom festen Spielstand: `scripts/nfs-measure.sh <name> 'export …'` (Basis `start-native.sh.base` je Spiel,
-  `TITLE`, `SAVE`, `MARK`, `WAIT`; Ergebnisse unter `library/measure/`). Bei NFS ist `WAIT` ab `MARK` auf mindestens
-  180 s zu setzen: nach ~25 s läuft noch die leichte Prolog-/Menüszene (~30 fps, ~5 ms GPU), erst das Rennen
-  (~5–7 fps, ~180 ms GPU, 9 Szenen, 300–900 Draws) ist vergleichbar. Rayman: 60–120 s.
+- Messen vom festen Spielstand: `scripts/nfs-measure.sh <name> 'export …'` (Basis `start-native.sh.base` je Spiel;
+  Ergebnisse und Bildschirmfoto unter `library/measure/<ID>/`). Das Skript wartet auf die Logzeile `MARK` und dann
+  zweimal auf `READY` im Fenstertitel (NFS: 9 Szenen = Fahrszene); `KICK=1` (NFS-Vorgabe) tippt bis dahin alle 15 s
+  „Touch to start“ an und drückt Kreuz (Leertaste), sonst landet NFS im Demo-Modus mit wechselnden Szenen. Weitere
+  Schalter: `TITLE`, `SAVE` (leer = Spielstand behalten), `SETTLE`, `SAMPLES`, `EVERY`, `TIMEOUT`, `FENCE=0` (ohne
+  Fence-Statistik: echte Bildrate, aber keine GPU-Zeit). Rayman: `TITLE=PCSB00079 SAVE= MARK=. READY= KICK=0
+  SETTLE=60` -- der Spielstand startet direkt im Level.
   Wichtig: `start-native.sh.base` startet **`vita32`**, nicht die von `scripts/vita-deploy.sh` kopierte aarch64-Binary
-  `pcsb00183`. Nach einer Runtime-Änderung muss `native32/out/vita32` aufs Tablet (`tar -C native32/out -c vita32 |
-  ssh … tar -C ~/vita/games/<ID> -x`), sonst misst man den alten Code. Nach einem Reboot kann die Tablet-IP wechseln;
+  `pcsb00183`. Nach einer Runtime-Änderung `native32/deploy-runtime.sh` ausführen, sonst misst man den alten Code. Nach einem Reboot kann die Tablet-IP wechseln;
   KDE Connect meldet die neue Adresse, der SSH-Key bleibt derselbe. Die Hardwarezähler brauchen `unstable_ioctls=Y`;
   ohne sie meldet `mperf` nur `PERFCNT_ENABLE: Function not implemented` (die Fence-Zeiten bleiben nutzbar).
 - Ohne Wirkung: `PANVK_DEBUG=linear` aus, SSAO/weiche Schatten aus, Zeichnen ohne Indexpuffer, die elf teuersten
